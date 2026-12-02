@@ -197,3 +197,11 @@ Added what integrations such as Notebook's checkbox-to-task flow were missing, o
 - `scripts/check_mcp.py`, extended for the new tools, passed over stdio and HTTP against a test backend on port 8011 with a temporary SQLite database.
 
 Not verified: PostgreSQL (tests ran on SQLite), and the apps, which do not use the new endpoints yet.
+
+## Centered empty state on Mac and iPad, December 2, 2026
+
+The "No tasks", "Nothing found" and "Search tasks" placeholders sat left of center in the task column on macOS, because the column stacks from the top left and the placeholder took only its own width. They now take the column's width and sit centered near the top, as on the web.
+
+- macOS Debug build and the app on marvin-01, checked against the Inbox with no tasks (see the PR for the result).
+
+Not verified: iPad, and the iOS UI tests.
