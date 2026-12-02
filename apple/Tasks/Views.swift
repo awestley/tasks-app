@@ -499,11 +499,16 @@ struct WorkspaceView: View {
                 UnreachableBanner()
                 if selecting { selectionBar }
                 if filtered.isEmpty {
-                    if selection == "search" && search.isEmpty {
-                        ContentUnavailableView("Search tasks", systemImage: "magnifyingglass", description: Text("Titles, descriptions and labels."))
-                    } else {
-                        ContentUnavailableView(search.isEmpty ? "No tasks" : "Nothing found", systemImage: "checkmark.circle", description: Text(search.isEmpty ? "Use the add button to create a task." : "Try another word."))
+                    Group {
+                        if selection == "search" && search.isEmpty {
+                            ContentUnavailableView("Search tasks", systemImage: "magnifyingglass", description: Text("Titles, descriptions and labels."))
+                        } else {
+                            ContentUnavailableView(search.isEmpty ? "No tasks" : "Nothing found", systemImage: "checkmark.circle", description: Text(search.isEmpty ? "Use the add button to create a task." : "Try another word."))
+                        }
                     }
+                    // The column stacks from the top left, so the empty state claims the width to sit centered,
+                    // near the top as on the web.
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 } else {
                     List {
                         ForEach(filtered) { task in

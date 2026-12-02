@@ -59,6 +59,9 @@ def test_tools_and_prompts_are_listed(mcp):
         "delete_project",
         "link_item",
         "find_linked",
+        "create_tasks",
+        "reopen_task",
+        "list_labels",
     } <= set(tools)
     assert "list_project_links" not in tools
     assert tools["delete_tasks"]["annotations"]["destructiveHint"] is True
@@ -221,3 +224,50 @@ def test_errors_carry_the_api_message(mcp):
     message = mcp.failure("update_task", {"task_id": task["id"], "version": 1, "changes": {"priority": 9}})
     assert "422" in message and "priority" in message
     assert "409" in mcp.failure("update_task", {"task_id": task["id"], "version": 5, "changes": {"priority": 2}})
+
+
+def test_create_tasks_from_a_notes_checkboxes(mcp):
+    project = mcp.tool("create_project", {"name": "Move house"})
+    chosen = "9e8d7c6b-0000-4000-8000-000000000001"
+    items = [
+        {"title": "Book movers", "project_id": project["id"], "id": chosen, "checklist": [{"title": "Get quotes"}]},
+        {"title": "Forward mail", "due_date": "2026-12-20", "labels": ["admin"]},
+        {"title": "Lost", "project_id": "00000000-0000-0000-0000-000000000000"},
+    ]
+    result = mcp.tool("create_tasks", {"tasks": items})
+    assert (result["created"], result["failed"]) == (2, 1)
+    assert result["results"][0]["task"]["id"] == chosen
+    assert result["results"][0]["task"]["checklist"][0]["title"] == "Get quotes"
+    assert result["results"][2]["status"] == 404 and "404" in result["results"][2]["error"]
+    again = mcp.tool("create_tasks", {"tasks": items[:1]})
+    assert again["results"][0]["task"]["id"] == chosen
+    assert len(mcp.tool("list_tasks", {"project_id": project["id"]})) == 1
+    assert "UUID" in mcp.failure("create_tasks", {"tasks": [{"title": "x", "id": "nope"}]})
+    assert "1 to 100" in mcp.failure("create_tasks", {"tasks": []})
+    assert "due" in mcp.failure("create_tasks", {"tasks": [{"title": "x", "due": "2026-12-20"}]})
+    # A project's ref works wherever a project id does.
+    by_ref = mcp.tool("create_tasks", {"tasks": [{"title": "Pack books", "project_id": project["ref"]}]})
+    task = by_ref["results"][0]["task"]
+    assert task["project_id"] == project["id"]
+    assert len(mcp.tool("list_tasks", {"project_id": project["ref"]})) == 2
+    other = mcp.tool("create_project", {"name": "Storage"})
+    single = mcp.tool("create_task", {"title": "Label boxes", "project_id": other["ref"]})
+    assert single["project_id"] == other["id"]
+    moved = mcp.tool("update_task", {"task_id": task["id"], "version": 1, "changes": {"project_id": other["ref"]}})
+    assert moved["project_id"] == other["id"]
+    batch = mcp.tool(
+        "update_tasks", {"tasks": [{"task_id": task["id"], "version": 2}], "changes": {"project_id": project["ref"]}}
+    )
+    assert batch["changed"] == 1
+
+
+def test_reopen_labels_dates_and_refs(mcp):
+    task = mcp.tool("create_task", {"title": "File taxes", "due_date": "2026-12-15", "labels": ["admin"]})
+    mcp.tool("create_task", {"title": "Earlier", "due_date": "2026-12-01"})
+    done = mcp.tool("complete_task", {"task_id": task["id"], "version": 1})
+    reopened = mcp.tool("reopen_task", {"task_id": task["ref"], "version": done["version"]})
+    assert reopened["completed"] is False
+    assert mcp.tool("get_task", {"task_id": task["ref"]})["id"] == task["id"]
+    assert mcp.tool("list_labels") == [{"name": "admin", "open_tasks": 1, "total_tasks": 1}]
+    upcoming = mcp.tool("list_tasks", {"due_after": "2026-12-10"})
+    assert [t["title"] for t in upcoming] == ["File taxes"]

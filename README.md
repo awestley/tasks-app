@@ -125,7 +125,7 @@ Run the iOS UI test with `bash scripts/test-ios.sh SIMULATOR_UDID` (find a devic
 
 ## API and MCP
 
-API base: `https://YOUR_DOMAIN/api/v1`. Generate a personal access token in **Settings & integrations** and send `Authorization: Bearer TOKEN`. Tokens are shown once, hashed in storage, expire in 90 days, and can be revoked at any time. They can manage tasks and projects but cannot mint credentials or delete the account. Lists take `space` (`personal` or `work`), and `PATCH /api/v1/tasks` and `POST /api/v1/tasks/delete` change or delete up to 100 tasks in one request. Sessions expire in 30 days; sign in again afterward. Settings lists your signed-in devices and can end another device's session.
+API base: `https://YOUR_DOMAIN/api/v1`. Generate a personal access token in **Settings & integrations** and send `Authorization: Bearer TOKEN`. Tokens are shown once, hashed in storage, expire in 90 days, and can be revoked at any time. They can manage tasks and projects but cannot mint credentials or delete the account. Lists take `space` (`personal` or `work`), and `PATCH /api/v1/tasks` `POST /api/v1/tasks/create` and `POST /api/v1/tasks/delete` change, create or delete up to 100 tasks in one request. Sessions expire in 30 days; sign in again afterward. Settings lists your signed-in devices and can end another device's session.
 
 Browse the API reference at `https://YOUR_DOMAIN/docs`, also linked from **Settings & integrations**. Try it out uses your browser session, or a token entered under **Authorize**. The schema itself is at `/api/v1/openapi.json`. The authoritative schemas are in the server code. The generated snapshot is [docs/openapi.json](docs/openapi.json). [Contract semantics](docs/contract.md) explain pagination, conflicts, authorization, and recurrence.
 
@@ -149,9 +149,9 @@ Remote MCP URL: `https://YOUR_DOMAIN/mcp/`, with an Authorization bearer header.
 
 Keep actual tokens in your client's secret store or private configuration. Never commit them. Tools:
 
-- Finding: `search` (ranked, the same results as the app's search, matching checklist items and labels too), `list_tasks` (filters), `get_task`, `list_projects`, `get_project` (with its links).
-- Adding: `add_task` takes one line of text and reads dates, priority, labels, a project and a reminder out of it, like quick add and Siri's Add Task; `create_task` sets each field. Both, and `create_project`, accept an `id` you choose, so a retried call returns the item made the first time.
-- Changing one task: `update_task` (with `undo` to reverse a completion you just made), `complete_task`, `snooze_task`, `delete_task`, `parse_task` (preview quick-entry text).
+- Finding: `search` (ranked, the same results as the app's search, matching checklist items and labels too), `list_tasks` (filters, including `due_before` and `due_after`), `get_task`, `list_projects`, `get_project` (with its links), `list_labels` (with open and total counts). Tools that take a task or project id also accept its ref, such as `pc://tasks/task/<id>`.
+- Adding: `add_task` takes one line of text and reads dates, priority, labels, a project and a reminder out of it, like quick add and Siri's Add Task; `create_task` sets each field; `create_tasks` creates up to 100 at once, for example one per checkbox in a note, and reports each. All three, and `create_project`, accept an `id` you choose, so a retried call returns the item made the first time.
+- Changing one task: `update_task` (with `undo` to reverse a completion you just made), `complete_task`, `reopen_task`, `snooze_task`, `delete_task`, `parse_task` (preview quick-entry text).
 - Changing several tasks, like selecting them in the apps: `update_tasks` (complete or reopen, date, priority, move to a project or space, labels) and `delete_tasks`. Each task is changed on its own with its own version, and the result lists any that failed.
 - Projects: `create_project`, `update_project`, `delete_project` (its tasks move to Inbox).
 - Links: `link_item`, `unlink_item`, `find_linked` (stored links and `[[note:<id>]]` mentions in descriptions).

@@ -187,3 +187,21 @@ Tasks now follow Apple's reminders schema domain, so Siri can offer the app for 
 - The full iOS UI suite passed in a single run: all ten tests.
 
 Not verified: Siri offering the app in its list for "Remind me to..." (it needs a device with Siri AI), Siri filling the schema parameters from speech, and the Shortcuts app showing the schema intents.
+
+## Completing the API and MCP tools, December 2, 2026
+
+Added what integrations such as Notebook's checkbox-to-task flow were missing, on both REST and MCP: creating up to 100 tasks in one request (`POST /tasks/create`, MCP `create_tasks`), reopening a task (`POST /tasks/{id}/reopen`, MCP `reopen_task`), listing labels with counts (`GET /labels`, MCP `list_labels`), and a `due_after` filter (`GET /tasks`, MCP `list_tasks`). MCP tools that take a task or project id now also accept its `pc://tasks/...` ref.
+
+- `pytest`: 275 passed, 1 skipped. New tests cover per-task results, retries with chosen ids, another account's id, request validation, reopen with and without undo, label counts by space, and date bounds, over REST and MCP.
+- `ruff check` and `ruff format --check` clean. `docs/openapi.json` regenerated.
+- `scripts/check_mcp.py`, extended for the new tools, passed over stdio and HTTP against a test backend on port 8011 with a temporary SQLite database.
+
+Not verified: PostgreSQL (tests ran on SQLite), and the apps, which do not use the new endpoints yet.
+
+## Centered empty state on Mac and iPad, December 2, 2026
+
+The "No tasks", "Nothing found" and "Search tasks" placeholders sat left of center in the task column on macOS, because the column stacks from the top left and the placeholder took only its own width. They now take the column's width and sit centered near the top, as on the web.
+
+- macOS Debug build and the app on marvin-01, checked against the Inbox with no tasks (see the PR for the result).
+
+Not verified: iPad, and the iOS UI tests.
