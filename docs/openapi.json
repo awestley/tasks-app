@@ -1456,6 +1456,23 @@
             }
           },
           {
+            "name": "due_after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Due After"
+            }
+          },
+          {
             "name": "offset",
             "in": "query",
             "required": false,
@@ -1762,6 +1779,122 @@
         }
       }
     },
+    "/api/v1/labels": {
+      "get": {
+        "tags": [
+          "Workspace"
+        ],
+        "summary": "Labels",
+        "description": "Every label in use, by name, with how many open and how many tasks in all carry it.",
+        "operationId": "labels_api_v1_labels_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "space",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "personal",
+                    "work"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Space"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LabelOut"
+                  },
+                  "title": "Response Labels Api V1 Labels Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/create": {
+      "post": {
+        "tags": [
+          "Workspace"
+        ],
+        "summary": "Create Tasks",
+        "description": "Create up to 100 tasks, for example one per checkbox in a note. Each is created on its own, exactly like\nPOST /tasks: a task whose id already exists in your account is returned as it is, so a retried request\ncreates nothing twice, and a missing project fails only that task. Results follow the order of the request;\n`existing` marks a task that was already there. `created` counts only new tasks.",
+        "operationId": "create_tasks_api_v1_tasks_create_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskBulkCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkCreateOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/tasks/{task_id}/complete": {
       "post": {
         "tags": [
@@ -1794,6 +1927,67 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/Version"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{task_id}/reopen": {
+      "post": {
+        "tags": [
+          "Workspace"
+        ],
+        "summary": "Reopen Task",
+        "description": "Mark a completed task as not done. With undo, right after completing, also remove the next occurrence\nthat completing a recurring task created, if it hasn't been changed.",
+        "operationId": "reopen_task_api_v1_tasks__task_id__reopen_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reopen"
               }
             }
           }
@@ -2722,6 +2916,38 @@
         "title": "BulkChanges",
         "description": "What selecting several tasks in the apps can change. Omit a field to keep it."
       },
+      "BulkCreateOut": {
+        "properties": {
+          "created": {
+            "type": "integer",
+            "title": "Created"
+          },
+          "existing": {
+            "type": "integer",
+            "title": "Existing"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/CreateResult"
+            },
+            "type": "array",
+            "title": "Results"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "created",
+          "existing",
+          "failed",
+          "results"
+        ],
+        "title": "BulkCreateOut"
+      },
       "BulkOut": {
         "properties": {
           "changed": {
@@ -2851,6 +3077,62 @@
         ],
         "title": "ChecklistItemOut"
       },
+      "CreateResult": {
+        "properties": {
+          "index": {
+            "type": "integer",
+            "title": "Index"
+          },
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "existing": {
+            "type": "boolean",
+            "title": "Existing",
+            "default": false
+          },
+          "task": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "index",
+          "ok"
+        ],
+        "title": "CreateResult"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -2863,6 +3145,30 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "LabelOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "open_tasks": {
+            "type": "integer",
+            "title": "Open Tasks"
+          },
+          "total_tasks": {
+            "type": "integer",
+            "title": "Total Tasks"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "open_tasks",
+          "total_tasks"
+        ],
+        "title": "LabelOut"
       },
       "LinkIn": {
         "properties": {
@@ -3364,6 +3670,26 @@
         ],
         "title": "PushConfigOut"
       },
+      "Reopen": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version"
+          },
+          "undo": {
+            "type": "boolean",
+            "title": "Undo",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "title": "Reopen"
+      },
       "SessionOut": {
         "properties": {
           "id": {
@@ -3545,6 +3871,26 @@
           "name"
         ],
         "title": "SubscriptionOut"
+      },
+      "TaskBulkCreate": {
+        "properties": {
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskCreate"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Tasks"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tasks"
+        ],
+        "title": "TaskBulkCreate",
+        "description": "Up to 100 new tasks, for example one per checkbox in a note. Give each an id to make a retry safe."
       },
       "TaskBulkDelete": {
         "properties": {

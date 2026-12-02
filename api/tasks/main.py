@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import ValidationError
 from sqlalchemy import delete, func, select, text, update
-from sqlalchemy.exc import DataError
+from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -44,16 +44,20 @@ from .reminders import queue_sync
 from .reminders import run as background_work
 from .scheduling import recurrence_clock
 from .schemas import (
+    BulkCreateOut,
     BulkOut,
+    LabelOut,
     NotificationSettingsIn,
     NotificationSettingsOut,
     Profile,
     ProjectCreate,
     ProjectOut,
     ProjectPatch,
+    Reopen,
     SessionOut,
     SnoozeIn,
     Space,
+    TaskBulkCreate,
     TaskBulkDelete,
     TaskBulkUpdate,
     TaskCreate,
@@ -349,6 +353,7 @@ def tasks(
     completed: bool | None = None,
     label: str | None = None,
     due_before: date | None = None,
+    due_after: date | None = None,
     offset: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=200),
     user=Depends(authenticate),
@@ -365,6 +370,8 @@ def tasks(
         query = query.where(Task.completed == completed)
     if due_before:
         query = query.where(Task.due_date <= due_before)
+    if due_after:
+        query = query.where(Task.due_date >= due_after)
     query = query.order_by(Task.created_at, Task.id)
     if label:
         # Portable across SQLite development and PostgreSQL production. Labels are stored in lowercase.
@@ -381,10 +388,30 @@ def get_task(task_id: str, user=Depends(authenticate), db: Session = Depends(get
     return TaskDetailOut.model_validate(task).model_copy(update={"links": links_of(db, "task", task.id)})
 
 
+@api.get("/labels", response_model=list[LabelOut])
+def labels(space: Space | None = None, user=Depends(authenticate), db: Session = Depends(get_db)):
+    """Every label in use, by name, with how many open and how many tasks in all carry it."""
+    query = select(Task.labels, Task.completed).where(Task.user_id == user.id)
+    if space:
+        query = query.where(Task.space == space)
+    counts = defaultdict(lambda: [0, 0])
+    for names, completed in db.execute(query):
+        for name in names or []:
+            counts[name][1] += 1
+            counts[name][0] += not completed
+    return [
+        {"name": name, "open_tasks": open_, "total_tasks": total} for name, (open_, total) in sorted(counts.items())
+    ]
+
+
 @api.post("/tasks", response_model=TaskOut, status_code=201)
 def create_task(data: TaskCreate, response: Response, user=Depends(authenticate), db: Session = Depends(get_db)):
     if data.id and (found := existing(db, Task, str(data.id), user, response)):
         return found
+    return insert_task(db, user, data)
+
+
+def insert_task(db, user, data):
     fields = data.model_dump(exclude={"id"})
     if data.project_id is not None:
         fields["space"] = owned(db, Project, data.project_id, user).space
@@ -503,6 +530,35 @@ def mutate(db, user, task_id, data):
     return task
 
 
+@api.post("/tasks/create", response_model=BulkCreateOut)
+def create_tasks(data: TaskBulkCreate, user=Depends(authenticate), db: Session = Depends(get_db)):
+    """Create up to 100 tasks, for example one per checkbox in a note. Each is created on its own, exactly like
+    POST /tasks: a task whose id already exists in your account is returned as it is, so a retried request
+    creates nothing twice, and a missing project fails only that task. Results follow the order of the request;
+    `existing` marks a task that was already there. `created` counts only new tasks."""
+    results = []
+    for index, item in enumerate(data.tasks):
+        try:
+            found = existing(db, Task, str(item.id), user, Response()) if item.id else None
+            if not found:
+                try:
+                    task = insert_task(db, user, item)
+                except IntegrityError:
+                    # Another request inserted the same chosen id first.
+                    db.rollback()
+                    found = existing(db, Task, str(item.id), user, Response()) if item.id else None
+                    if not found:
+                        raise HTTPException(409, "This task could not be saved. Try again.") from None
+            task = found or task
+            results.append({"index": index, "ok": True, "existing": bool(found), "task": TaskOut.model_validate(task)})
+        except HTTPException as error:
+            db.rollback()
+            results.append({"index": index, "ok": False, "status": error.status_code, "error": error.detail})
+    done = sum(1 for result in results if result["ok"] and not result["existing"])
+    failed = sum(1 for result in results if not result["ok"])
+    return {"created": done, "existing": len(results) - done - failed, "failed": failed, "results": results}
+
+
 @api.patch("/tasks/{task_id}", response_model=TaskOut)
 def edit_task(task_id: str, data: TaskPatch, user=Depends(authenticate), db: Session = Depends(get_db)):
     return mutate(db, user, task_id, data)
@@ -511,6 +567,13 @@ def edit_task(task_id: str, data: TaskPatch, user=Depends(authenticate), db: Ses
 @api.post("/tasks/{task_id}/complete", response_model=TaskOut)
 def complete_task(task_id: str, data: Version, user=Depends(authenticate), db: Session = Depends(get_db)):
     return mutate(db, user, task_id, TaskPatch(version=data.version, completed=True))
+
+
+@api.post("/tasks/{task_id}/reopen", response_model=TaskOut)
+def reopen_task(task_id: str, data: Reopen, user=Depends(authenticate), db: Session = Depends(get_db)):
+    """Mark a completed task as not done. With undo, right after completing, also remove the next occurrence
+    that completing a recurring task created, if it hasn't been changed."""
+    return mutate(db, user, task_id, TaskPatch(version=data.version, completed=False, undo=data.undo or None))
 
 
 @api.post("/tasks/{task_id}/snooze", response_model=TaskOut)

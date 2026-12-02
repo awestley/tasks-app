@@ -227,6 +227,27 @@ class TaskBulkDelete(Model):
     _unique = field_validator("tasks")(unique_tasks)
 
 
+class TaskBulkCreate(Model):
+    """Up to 100 new tasks, for example one per checkbox in a note. Give each an id to make a retry safe."""
+
+    tasks: list[TaskCreate] = Field(min_length=1, max_length=MAX_BULK)
+
+    @field_validator("tasks")
+    @classmethod
+    def unique_ids(cls, tasks):
+        chosen = [item.id for item in tasks if item.id]
+        if len(set(chosen)) != len(chosen):
+            raise ValueError("Give each id once")
+        return tasks
+
+
+class Reopen(Model):
+    version: int = Field(ge=1)
+    # Right after completing (the app's Undo): also remove the recurring successor that completion created,
+    # if it hasn't been touched since.
+    undo: bool = False
+
+
 class BulkResult(Model):
     task_id: str
     ok: bool
@@ -241,6 +262,12 @@ class BulkOut(Model):
     changed: int
     failed: int
     results: list[BulkResult]
+
+
+class LabelOut(Model):
+    name: str
+    open_tasks: int
+    total_tasks: int
 
 
 class ChecklistItemOut(Model):
@@ -344,3 +371,22 @@ class Profile(Model):
     id: str
     name: str
     email: str
+
+
+class CreateResult(Model):
+    # Position in the request, so a failure can be matched to its input even without a chosen id.
+    index: int
+    ok: bool
+    # The task was already there: a retry with the same chosen id.
+    existing: bool = False
+    task: TaskOut | None = None
+    # On failure, the status the single-task request would have returned (404 or 409) and its message.
+    status: int | None = None
+    error: str | None = None
+
+
+class BulkCreateOut(Model):
+    created: int
+    existing: int
+    failed: int
+    results: list[CreateResult]

@@ -9,9 +9,35 @@ import httpx
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .schemas import ChecklistItem
+
+
+class NewTask(BaseModel):
+    """One task to create. Only title is required; the rest work as in create_task."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str
+    description: str = ""
+    project_id: str | None = None
+    space: str = "personal"
+    due_date: str | None = None
+    due_time: str | None = None
+    time_zone: str = "UTC"
+    reminder_minutes: int | None = None
+    priority: int = 4
+    labels: list[str] = []
+    recurrence: str | None = None
+    checklist: list[ChecklistItem] = []
+    alert_style: str = "notification"
+    id: str | None = Field(default=None, description="A UUID you choose, so a retry returns this task again")
+
+    @field_validator("project_id")
+    @classmethod
+    def project_ref(cls, value):
+        return project_id_of(value)
 
 
 class TaskVersion(BaseModel):
@@ -28,6 +54,7 @@ mcp = FastMCP(
         "checklists and labels) or list_tasks (filters by project, label, due date or completion). Read before "
         "editing, and supply the returned version. Dates are local calendar dates. Only make changes the user "
         "has requested. To add a task from a sentence such as 'Call the dentist tomorrow 3pm p2', use add_task. "
+        "To add several tasks at once, such as the checkboxes in a note, use create_tasks. "
         "To change several tasks the same way, use update_tasks. "
         "Tasks is the hub for the user's work: a task or project can link to items in other apps by "
         "reference (pc://<app>/<type>/<id>, for example pc://notes/note/<id> from the Notebook server) "
@@ -104,14 +131,30 @@ def error_text(response) -> str:
     return str(detail) if detail else "Request failed"
 
 
+def own_id(value: str, kind: str) -> str:
+    """Accept this app's ref (pc://tasks/task/<id>) wherever an id goes, since other apps store refs."""
+    prefix = f"pc://tasks/{kind}/"
+    return value[len(prefix) :] if value.startswith(prefix) else value
+
+
+def project_id_of(value):
+    return own_id(value, "project") if isinstance(value, str) else value
+
+
+def with_project_id(changes: dict) -> dict:
+    return {**changes, "project_id": project_id_of(changes["project_id"])} if "project_id" in changes else changes
+
+
 def task_path(task_id: str, suffix: str = "") -> str:
     """Task IDs become URL path segments, so accept only the form the API issues."""
+    task_id = own_id(task_id, "task")
     if not re.fullmatch(r"[0-9a-fA-F-]{36}", task_id):
         raise ValueError("task_id must be an ID returned by list_tasks")
     return "/tasks/" + task_id + suffix
 
 
 def project_path(project_id: str, suffix: str = "") -> str:
+    project_id = own_id(project_id, "project")
     if not re.fullmatch(r"[0-9a-fA-F-]{36}", project_id):
         raise ValueError("project_id must be an ID returned by list_projects")
     return "/projects/" + project_id + suffix
@@ -152,11 +195,12 @@ MAX_BULK = 100
 def bulk_targets(tasks: list[TaskVersion]) -> list[tuple[str, int]]:
     if not tasks or len(tasks) > MAX_BULK:
         raise ValueError(f"Give 1 to {MAX_BULK} tasks, each with task_id and version")
-    if len({item.task_id for item in tasks}) != len(tasks):
+    ids = [own_id(item.task_id, "task") for item in tasks]
+    if len(set(ids)) != len(tasks):
         raise ValueError("Give each task once")
-    for item in tasks:
-        task_path(item.task_id)
-    return [(item.task_id, item.version) for item in tasks]
+    for task_id in ids:
+        task_path(task_id)
+    return [(task_id, item.version) for task_id, item in zip(ids, tasks, strict=True)]
 
 
 async def each(ctx: Context, path: str, method: str, body: dict) -> dict:
@@ -190,26 +234,28 @@ async def list_tasks(
     space: str | None = None,
     label: str | None = None,
     due_before: str | None = None,
+    due_after: str | None = None,
     offset: int = 0,
     limit: int = 100,
 ) -> list[dict]:
-    """List tasks by filter, oldest first. query matches title or description text. Page with offset/limit (max 200). Use project_id='inbox' for unfiled tasks. space is 'work' or 'personal'; the user keeps the two apart. Dates: YYYY-MM-DD. To find tasks by words, prefer search."""
+    """List tasks by filter, oldest first. query matches title or description text. Page with offset/limit (max 200). Use project_id='inbox' for unfiled tasks. space is 'work' or 'personal'; the user keeps the two apart. Dates: YYYY-MM-DD, inclusive; for today's and overdue tasks give completed=false and due_before=today, for upcoming give due_after. Tasks without a due date are left out when either date is given. To find tasks by words, prefer search."""
     params = {
         "q": query,
         "offset": offset,
         "limit": limit,
         "completed": completed,
-        "project_id": project_id,
+        "project_id": project_id_of(project_id),
         "space": space,
         "label": label,
         "due_before": due_before,
+        "due_after": due_after,
     }
     return await call(ctx, "/tasks", params={k: v for k, v in params.items() if v is not None})
 
 
 @mcp.tool(annotations=read_only)
 async def get_task(ctx: Context, task_id: str) -> dict:
-    """Read one task in full, including its version, its ref and its links to notes, other items and web pages."""
+    """Read one task in full, including its version, its ref and its links to notes, other items and web pages. task_id may also be the task's ref (pc://tasks/task/<id>), as other apps store it."""
     return await call(ctx, task_path(task_id))
 
 
@@ -217,6 +263,12 @@ async def get_task(ctx: Context, task_id: str) -> dict:
 async def list_projects(ctx: Context, space: str | None = None) -> list[dict]:
     """List the user's project IDs, names, colors, spaces (work or personal) and refs."""
     return await call(ctx, "/projects", params={"space": space} if space else None)
+
+
+@mcp.tool(annotations=read_only)
+async def list_labels(ctx: Context, space: str | None = None) -> list[dict]:
+    """List the labels in use, by name, with how many open tasks and how many tasks in all carry each. space is 'work' or 'personal'. Filter tasks by one with list_tasks label."""
+    return await call(ctx, "/labels", params={"space": space} if space else None)
 
 
 @mcp.tool(annotations=read_only)
@@ -324,7 +376,7 @@ async def create_task(
             **chosen_id(id),
             "title": title,
             "description": description,
-            "project_id": project_id,
+            "project_id": project_id_of(project_id),
             "space": space,
             "due_date": due_date,
             "due_time": due_time,
@@ -340,11 +392,31 @@ async def create_task(
 
 
 @mcp.tool(annotations=write)
+async def create_tasks(ctx: Context, tasks: list[NewTask]) -> dict:
+    """Create up to 100 tasks in one call, for example one per checkbox in a note. Each item takes the fields of create_task. Each task is created on its own and reported in results, in the order given, with the new task or the error; a missing project fails only that task. Give each task an id (a UUID you choose) to make a retry safe: an id that already exists returns that task instead of a duplicate. To point each task back at the note, follow with link_item."""
+    if not tasks or len(tasks) > MAX_BULK:
+        raise ValueError(f"Give 1 to {MAX_BULK} tasks")
+    items = [
+        {
+            **item.model_dump(exclude={"id", "checklist"}),
+            **chosen_id(item.id),
+            "checklist": [c.model_dump() for c in item.checklist],
+        }
+        for item in tasks
+    ]
+    outcome = await call(ctx, "/tasks/create", "POST", {"tasks": items})
+    for item in outcome["results"]:
+        if not item["ok"]:
+            item["error"] = f"The server returned {item['status']}: {item['error']}"
+    return outcome
+
+
+@mcp.tool(annotations=write)
 async def update_task(ctx: Context, task_id: str, version: int, changes: dict, undo: bool = False) -> dict:
     """Edit a task using its current version. Changes may include title, description, project_id, space (work or personal; changing only space takes the task out of its project), due_date, due_time (HH:MM), time_zone (IANA), reminder_minutes (0 at due time, null disabled), alert_style (notification or alarm), priority, labels, recurrence, completed, checklist. Checklist arrays replace the full list; preserve item IDs. Null clears optional fields. To reverse a completion you just made, send completed=false with undo=true: a recurring task's new next occurrence is then removed too, if it hasn't been changed. On 409, reread before retrying."""
     if not changes or not set(changes).issubset(TASK_FIELDS):
         raise ValueError("Supply at least one supported task field")
-    body = {**changes, "version": version}
+    body = {**with_project_id(changes), "version": version}
     if undo:
         if changes.get("completed") is not False:
             raise ValueError("undo only applies with completed=false")
@@ -358,13 +430,19 @@ async def update_tasks(ctx: Context, tasks: list[TaskVersion], changes: dict) ->
     if not changes or not set(changes).issubset(BULK_FIELDS):
         raise ValueError("Changes may include " + ", ".join(sorted(BULK_FIELDS)))
     targets = [{"task_id": task_id, "version": version} for task_id, version in bulk_targets(tasks)]
-    return await each(ctx, "/tasks", "PATCH", {"tasks": targets, "changes": changes})
+    return await each(ctx, "/tasks", "PATCH", {"tasks": targets, "changes": with_project_id(changes)})
 
 
 @mcp.tool(annotations=write)
 async def complete_task(ctx: Context, task_id: str, version: int) -> dict:
     """Complete a task and generate its next occurrence if recurring. Requires the current version."""
     return await call(ctx, task_path(task_id, "/complete"), "POST", {"version": version})
+
+
+@mcp.tool(annotations=write)
+async def reopen_task(ctx: Context, task_id: str, version: int, undo: bool = False) -> dict:
+    """Mark a completed task as not done. Requires the current version. With undo=true, right after you completed it, the next occurrence of a recurring task is removed too, if it hasn't been changed."""
+    return await call(ctx, task_path(task_id, "/reopen"), "POST", {"version": version, "undo": undo})
 
 
 @mcp.tool(annotations=write)
