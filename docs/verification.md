@@ -205,3 +205,11 @@ The "No tasks", "Nothing found" and "Search tasks" placeholders sat left of cent
 - macOS Debug build and the app on marvin-01, checked against the Inbox with no tasks (see the PR for the result).
 
 Not verified: iPad, and the iOS UI tests.
+
+## Narrow Mac window shows the tasks, December 2, 2026
+
+On the Mac, a window narrower than 720 points now hides the sidebar and shows the task list across the window, as Todoist does. The sidebar button still opens the sidebar, and picking a list there closes it again. Widening the window brings the sidebar back. The task column also has a minimum width, so the sidebar can no longer squeeze it out. iPad and iPhone are unchanged: iPad already shows the tasks first, and iPhone uses tabs. The web app switches to its phone layout at narrow widths.
+
+- macOS build in CI and on marvin-01 (see the PR for results).
+
+Not verified: UI tests for the Mac app (there are none), and window widths near the 720-point boundary while the sidebar is open.

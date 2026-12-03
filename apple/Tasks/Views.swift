@@ -272,6 +272,12 @@ struct WorkspaceView: View {
     /// Lists opened from the Browse tab on iPhone.
     @State private var browsePath: [String] = []
     #endif
+    #if os(macOS)
+    /// A narrow window shows the tasks, not the sidebar, as Todoist does. The sidebar button still opens it.
+    static let narrowWidth: CGFloat = 720
+    @State private var columns = NavigationSplitViewVisibility.all
+    @State private var narrow = false
+    #endif
     /// Lists that get their own tab on iPhone.
     static let tabLists = ["inbox", "today", "upcoming"]
     // Multi-select. Only tasks in the current list stay selected.
@@ -614,7 +620,17 @@ struct WorkspaceView: View {
             NavigationSplitView { sidebar(includeTabLists: true).navigationTitle("").navigationBarTitleDisplayMode(.inline) } detail: { detail() }
         }
         #else
-        NavigationSplitView { sidebar(includeTabLists: true).navigationTitle("") } detail: { detail() }
+        NavigationSplitView(columnVisibility: $columns) {
+            sidebar(includeTabLists: true).navigationTitle("")
+                .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 320)
+        } detail: {
+            // Keeps the window from squeezing the tasks out in favor of the sidebar.
+            detail().navigationSplitViewColumnWidth(min: 340, ideal: 760)
+        }
+        .onGeometryChange(for: Bool.self) { $0.size.width < Self.narrowWidth } action: { isNarrow in
+            narrow = isNarrow
+            columns = isNarrow ? .detailOnly : .all
+        }
         #endif
     }
     var body: some View {
@@ -624,6 +640,9 @@ struct WorkspaceView: View {
             #if os(iOS)
             // Lists without a tab open inside Browse, including Go to project from another tab.
             if sizeClass == .compact, let list, !Self.tabLists.contains(list), !["browse", "search"].contains(list), browsePath != [list] { browsePath = [list] }
+            #else
+            // In a narrow window the sidebar is opened to pick a list, so close it again to show that list.
+            if narrow { columns = .detailOnly }
             #endif
         }
         #if os(iOS)
