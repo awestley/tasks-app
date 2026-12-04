@@ -150,7 +150,7 @@ Remote MCP URL: `https://YOUR_DOMAIN/mcp/`, with an Authorization bearer header.
 Keep actual tokens in your client's secret store or private configuration. Never commit them. Tools:
 
 - Finding: `search` (ranked, the same results as the app's search, matching checklist items and labels too), `list_tasks` (filters, including `due_before` and `due_after`), `get_task`, `list_projects`, `get_project` (with its links), `list_labels` (with open and total counts). Tools that take a task or project id also accept its ref, such as `pc://tasks/task/<id>`.
-- Adding: `add_task` takes one line of text and reads dates, priority, labels, a project and a reminder out of it, like quick add and Siri's Add Task; `create_task` sets each field; `create_tasks` creates up to 100 at once, for example one per checkbox in a note, and reports each. All three, and `create_project`, accept an `id` you choose, so a retried call returns the item made the first time.
+- Adding: `add_task` takes one line of text and reads dates, priority, labels, a project and a reminder out of it, like quick add and Siri's Add Task; `create_task` sets each field; `create_tasks` creates up to 100 at once, for example one per checkbox in a note, and reports each. `parse_tasks` reads free-form text, such as a voice transcript or a rambling note, and returns draft tasks for `create_tasks` without saving. `add_task`, `create_task`, `create_tasks` and `create_project` accept an `id` you choose, so a retried call returns the item made the first time.
 - Changing one task: `update_task` (with `undo` to reverse a completion you just made), `complete_task`, `reopen_task`, `snooze_task`, `delete_task`, `parse_task` (preview quick-entry text).
 - Changing several tasks, like selecting them in the apps: `update_tasks` (complete or reopen, date, priority, move to a project or space, labels) and `delete_tasks`. Each task is changed on its own with its own version, and the result lists any that failed.
 - Projects: `create_project`, `update_project`, `delete_project` (its tasks move to Inbox).
@@ -167,6 +167,10 @@ Tasks and projects can link to items in other apps by reference (`pc://notes/not
 ### Flesh out
 
 With `ANTHROPIC_API_KEY` set, the task view offers Flesh out: the server runs Claude (`AGENT_MODEL`, default `claude-opus-5-5`) as an MCP client of its own `/mcp` endpoint, with a credential that lasts 15 minutes and is deleted when the run ends, and of each server in `AGENT_MCP_SERVERS`. Tools marked destructive and those in `AGENT_BLOCKED_TOOLS` are never offered, so by default the agent cannot delete, complete, create or rename tasks, projects or notebooks; it can edit the task, its links, and notes. To let it use Notebook, add `{"name": "notebook", "url": "https://<notebook host>/mcp", "token_env": "NOTEBOOK_TOKEN"}` to `AGENT_MCP_SERVERS` and set `NOTEBOOK_TOKEN` to a Notebook personal access token (New token in Notebook's Agents dialog). Every tool call is listed on the run. One run at a time per account; a restart marks running runs as failed. Model usage is billed to the configured API key.
+
+### Voice
+
+The add task field has a microphone button. Speak one task precisely or ramble through several; the transcript is turned into draft tasks with dates, times, recurrence, priorities, labels, checklists and existing projects, and you review them before anything is saved. The Mac and iPhone apps transcribe on device with Apple's Speech framework. The web app records in the browser and the server transcribes with ElevenLabs Scribe (`ELEVENLABS_API_KEY`, model `ELEVENLABS_MODEL`, default `scribe_v3`) or OpenAI (`OPENAI_API_KEY`); its button is hidden when neither is set. Parsing runs on the server with Claude (`VOICE_MODEL`, default `claude-opus-5-5`, at `VOICE_EFFORT` `low`) and needs `ANTHROPIC_API_KEY`. Usage is billed to the configured keys.
 
 ## Import from Todoist
 
