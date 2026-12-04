@@ -548,6 +548,7 @@ struct WorkspaceView: View {
                                 // On Mac the toolbar button is small and far away. Phones and iPads keep the one in the toolbar.
                                 if search.isEmpty && canAddHere {
                                     Button { editor = TaskEditorSelection(task: nil) } label: { Label("Add task", systemImage: "plus") }
+                                        .buttonStyle(.borderedProminent).tint(Clean.accent)
                                 }
                                 #endif
                             }
@@ -616,7 +617,11 @@ struct WorkspaceView: View {
                     }.listStyle(.plain).scrollContentBackground(.hidden).refreshable { await store.perform { try await store.refresh() } }
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(Clean.surface)
+                // Runs up under the toolbar, which on Mac is see-through, so the title bar and the list are one surface.
+                .background { Clean.surface.ignoresSafeArea() }
+                #if os(macOS)
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+                #endif
                 .navigationTitle(search.isEmpty ? title : "Search results")
                 .navigationSubtitle(selection == "today" && search.isEmpty ? Date().formatted(.dateTime.weekday(.wide).month(.wide).day()) : "")
                 .searchable(when: searchable, text: $search, prompt: "Search tasks")
