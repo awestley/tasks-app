@@ -222,3 +222,13 @@ The Personal and Work switch in the Apple apps is now drawn to match the web's: 
 - A fresh review of the diff found no compile problems. Its findings (an ambiguous Add task button in an iOS UI test, the whole workspace animating on a space change, VoiceOver semantics) were fixed.
 
 Not verified: clicking between Personal and Work and the Space switch in the project editor, because screen control was not available; the final Add task button color (system accent) after the last change; light mode; iOS and iPad builds, layout and UI tests.
+
+## Voice task creation, December 4, 2026
+
+A microphone button next to Add task on web, Mac and iPhone. Speech becomes a transcript (on device with SpeechAnalyzer in the Apple apps; ElevenLabs Scribe v3 or OpenAI through `POST /voice/transcribe` on the web), the server turns the transcript into draft tasks with Claude (`POST /voice/parse`, MCP `parse_tasks`), and a review sheet lets the user edit titles and drop drafts before they are created.
+
+- API: `tests/test_voice.py` (11 tests) with a fake model and a mocked transcription service: drafts are cleaned of fields the API would refuse, projects are limited to the caller's, the drafts go straight into `POST /tasks/create`, refusals and service errors map to short messages. The full API suite, ruff and the OpenAPI snapshot pass.
+- Web: build and unit tests pass, including `tests/unit/voice.test.ts`. Five Playwright tests in `tests/voice.spec.ts` replace the microphone and the voice endpoints and pass against a temporary backend: record, review, untick and rename, add; a 503 falls back to typed text; Esc cancels without uploading; a denied microphone; no button without a transcription service.
+- Apple: macOS (`CODE_SIGNING_ALLOWED=NO`) and iOS Simulator builds succeed on a Mac with Xcode 27. The UI test `testVoiceDraftsAreReviewedBeforeAdding` passes through `scripts/test-ios.sh` on a throwaway simulator, using the `-voice-stub` launch argument for a fake transcript and parse.
+
+Not verified: a real microphone in any client, on-device transcription accuracy and the speech model download, the permission prompts on a real iPhone or Mac, real ElevenLabs or OpenAI transcription, parsing with a real Anthropic key (prompt quality on long rambles is untested), Safari's `audio/mp4` recording, recordings over a minute, and the Mac review sheet by eye. Xcode warns that the microphone permission call is deprecated; the replacement is not yet usable from Swift.
