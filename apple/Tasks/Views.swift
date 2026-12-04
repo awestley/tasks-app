@@ -296,6 +296,18 @@ struct WorkspaceView: View {
         if let selection, selection.hasPrefix("label:") { return String(selection.dropFirst(6)) }
         return ["today":"Today", "inbox":"Inbox", "upcoming":"Upcoming", "all":"All tasks", "completed":"Completed", "search":"Search"][selection ?? "today"] ?? "Today"
     }
+    /// What an empty list means, in a few words.
+    var emptyDescription: String {
+        switch selection ?? "today" {
+        case "today": "Nothing due today."
+        case "upcoming": "Nothing scheduled."
+        case "inbox": "Inbox is empty."
+        case "completed": "No completed tasks."
+        default: "This list is empty."
+        }
+    }
+    /// Completed and label lists are not places a new task lands.
+    var canAddHere: Bool { selection != "completed" && !(selection ?? "").hasPrefix("label:") }
     var filtered: [TodoTask] {
         let today = today
         return store.tasks.filter { task in
@@ -466,9 +478,14 @@ struct WorkspaceView: View {
                     UnreachableBanner().listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                 }
                 #endif
+                #if os(iOS)
                 Section {
-                    SpacePicker(space: $store.space).listRowSeparator(.hidden)
+                    SpacePicker(space: $store.space)
+                        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 }
+                #endif
                 Section {
                     ForEach([("inbox", "Inbox", "tray"), ("today", "Today", "sun.max"), ("upcoming", "Upcoming", "calendar"), ("all", "All tasks", "square.stack")].filter { includeTabLists || !Self.tabLists.contains($0.0) }, id: \.0) { tag, name, symbol in
                         Label(name, systemImage: symbol).tag(tag)
@@ -478,7 +495,7 @@ struct WorkspaceView: View {
                 }
                 Section("My projects") {
                     ForEach(store.projects) { project in
-                        Label { Text(project.name) } icon: { Text("#").foregroundStyle(Color(hex: project.color)) }
+                        Label { Text(project.name) } icon: { Image(systemName: "number").foregroundStyle(Color(hex: project.color)) }
                             .tag(project.id)
                             .contextMenu {
                                 Button { addTask(in: project.id) } label: { Label("Add task", systemImage: "plus") }
@@ -487,14 +504,27 @@ struct WorkspaceView: View {
                                 Button(role: .destructive) { pendingProjectDelete = project } label: { Label("Delete project", systemImage: "trash") }
                             }
                     }
-                    Button { projectEditor = ProjectEditorSelection(project: nil) } label: { Label("Add project", systemImage: "plus") }
+                    // A plain row, so it lines up with the projects above it rather than drawing as a button.
+                    Button { projectEditor = ProjectEditorSelection(project: nil) } label: {
+                        Label { Text("Add project").foregroundStyle(Clean.textSecondary) } icon: { Image(systemName: "plus").foregroundStyle(Clean.textSecondary) }
+                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
                 }
-                Section("Labels") {
-                    ForEach(Array(Set(store.tasks.flatMap(\.labels))).sorted(), id: \.self) { label in
-                        Label(label, systemImage: "tag").tag("label:" + label)
+                let labels = Array(Set(store.tasks.flatMap(\.labels))).sorted()
+                if !labels.isEmpty {
+                    Section("Labels") {
+                        ForEach(labels, id: \.self) { label in
+                            Label(label, systemImage: "tag").tag("label:" + label)
+                        }
                     }
                 }
             }
+            #if os(macOS)
+                // Pinned above the lists, as wide as a selected row, like the switch at the top of the web sidebar.
+                .safeAreaBar(edge: .top) {
+                    SpacePicker(space: $store.space).padding(.horizontal, 10).padding(.top, 2).padding(.bottom, 6)
+                }
+            #endif
                 .toolbar {
                     ToolbarItem { Button { showSettings = true } label: { Image(systemName: "gearshape") }.help("Settings").accessibilityLabel("Settings") }
                 }
@@ -509,12 +539,25 @@ struct WorkspaceView: View {
                         if selection == "search" && search.isEmpty {
                             ContentUnavailableView("Search tasks", systemImage: "magnifyingglass", description: Text("Titles, descriptions and labels."))
                         } else {
-                            ContentUnavailableView(search.isEmpty ? "No tasks" : "Nothing found", systemImage: "checkmark.circle", description: Text(search.isEmpty ? "Use the add button to create a task." : "Try another word."))
+                            ContentUnavailableView {
+                                Label(search.isEmpty ? "No tasks" : "Nothing found", systemImage: "checkmark.circle")
+                            } description: {
+                                Text(search.isEmpty ? emptyDescription : "Try another word.")
+                            } actions: {
+                                #if os(macOS)
+                                // On Mac the toolbar button is small and far away. Phones and iPads keep the one in the toolbar.
+                                if search.isEmpty && canAddHere {
+                                    Button { editor = TaskEditorSelection(task: nil) } label: { Label("Add task", systemImage: "plus") }
+                                        .buttonStyle(.borderedProminent)
+                                }
+                                #endif
+                            }
                         }
                     }
                     // The column stacks from the top left, so the empty state claims the width to sit centered,
                     // near the top as on the web.
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .padding(.top, 24)
                 } else {
                     List {
                         ForEach(filtered) { task in
@@ -574,7 +617,11 @@ struct WorkspaceView: View {
                     }.listStyle(.plain).scrollContentBackground(.hidden).refreshable { await store.perform { try await store.refresh() } }
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(Clean.surface)
+                // Runs up under the toolbar, which on Mac is see-through, so the title bar and the list are one surface.
+                .background { Clean.surface.ignoresSafeArea() }
+                #if os(macOS)
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+                #endif
                 .navigationTitle(search.isEmpty ? title : "Search results")
                 .navigationSubtitle(selection == "today" && search.isEmpty ? Date().formatted(.dateTime.weekday(.wide).month(.wide).day()) : "")
                 .searchable(when: searchable, text: $search, prompt: "Search tasks")
@@ -711,12 +758,53 @@ struct WorkspaceView: View {
     }
 }
 /// Personal or Work. The app shows one space at a time.
+/// Drawn by hand to match the web's space switch: a quiet track with a raised segment, not the system's bright pill.
 struct SpacePicker: View {
     @Binding var space: Space
+    @Namespace private var segment
+    #if os(macOS)
+    static let height: CGFloat = 28
+    static let font = Font.body.weight(.medium)
+    #else
+    static let height: CGFloat = 34
+    static let font = Font.subheadline.weight(.medium)
+    #endif
     var body: some View {
-        Picker("Space", selection: $space) {
-            ForEach(Space.allCases) { Label($0.name, systemImage: $0.symbol).tag($0) }
-        }.pickerStyle(.segmented).labelsHidden()
+        HStack(spacing: 2) {
+            ForEach(Space.allCases) { option in
+                let isSelected = option == space
+                Button { space = option } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: option.symbol).imageScale(.small)
+                        Text(option.name)
+                    }
+                    .font(Self.font)
+                    .foregroundStyle(isSelected ? Clean.text : Clean.textSecondary)
+                    .frame(maxWidth: .infinity, minHeight: Self.height - 4)
+                    .padding(.vertical, 1)
+                    .background {
+                        if isSelected {
+                            Capsule().fill(Clean.raised)
+                                .shadow(color: .black.opacity(0.14), radius: 1, y: 1)
+                                .matchedGeometryEffect(id: "selected", in: segment)
+                        }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        // Only the switch animates; the lists change at once.
+        .animation(.snappy(duration: 0.2), value: space)
+        .padding(2)
+        .frame(minHeight: Self.height)
+        .background(Clean.track, in: Capsule())
+        // Reads as the segmented control it replaces.
+        .accessibilityRepresentation {
+            Picker("Space", selection: $space) {
+                ForEach(Space.allCases) { Text($0.name).tag($0) }
+            }.pickerStyle(.segmented)
+        }
     }
 }
 /// Title, description and details of a task row.
@@ -1055,7 +1143,7 @@ struct ProjectEditorView: View {
                     }
                 }
                 Section {
-                    SpacePicker(space: $space)
+                    LabeledContent("Space") { SpacePicker(space: $space).frame(maxWidth: 240) }
                 } footer: {
                     if let project, project.inSpace != space { Text("Its tasks move with it.") }
                 }

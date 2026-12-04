@@ -16,6 +16,10 @@ enum Clean {
     static let inverse = Color(light: "0f0f10", dark: "fafafa")        // bg-inverse
     static let textInverse = Color(light: "ffffff", dark: "0a0a0b")    // text-inverse
 
+    /// Segmented tracks and the segment raised on them, as in the web's space switch.
+    static let track = Color(light: "0f0f10", dark: "fafafa").opacity(0.07)
+    static let raised = Color(light: "ffffff", dark: "45454c")
+
     static let border = Color(light: "e6e6e9", dark: "26262b")         // border
     static let borderStrong = Color(light: "d4d4d8", dark: "3a3a40")   // border-strong
     static let borderControl = Color(light: "85858e", dark: "76767f")  // border-control
