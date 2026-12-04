@@ -75,6 +75,8 @@ import { SelectionBar } from "./SelectionBar";
 import { TaskRow } from "./TaskRow";
 import { usePressMenu } from "./usePressMenu";
 import { useTaskGroups } from "./useTaskGroups";
+import { VoiceCapture, type VoiceFields } from "./VoiceCapture";
+import { voiceAvailable } from "./voice";
 import type { W } from "./workspaceContext";
 import { TaskDetail } from "./TaskDetail";
 import {
@@ -199,6 +201,12 @@ function Workspace({
   );
   const [drawer, setDrawer] = useState(false);
   const [quick, setQuick] = useState<QuickDefaults | null>(null);
+  const [voice, setVoice] = useState(false);
+  const voiceConfig = S.useStore((s) => s.voice);
+  const canVoice = voiceAvailable(voiceConfig, {
+    mediaDevices: !!navigator.mediaDevices?.getUserMedia,
+    mediaRecorder: typeof MediaRecorder !== "undefined",
+  });
   const [inlineAdd, setInlineAdd] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuRequest | null>(null);
@@ -472,6 +480,23 @@ function Workspace({
     }
     return task;
   }
+  function addVoiceTasks(list: VoiceFields[]) {
+    const created = list.map((fields) => S.createTask(fields));
+    notify(
+      created.length === 1
+        ? `Added to ${allProjects.find((p) => p.id === created[0].project_id)?.name || "Inbox"}`
+        : `${created.length} tasks added`,
+      () => created.forEach((t) => S.deleteTask(t.id)),
+    );
+  }
+  /** Leave quick add for the voice dialog, which starts recording at once. */
+  const openVoice = canVoice
+    ? () => {
+        setQuick(null);
+        setInlineAdd(null);
+        setVoice(true);
+      }
+    : undefined;
   function toggle(task: Task) {
     if (task.completed) {
       S.patchTask(task.id, { completed: false });
@@ -845,6 +870,7 @@ function Workspace({
     flat.find((t) => t.id === (selected || hovered.current)) || null;
   const modalOpen = !!(
     quick ||
+    voice ||
     settings ||
     shortcuts ||
     projectEditor ||
@@ -1043,6 +1069,7 @@ function Workspace({
                     add={addTask}
                     createProject={newProject}
                     close={() => setInlineAdd(null)}
+                    voice={openVoice}
                     autoFocus
                   />
                 ) : (
@@ -1216,6 +1243,15 @@ function Workspace({
     ]),
   ];
 
+  const voiceDialog = voice && (
+    <VoiceCapture
+      projects={allProjects}
+      space={space}
+      close={() => setVoice(false)}
+      add={addVoiceTasks}
+      sheet={phone}
+    />
+  );
   // Menus, notices and dialogs, shared by the full and phone layouts.
   const overlays = (
     <>
@@ -1258,10 +1294,12 @@ function Workspace({
             createProject={newProject}
             close={() => setQuick(null)}
             sheet={phone}
+            voice={openVoice}
             autoFocus
           />
         </Modal>
       )}
+      {voiceDialog}
       {projectEditor && (
         <ProjectEditor
           project={projectEditor === "new" ? null : projectEditor}
@@ -1385,10 +1423,12 @@ function Workspace({
           add={addTask}
           createProject={newProject}
           focusKey={focusKey}
+          voice={openVoice}
           placeholder={
             view === "today" ? "Add a task for today" : `Add to ${title}`
           }
         />
+        {voiceDialog}
         {!peek && <div className="companion-list">{sections}</div>}
         {openTask && <div className="companion-detail">{detail}</div>}
         {toast && (
