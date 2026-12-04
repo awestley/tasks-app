@@ -1003,6 +1003,136 @@
         }
       }
     },
+    "/api/v1/voice": {
+      "get": {
+        "tags": [
+          "Voice"
+        ],
+        "summary": "Voice Config",
+        "description": "Which voice features this server offers. The Apple apps transcribe on device and need only parse.",
+        "operationId": "voice_config_api_v1_voice_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceConfig"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/voice/transcribe": {
+      "post": {
+        "tags": [
+          "Voice"
+        ],
+        "summary": "Transcribe",
+        "description": "Turn a recording into text. Nothing is stored. 503 when no transcription service is configured.",
+        "operationId": "transcribe_api_v1_voice_transcribe_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_transcribe_api_v1_voice_transcribe_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/voice/parse": {
+      "post": {
+        "tags": [
+          "Voice"
+        ],
+        "summary": "Parse",
+        "description": "Read a transcript, precise or rambling, and propose tasks with dates, projects, labels and priorities.\n\nNothing is saved. Show the drafts to the user, let them edit or drop any, then send the rest to POST\n/tasks/create (giving each an id makes a retry safe). 503 when the server has no Anthropic API key.",
+        "operationId": "parse_api_v1_voice_parse_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceParseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceParseOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/me": {
       "get": {
         "tags": [
@@ -2840,6 +2970,34 @@
         ],
         "title": "ArmedAlarmsIn"
       },
+      "Body_transcribe_api_v1_voice_transcribe_post": {
+        "properties": {
+          "audio": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "Audio",
+            "description": "A recording, such as audio/webm, audio/mp4 or audio/wav"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language",
+            "description": "ISO 639-1 code, such as en"
+          }
+        },
+        "type": "object",
+        "required": [
+          "audio"
+        ],
+        "title": "Body_transcribe_api_v1_voice_transcribe_post"
+      },
       "BulkChanges": {
         "properties": {
           "completed": {
@@ -4278,6 +4436,139 @@
         ],
         "title": "TaskDetailOut"
       },
+      "TaskDraft": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "default": ""
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "space": {
+            "type": "string",
+            "enum": [
+              "personal",
+              "work"
+            ],
+            "title": "Space",
+            "default": "personal"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
+          "due_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Time"
+          },
+          "time_zone": {
+            "type": "string",
+            "title": "Time Zone"
+          },
+          "reminder_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reminder Minutes"
+          },
+          "recurrence": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "daily",
+                  "weekly",
+                  "monthly"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recurrence"
+          },
+          "priority": {
+            "type": "integer",
+            "title": "Priority",
+            "default": 4
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Labels"
+          },
+          "checklist": {
+            "items": {
+              "$ref": "#/components/schemas/TaskDraftChecklistItem"
+            },
+            "type": "array",
+            "title": "Checklist"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title",
+          "time_zone"
+        ],
+        "title": "TaskDraft",
+        "description": "One proposed task, in the shape POST /tasks/create takes."
+      },
+      "TaskDraftChecklistItem": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "completed": {
+            "type": "boolean",
+            "title": "Completed",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "title": "TaskDraftChecklistItem"
+      },
       "TaskOut": {
         "properties": {
           "id": {
@@ -4748,6 +5039,25 @@
         ],
         "title": "TokenOut"
       },
+      "TranscriptOut": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text",
+          "provider"
+        ],
+        "title": "TranscriptOut"
+      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -4802,6 +5112,89 @@
           "version"
         ],
         "title": "Version"
+      },
+      "VoiceConfig": {
+        "properties": {
+          "parse": {
+            "type": "boolean",
+            "title": "Parse"
+          },
+          "transcription": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "elevenlabs",
+                  "openai"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transcription"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "parse",
+          "transcription"
+        ],
+        "title": "VoiceConfig"
+      },
+      "VoiceParseIn": {
+        "properties": {
+          "transcript": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Transcript"
+          },
+          "time_zone": {
+            "type": "string",
+            "maxLength": 100,
+            "title": "Time Zone",
+            "default": "UTC"
+          },
+          "space": {
+            "type": "string",
+            "enum": [
+              "personal",
+              "work"
+            ],
+            "title": "Space",
+            "default": "personal"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "transcript"
+        ],
+        "title": "VoiceParseIn"
+      },
+      "VoiceParseOut": {
+        "properties": {
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskDraft"
+            },
+            "type": "array",
+            "title": "Tasks"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tasks"
+        ],
+        "title": "VoiceParseOut"
       }
     },
     "securitySchemes": {
