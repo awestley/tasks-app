@@ -38,6 +38,8 @@ targets:
       properties:
         UIBackgroundModes: [remote-notification]
         NSAlarmKitUsageDescription: Alarm-style reminders ring at the reminder time.
+        NSMicrophoneUsageDescription: The microphone is used to add tasks by voice.
+        NSSpeechRecognitionUsageDescription: Speech is transcribed on this device to add tasks by voice.
     settings:
       base:
         PRODUCT_NAME: Tasks
@@ -67,6 +69,8 @@ targets:
         PRODUCT_NAME: Tasks
         PRODUCT_BUNDLE_IDENTIFIER: com.example.tasks.macos
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: The microphone is used to add tasks by voice.
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Speech is transcribed on this device to add tasks by voice.
     entitlements:
       path: macOS.entitlements
       properties:
@@ -74,6 +78,7 @@ targets:
         com.apple.developer.applesignin: [Default]
         com.apple.developer.usernotifications.time-sensitive: true
         com.apple.security.app-sandbox: true
+        com.apple.security.device.audio-input: true
         com.apple.security.network.client: true
   # Adds the task's App Intents entity to each pushed reminder, so Siri can act on it.
   Tasks-NotificationService-iOS:

@@ -288,6 +288,33 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["1 selected"].waitForNonExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(app.buttons["Complete \(taskTitle) C"].exists, app.debugDescription)
     }
+    /// The stub stands in for the microphone, the speech model and the server's model key. Saving is real.
+    @MainActor func testVoiceDraftsAreReviewedBeforeAdding() async throws {
+        let app = try await signedInApp(arguments: ["-voice-stub"])
+        let voice = app.buttons["Add by voice"]
+        XCTAssertTrue(voice.waitForExistence(timeout: 5), app.debugDescription)
+        voice.tap()
+        XCTAssertTrue(app.staticTexts["Live transcript"].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["Stop"].tap()
+        let titles = app.textFields.matching(identifier: "Draft title")
+        XCTAssertTrue(titles.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(titles.count, 2)
+        XCTAssertTrue(app.textViews["Transcript"].exists, app.debugDescription)
+        replace(titles.element(boundBy: 0), with: taskTitle)
+        app.buttons["Leave out Buy stamps"].tap()
+        let review = XCTAttachment(screenshot: app.screenshot())
+        review.name = "Voice review"; review.lifetime = .keepAlways; add(review)
+        let add = app.buttons["Add 1 task"]
+        XCTAssertTrue(add.waitForExistence(timeout: 3), app.debugDescription)
+        add.tap()
+        XCTAssertTrue(titles.firstMatch.waitForNonExistence(timeout: 10), app.debugDescription)
+        let tasks = try await request("/api/v1/tasks?limit=200") as! [[String:Any]]
+        let task = try XCTUnwrap(tasks.first { $0["title"] as? String == taskTitle })
+        XCTAssertNotNil(task["due_date"] as? String)
+        XCTAssertFalse(tasks.contains { $0["title"] as? String == "Buy stamps" })
+        let row = app.buttons.containing(.staticText, identifier: taskTitle).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "The added task should show without a manual refresh")
+    }
     @MainActor func testQuickEntryAndPersistence() async throws {
         continueAfterFailure = false
         _ = try await request("/auth/dev", method: "POST")
