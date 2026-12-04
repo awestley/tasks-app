@@ -298,7 +298,7 @@ struct WorkspaceView: View {
     }
     /// What an empty list means, in a few words.
     var emptyDescription: String {
-        switch selection {
+        switch selection ?? "today" {
         case "today": "Nothing due today."
         case "upcoming": "Nothing scheduled."
         case "inbox": "Inbox is empty."
@@ -544,9 +544,12 @@ struct WorkspaceView: View {
                             } description: {
                                 Text(search.isEmpty ? emptyDescription : "Try another word.")
                             } actions: {
+                                #if os(macOS)
+                                // On Mac the toolbar button is small and far away. Phones and iPads keep the one in the toolbar.
                                 if search.isEmpty && canAddHere {
                                     Button { editor = TaskEditorSelection(task: nil) } label: { Label("Add task", systemImage: "plus") }
                                 }
+                                #endif
                             }
                         }
                     }
@@ -765,9 +768,7 @@ struct SpacePicker: View {
         HStack(spacing: 2) {
             ForEach(Space.allCases) { option in
                 let isSelected = option == space
-                Button {
-                    withAnimation(.snappy(duration: 0.2)) { space = option }
-                } label: {
+                Button { space = option } label: {
                     HStack(spacing: 6) {
                         Image(systemName: option.symbol).imageScale(.small)
                         Text(option.name)
@@ -775,6 +776,7 @@ struct SpacePicker: View {
                     .font(Self.font)
                     .foregroundStyle(isSelected ? Clean.text : Clean.textSecondary)
                     .frame(maxWidth: .infinity, minHeight: Self.height - 4)
+                    .padding(.vertical, 1)
                     .background {
                         if isSelected {
                             Capsule().fill(Clean.raised)
@@ -785,15 +787,19 @@ struct SpacePicker: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(option.name)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
+        // Only the switch animates; the lists change at once.
+        .animation(.snappy(duration: 0.2), value: space)
         .padding(2)
-        .frame(height: Self.height)
+        .frame(minHeight: Self.height)
         .background(Clean.track, in: Capsule())
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Space")
+        // Reads as the segmented control it replaces.
+        .accessibilityRepresentation {
+            Picker("Space", selection: $space) {
+                ForEach(Space.allCases) { Text($0.name).tag($0) }
+            }.pickerStyle(.segmented)
+        }
     }
 }
 /// Title, description and details of a task row.
