@@ -31,15 +31,19 @@ def draft(title, **fields):
 def model(workspace, monkeypatch):
     client, other, _ = workspace
     monkeypatch.setattr(settings, "anthropic_api_key", "test-key")
-    state = SimpleNamespace(output=DraftList(tasks=[], note=""), stop_reason="end_turn", request=None, error=None)
+    state = SimpleNamespace(
+        output=DraftList(tasks=[], note=""), raw=None, stop_reason="end_turn", request=None, error=None
+    )
 
-    async def parse(**request):
+    async def create(**request):
         state.request = request
         if state.error:
             raise state.error
-        return SimpleNamespace(parsed_output=state.output, stop_reason=state.stop_reason)
+        # Like the API: a refusal carries no JSON, other replies carry the structured output as text.
+        text = "" if state.stop_reason == "refusal" else (state.raw or state.output.model_dump_json())
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)], stop_reason=state.stop_reason)
 
-    fake = SimpleNamespace(messages=SimpleNamespace(parse=parse))
+    fake = SimpleNamespace(messages=SimpleNamespace(create=create))
     monkeypatch.setattr(voice, "client", lambda: fake)
     return SimpleNamespace(client=client, other=other, state=state)
 
@@ -114,6 +118,7 @@ def test_parse_returns_cleaned_drafts_ready_to_create(model):
     assert "Home (personal)" in prompt and "Launch (work)" in prompt and "errands" in prompt
     assert "<transcript>\num so call the dentist friday at three\n</transcript>" in prompt
     assert model.state.request["model"] == settings.voice_model
+    assert model.state.request["output_config"]["format"]["type"] == "json_schema"
 
     # The drafts go straight into bulk create.
     created = client.post("/api/v1/tasks/create", json={"tasks": body["tasks"]})
@@ -199,3 +204,39 @@ def test_voice_needs_sign_in(client):
     client.headers.pop("Authorization")
     assert client.get("/api/v1/voice").status_code == 401
     assert client.post("/api/v1/voice/parse", json={"transcript": "x"}).status_code == 401
+
+
+def test_transcribe_refuses_oversized_uploads_before_reading(client, monkeypatch):
+    monkeypatch.setattr(settings, "elevenlabs_api_key", "eleven")
+    monkeypatch.setattr(voice, "MAX_AUDIO_BYTES", 10)
+    response = client.post("/api/v1/voice/transcribe", files={"audio": ("a.webm", b"x" * 70000, "audio/webm")})
+    assert response.status_code == 413
+
+
+def test_transcribe_rejects_a_non_json_reply(client, monkeypatch):
+    monkeypatch.setattr(settings, "elevenlabs_api_key", "eleven")
+    real = httpx.AsyncClient
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, text="<html>"))
+    monkeypatch.setattr(voice.httpx, "AsyncClient", lambda **kw: real(transport=transport))
+    response = client.post("/api/v1/voice/transcribe", files={"audio": ("a.webm", b"x", "audio/webm")})
+    assert response.status_code == 502
+
+
+def test_parse_drops_a_time_skipped_by_daylight_saving(model):
+    model.state.output = DraftList(
+        tasks=[draft("Early call", due_date="2027-03-14", due_time="02:30", reminder_minutes=10)], note=""
+    )
+    body = model.client.post(
+        "/api/v1/voice/parse", json={"transcript": "call at 2:30", "time_zone": "America/New_York"}
+    ).json()
+    task = body["tasks"][0]
+    assert task["due_date"] == "2027-03-14" and task["due_time"] is None and task["reminder_minutes"] is None
+    assert model.client.post("/api/v1/tasks/create", json={"tasks": body["tasks"]}).status_code == 200
+
+
+def test_parse_reports_a_cut_off_or_malformed_reply(model):
+    model.state.stop_reason = "max_tokens"
+    assert model.client.post("/api/v1/voice/parse", json={"transcript": "x"}).status_code == 502
+    model.state.stop_reason = "end_turn"
+    model.state.raw = '{"tasks": ['
+    assert model.client.post("/api/v1/voice/parse", json={"transcript": "x"}).status_code == 502

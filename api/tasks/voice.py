@@ -13,15 +13,16 @@ from zoneinfo import ZoneInfo
 import anthropic
 import httpx
 from anthropic import AsyncAnthropic
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from pydantic import BaseModel, Field, field_validator
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.datastructures import UploadFile as StarletteUpload
 
 from .auth import authenticate
 from .config import settings
 from .db import Project, Task, get_db
-from .scheduling import zone_name
+from .scheduling import due_instant, zone_name
 from .schemas import MAX_DUE_YEAR, MIN_DUE_YEAR, Model, Space
 
 log = logging.getLogger(__name__)
@@ -143,16 +144,47 @@ def voice_config(user=Depends(authenticate)):
     return VoiceConfig(parse=bool(settings.anthropic_api_key), transcription=transcription_provider())
 
 
-@router.post("/voice/transcribe", response_model=TranscriptOut)
-async def transcribe(
-    audio: UploadFile = File(description="A recording, such as audio/webm, audio/mp4 or audio/wav"),
-    language: str | None = Form(default=None, max_length=10, description="ISO 639-1 code, such as en"),
-    user=Depends(authenticate),
-):
+UPLOAD_SCHEMA = {
+    "requestBody": {
+        "required": True,
+        "content": {
+            "multipart/form-data": {
+                "schema": {
+                    "type": "object",
+                    "required": ["audio"],
+                    "properties": {
+                        "audio": {
+                            "type": "string",
+                            "format": "binary",
+                            "description": "A recording, such as audio/webm, audio/mp4 or audio/wav, up to 25 MB",
+                        },
+                        "language": {"type": "string", "maxLength": 10, "description": "ISO 639-1 code, such as en"},
+                    },
+                }
+            }
+        },
+    }
+}
+
+
+@router.post("/voice/transcribe", response_model=TranscriptOut, openapi_extra=UPLOAD_SCHEMA)
+async def transcribe(request: Request, user=Depends(authenticate)):
     """Turn a recording into text. Nothing is stored. 503 when no transcription service is configured."""
     provider = transcription_provider()
     if not provider:
         raise HTTPException(503, "Transcription is not configured on this server")
+    # Checked before the body is read: the multipart parser would otherwise spool any size to disk first.
+    length = request.headers.get("content-length", "")
+    if not length.isdigit():
+        raise HTTPException(411, "Send the recording with a Content-Length")
+    if int(length) > MAX_AUDIO_BYTES + 64 * 1024:
+        raise HTTPException(413, "The recording is too long")
+    form = await request.form(max_files=1, max_fields=5)
+    audio, language = form.get("audio"), form.get("language")
+    if not isinstance(audio, StarletteUpload):
+        raise HTTPException(422, "Send the recording as the audio file")
+    if not isinstance(language, str) or not language.strip() or len(language) > 10:
+        language = None
     data = await audio.read(MAX_AUDIO_BYTES + 1)
     if len(data) > MAX_AUDIO_BYTES:
         raise HTTPException(413, "The recording is too long")
@@ -190,7 +222,11 @@ async def transcribe(
     if response.status_code >= 400:
         log.warning("Transcription failed with %s: %s", response.status_code, response.text[:300])
         raise HTTPException(502, f"The transcription service returned an error ({response.status_code})")
-    return TranscriptOut(text=str(response.json().get("text", "")).strip(), provider=provider)
+    try:
+        text = str(response.json().get("text", "")).strip()
+    except (ValueError, AttributeError):
+        raise HTTPException(502, "The transcription service returned an unexpected reply") from None
+    return TranscriptOut(text=text, provider=provider)
 
 
 def extension(content_type: str | None) -> str:
@@ -220,13 +256,17 @@ async def parse(data: VoiceParseIn, user=Depends(authenticate), db: Session = De
     labels = known_labels(db, user.id)
     request = describe(data, projects, labels)
     try:
-        response = await client().messages.parse(
+        # create, not parse: parse validates the reply before stop_reason can be read, so a refusal or a reply
+        # cut off at max_tokens would surface as a validation error.
+        response = await client().messages.create(
             model=settings.voice_model,
             max_tokens=16000,
             system=SYSTEM,
-            output_config={"effort": settings.voice_effort},
+            output_config={
+                "effort": settings.voice_effort,
+                "format": {"type": "json_schema", "schema": anthropic.transform_schema(DraftList)},
+            },
             messages=[{"role": "user", "content": request}],
-            output_format=DraftList,
         )
     except anthropic.AuthenticationError:
         raise HTTPException(502, "The server's Anthropic API key was rejected") from None
@@ -238,9 +278,15 @@ async def parse(data: VoiceParseIn, user=Depends(authenticate), db: Session = De
         raise HTTPException(502, f"The model service returned an error ({error.status_code})") from None
     if response.stop_reason == "refusal":
         return VoiceParseOut(tasks=[], note="The model declined to read this transcript.")
-    if response.stop_reason == "max_tokens" or response.parsed_output is None:
+    if response.stop_reason == "max_tokens":
         raise HTTPException(502, "The transcript was too long to read in one go. Try a shorter one.")
-    return clean(response.parsed_output, data, {project.id: project for project in projects})
+    text = "".join(block.text for block in response.content if getattr(block, "type", "") == "text")
+    try:
+        drafts = DraftList.model_validate_json(text)
+    except ValidationError:
+        log.warning("Voice parse returned an unexpected reply (stop reason %s)", response.stop_reason)
+        raise HTTPException(502, "The model returned an unexpected reply. Try again.") from None
+    return clean(drafts, data, {project.id: project for project in projects})
 
 
 def known_labels(db: Session, user_id: str) -> list[str]:
@@ -280,6 +326,11 @@ def clean(drafts: DraftList, data: VoiceParseIn, projects: dict) -> VoiceParseOu
         project = projects.get(draft.project_id or "")
         due = parse_date(draft.due_date, today)
         time = draft.due_time if due and valid_time(draft.due_time) else None
+        try:
+            due_instant(due, time, data.time_zone)
+        except ValueError:
+            # A time skipped by a daylight saving change would make the API refuse the whole batch.
+            time = None
         reminder = draft.reminder_minutes if time and draft.reminder_minutes is not None else None
         if reminder is not None and not 0 <= reminder <= 10080:
             reminder = None

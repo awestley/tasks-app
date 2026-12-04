@@ -1045,7 +1045,22 @@
           "content": {
             "multipart/form-data": {
               "schema": {
-                "$ref": "#/components/schemas/Body_transcribe_api_v1_voice_transcribe_post"
+                "properties": {
+                  "audio": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "A recording, such as audio/webm, audio/mp4 or audio/wav, up to 25 MB"
+                  },
+                  "language": {
+                    "type": "string",
+                    "maxLength": 10,
+                    "description": "ISO 639-1 code, such as en"
+                  }
+                },
+                "type": "object",
+                "required": [
+                  "audio"
+                ]
               }
             }
           },
@@ -1058,16 +1073,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TranscriptOut"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -2969,34 +2974,6 @@
           "alarms"
         ],
         "title": "ArmedAlarmsIn"
-      },
-      "Body_transcribe_api_v1_voice_transcribe_post": {
-        "properties": {
-          "audio": {
-            "type": "string",
-            "contentMediaType": "application/octet-stream",
-            "title": "Audio",
-            "description": "A recording, such as audio/webm, audio/mp4 or audio/wav"
-          },
-          "language": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 10
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Language",
-            "description": "ISO 639-1 code, such as en"
-          }
-        },
-        "type": "object",
-        "required": [
-          "audio"
-        ],
-        "title": "Body_transcribe_api_v1_voice_transcribe_post"
       },
       "BulkChanges": {
         "properties": {
