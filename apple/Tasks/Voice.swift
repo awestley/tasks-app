@@ -87,6 +87,12 @@ extension Store {
     private var analyzer: SpeechAnalyzer?
     private var input: AsyncStream<AnalyzerInput>.Continuation?
     private var reading: Task<Void, Never>?
+    /// Bumped by every teardown, so a start() that resumes after a cancel knows to stop.
+    private var generation = 0
+    #if os(iOS)
+    /// The audio session's setup before recording, put back when recording ends.
+    private var savedSession: (category: AVAudioSession.Category, mode: AVAudioSession.Mode, options: AVAudioSession.CategoryOptions)?
+    #endif
 
     static var settingsName: String {
         #if os(macOS)
@@ -103,15 +109,24 @@ extension Store {
         pending = ""
         if VoiceStub.enabled { settled = VoiceStub.transcript; phase = .recording; return }
         phase = .preparing
+        let current = generation
+        /// Throws once cancel() or a dismissed view has ended this attempt. Whatever was already
+        /// stored on self has been torn down by then, so the attempt only has to stop.
+        func checkCurrent() throws {
+            if current != generation || Task.isCancelled { throw CancellationError() }
+        }
         do {
             guard await AVAudioApplication.requestRecordPermission() else {
                 throw APIError(message: "Microphone access is off. Turn it on in \(Self.settingsName) to add tasks by voice.")
             }
+            try checkCurrent()
             guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale.current) else {
                 throw APIError(message: "On-device speech recognition does not support your language.")
             }
+            try checkCurrent()
             let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: [])
             if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+                try checkCurrent()
                 phase = .downloading(0)
                 let watch = Task { [weak self] in
                     while !Task.isCancelled {
@@ -121,13 +136,17 @@ extension Store {
                 }
                 defer { watch.cancel() }
                 try await request.downloadAndInstall()
+                try checkCurrent()
                 phase = .preparing
             }
             guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
                 throw APIError(message: "Speech recognition is not available on this device.")
             }
+            try checkCurrent()
             let analyzer = SpeechAnalyzer(modules: [transcriber])
+            self.analyzer = analyzer
             try await analyzer.prepareToAnalyze(in: format)
+            try checkCurrent()
             reading = Task { [weak self] in
                 do {
                     for try await result in transcriber.results {
@@ -141,6 +160,7 @@ extension Store {
             }
             #if os(iOS)
             let session = AVAudioSession.sharedInstance()
+            savedSession = (session.category, session.mode, session.categoryOptions)
             try session.setCategory(.record, mode: .spokenAudio, options: [.duckOthers])
             try session.setActive(true, options: .notifyOthersOnDeactivation)
             #endif
@@ -151,17 +171,21 @@ extension Store {
                 throw APIError(message: "No microphone is available.")
             }
             let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream()
+            self.input = continuation
             node.installTap(onBus: 0, bufferSize: 4096, format: natural, block: Self.tap(converter: converter, format: format, into: continuation))
+            self.engine = engine
             engine.prepare()
             try engine.start()
             try await analyzer.start(inputSequence: stream)
-            self.engine = engine
-            self.analyzer = analyzer
-            self.input = continuation
+            try checkCurrent()
             phase = .recording
         } catch {
+            // A cancelled attempt was already torn down, and a newer one may be running.
+            guard current == generation else { return }
             await teardown(finish: false)
-            self.error = (error as? APIError)?.message ?? "Could not start recording. \(error.localizedDescription)"
+            if !(error is CancellationError) {
+                self.error = (error as? APIError)?.message ?? "Could not start recording. \(error.localizedDescription)"
+            }
         }
     }
     /// Stops listening and waits for the last words to be transcribed.
@@ -174,6 +198,18 @@ extension Store {
     func cancel() async { await teardown(finish: false) }
 
     private func teardown(finish: Bool) async {
+        generation += 1
+        let mine = generation
+        // Take everything first, so a second teardown running at the same time finds nothing to undo.
+        let engine = engine, analyzer = analyzer, input = input, reading = reading
+        self.engine = nil
+        self.analyzer = nil
+        self.input = nil
+        self.reading = nil
+        #if os(iOS)
+        let saved = savedSession
+        savedSession = nil
+        #endif
         if let engine {
             engine.inputNode.removeTap(onBus: 0)
             engine.stop()
@@ -184,12 +220,14 @@ extension Store {
         }
         if finish { await reading?.value } else { reading?.cancel() }
         #if os(iOS)
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if let saved {
+            let session = AVAudioSession.sharedInstance()
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+            try? session.setCategory(saved.category, mode: saved.mode, options: saved.options)
+        }
         #endif
-        engine = nil
-        analyzer = nil
-        input = nil
-        reading = nil
+        // A later cancel or start owns the state now.
+        guard mine == generation else { return }
         if finish { settled = transcript; pending = "" }
         phase = .idle
     }
