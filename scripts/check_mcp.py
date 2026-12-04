@@ -51,6 +51,7 @@ async def exercise(session):
         "create_tasks",
         "reopen_task",
         "list_labels",
+        "parse_tasks",
     } <= {t.name for t in tools.tools}
     prompts = await session.list_prompts()
     assert {"flesh_out_task", "plan_project", "capture_in_notebook"} <= {p.name for p in prompts.prompts}

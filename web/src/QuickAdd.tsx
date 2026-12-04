@@ -16,6 +16,7 @@ import {
   CornerDownLeft,
   Hash,
   Inbox,
+  Mic,
   Plus,
   Repeat2,
   Tag,
@@ -87,6 +88,7 @@ export function QuickAdd({
   autoFocus = false,
   placeholder,
   sheet = false,
+  voice,
 }: {
   /** modal: the Q dialog. inline: in a list. bar: the companion's field at the top. */
   variant: "modal" | "inline" | "bar";
@@ -102,6 +104,8 @@ export function QuickAdd({
   placeholder?: string;
   /** On a phone: a sheet on the keyboard, with a round add button. */
   sheet?: boolean;
+  /** Add tasks by speaking instead. Only passed when the server and browser can. */
+  voice?: () => void;
 }) {
   const [text, setText] = useState("");
   const [description, setDescription] = useState("");
@@ -561,6 +565,18 @@ export function QuickAdd({
           <input ref={input} {...fieldProps} />
         )}
       </div>
+      {variant === "bar" && voice && !text.trim() && (
+        <button
+          type="button"
+          className="qa-enter qa-voice"
+          aria-label="Add by voice"
+          title="Add by voice"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={voice}
+        >
+          <Mic size={14} />
+        </button>
+      )}
       {variant === "bar" && text.trim() && (
         <button
           type="button"
@@ -695,6 +711,18 @@ export function QuickAdd({
           )}
           {project?.name || "Inbox"}
         </button>
+        {voice && (
+          <button
+            type="button"
+            className="qa-voice"
+            aria-label="Add by voice"
+            title="Add by voice"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={voice}
+          >
+            <Mic size={sheet ? 20 : 16} />
+          </button>
+        )}
         {sheet ? (
           <button
             className="qa-send"

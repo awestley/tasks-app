@@ -50,6 +50,16 @@ class Settings(BaseSettings):
     # JSON list of other MCP servers the agent may use: [{"name": "notebook", "url": "https://…/mcp", "token_env": "NOTEBOOK_TOKEN"}].
     # Each token is read from the named environment variable, so the list itself holds no secrets.
     agent_mcp_servers: str = "[]"
+
+    # Voice capture. Parsing a transcript into draft tasks uses the Anthropic key above.
+    voice_model: str = "claude-opus-5-5"
+    voice_effort: str = "low"
+    # Server-side transcription for the web app. ElevenLabs is used when both keys are set. The Apple apps
+    # transcribe on device and do not need either.
+    elevenlabs_api_key: str = ""
+    elevenlabs_model: str = "scribe_v3"
+    openai_api_key: str = ""
+    openai_transcription_model: str = "gpt-transcribe"
     # Tools the agent never gets, in addition to every tool marked destructive. The agent works on one task, so
     # tools that close, create or rename other things are left out too.
     agent_blocked_tools: str = (

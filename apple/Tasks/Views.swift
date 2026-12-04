@@ -267,6 +267,9 @@ struct WorkspaceView: View {
     @State private var projectEditor: ProjectEditorSelection?
     @State private var pendingDelete: TodoTask?
     @State private var pendingProjectDelete: Project?
+    /// The server can read tasks from speech, so the microphone button shows.
+    @State private var voiceAvailable = false
+    @State private var voiceCapture = false
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// Lists opened from the Browse tab on iPhone.
@@ -627,6 +630,11 @@ struct WorkspaceView: View {
                 .searchable(when: searchable, text: $search, prompt: "Search tasks")
                 .toolbar {
                     Button { editor = TaskEditorSelection(task: nil) } label: { Label("Add task", systemImage: "plus") }.keyboardShortcut("n", modifiers: .command)
+                    if voiceAvailable {
+                        Button { voiceCapture = true } label: { Label("Add by voice", systemImage: "mic") }
+                            .keyboardShortcut("n", modifiers: [.command, .shift])
+                            .help("Add by voice")
+                    }
                     #if os(iOS)
                     // Phones have no modifier keys, so selecting starts here or from a task's menu. Lists pull to refresh.
                     Menu {
@@ -743,8 +751,10 @@ struct WorkspaceView: View {
             }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
+        .sheet(isPresented: $voiceCapture) { VoiceTaskView() }
+        .task(id: store.server) { voiceAvailable = await store.voiceAvailable() }
         .sheet(item: $projectEditor) { ProjectEditorView(project: $0.project) }
-        .tasksErrorAlert(active: editor == nil && projectEditor == nil && !showSettings, bannerShowsUnreachable: true)
+        .tasksErrorAlert(active: editor == nil && projectEditor == nil && !showSettings && !voiceCapture, bannerShowsUnreachable: true)
         .confirmationDialog("Permanently delete this task?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }), presenting: pendingDelete) { task in
             Button("Delete task", role: .destructive) { Task { await store.perform { try await store.delete(task) } } }
         }

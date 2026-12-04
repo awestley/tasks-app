@@ -485,6 +485,12 @@ async def parse_task(ctx: Context, text: str, time_zone: str) -> dict:
     return await call(ctx, "/tasks/parse", "POST", {"text": text, "time_zone": time_zone})
 
 
+@mcp.tool(annotations=read_only)
+async def parse_tasks(ctx: Context, text: str, time_zone: str, space: str = "personal") -> dict:
+    """Read free-form text, such as a voice transcript or a rambling note, and propose tasks with titles, descriptions, due dates and times, recurrence, priorities, labels, checklists and existing projects. One text can hold several tasks. Nothing is saved: show the drafts to the user, then pass the ones they keep to create_tasks (each draft has the fields create_task takes). time_zone is IANA, e.g. America/New_York; space ('work' or 'personal') is where tasks without a project go. For one short line, add_task is faster. Fails when the server has no Anthropic API key."""
+    return await call(ctx, "/voice/parse", "POST", {"transcript": text, "time_zone": time_zone, "space": space})
+
+
 NOTEBOOK_HINT = (
     "If a Notebook server is connected (tools such as search_notes, get_note, create_note), use it: "
     "read linked notes with get_note, search for related notes, and keep cross-links in both directions. "

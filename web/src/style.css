@@ -2357,6 +2357,193 @@ input[type="checkbox"] {
   background: var(--interactive-accent);
   color: var(--text-on-accent);
 }
+/* Add by voice: the microphone in quick add, and the dialog that records and shows the drafts. */
+.qa-voice {
+  display: inline-grid;
+  place-items: center;
+  width: var(--control-height-m);
+  height: var(--control-height-m);
+  margin-left: auto;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--text-muted);
+}
+.qa-voice:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+.qa-voice + .qa-hint,
+.qa-voice + .qa-send {
+  margin-left: 0;
+}
+.quick-add-bar .qa-enter.qa-voice {
+  margin-left: 0;
+  background: transparent;
+  color: var(--text-muted);
+}
+.quick-add-box.is-sheet .qa-voice {
+  width: 40px;
+  height: 40px;
+}
+.modal-backdrop.is-voice .modal {
+  width: 600px;
+}
+.voice-recording,
+.voice-working {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+.voice-dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+.voice-dot.is-live {
+  background: var(--color-red);
+  animation: voice-pulse 1.2s ease-in-out infinite;
+}
+@keyframes voice-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+.voice-time {
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-normal);
+}
+.voice-stop svg {
+  margin-right: 6px;
+}
+.voice-note {
+  margin: 4px 0 8px;
+}
+.error > button.voice-retry {
+  width: auto;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  font-size: 13px;
+}
+.voice-drafts {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.voice-draft {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--background-modifier-border-subtle);
+}
+.voice-draft > input[type="checkbox"] {
+  flex: none;
+  margin-top: 7px;
+}
+.voice-draft.is-dropped .voice-draft-body {
+  opacity: 0.45;
+}
+.voice-draft-body {
+  flex: 1;
+  min-width: 0;
+}
+.voice-draft input.voice-draft-title {
+  width: 100%;
+  min-height: 0;
+  height: 30px;
+  padding: 0 6px;
+  margin-left: -6px;
+  background: transparent;
+  box-shadow: none;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-normal);
+}
+.voice-draft input.voice-draft-title:focus {
+  background: var(--background-modifier-form-field);
+}
+.voice-draft-description {
+  margin: 0 0 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-muted);
+}
+.voice-draft-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.voice-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  box-shadow: 0 0 0 1px var(--background-modifier-border);
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.voice-chip.tone-red {
+  color: var(--color-red);
+}
+.voice-chip.tone-green {
+  color: var(--color-green);
+}
+.voice-chip.tone-orange {
+  color: var(--color-orange);
+}
+.voice-chip.tone-purple {
+  color: var(--color-purple);
+}
+.voice-transcript {
+  margin-top: 8px;
+}
+.voice-transcript-toggle {
+  height: 28px;
+  padding: 0 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.voice-transcript-toggle:hover {
+  color: var(--text-normal);
+}
+.voice-transcript textarea {
+  margin: 6px 0 8px;
+  font-size: 13px;
+}
+.voice-transcript-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.modal-actions > button.voice-record {
+  width: var(--control-height-l);
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+}
+@media (pointer: coarse) {
+  .voice-draft input.voice-draft-title,
+  .voice-transcript textarea {
+    font-size: 16px;
+  }
+  .voice-draft input.voice-draft-title {
+    height: 36px;
+  }
+  .voice-esc {
+    display: none;
+  }
+}
 @media (pointer: coarse) {
   .qa-backdrop,
   .qa-field input.qa-input,

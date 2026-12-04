@@ -96,8 +96,16 @@ export async function api<T>(
     {
       method,
       credentials: "same-origin",
-      headers: data ? { "Content-Type": "application/json" } : {},
-      body: data ? JSON.stringify(data) : undefined,
+      headers:
+        data && !(data instanceof FormData)
+          ? { "Content-Type": "application/json" }
+          : {},
+      body:
+        data instanceof FormData
+          ? data
+          : data
+            ? JSON.stringify(data)
+            : undefined,
     },
   );
   if (

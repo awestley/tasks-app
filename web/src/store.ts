@@ -24,6 +24,7 @@ import {
   type Task,
 } from "./api";
 import { mergeChecklist } from "./checklist";
+import type { VoiceConfig } from "./voice";
 
 export type Config = {
   apple_enabled: boolean;
@@ -85,6 +86,8 @@ export type State = {
   /** A write the server refused, to show once. */
   problem: string;
   bootError: string;
+  /** What the server offers for voice capture, once known. */
+  voice: VoiceConfig | null;
 };
 
 const REPLICA = "tasks.replica.v1";
@@ -142,6 +145,7 @@ let state: State = {
   expired: false,
   problem: "",
   bootError: "",
+  voice: null,
 };
 const listeners = new Set<() => void>();
 function emit(partial: Partial<State> = {}) {
@@ -297,13 +301,28 @@ function handleFailure(e: unknown) {
   } else emit({ problem: (e as Error).message });
 }
 
+/** Ask once per sign-in which voice features the server has. Offline, voice stays hidden. */
+function loadVoice() {
+  if (state.voice) return;
+  api<VoiceConfig>("/voice").then(
+    (voice) => emit({ voice }),
+    () => {},
+  );
+}
+
 function signedOut() {
   closeLive();
   server = { tasks: [], projects: [] };
   queue = [];
   saveQueue();
   write(REPLICA, null);
-  emit({ phase: "signed-out", user: null, expired: false, retrying: false });
+  emit({
+    phase: "signed-out",
+    user: null,
+    expired: false,
+    retrying: false,
+    voice: null,
+  });
 }
 
 /**
@@ -338,6 +357,7 @@ export async function boot() {
     }
     emit({ user, phase: "ready", online: true });
     openLive();
+    loadVoice();
     await refresh();
     flush();
   } catch (e) {
@@ -385,6 +405,7 @@ export async function signedIn() {
   }
   emit({ user, phase: "ready", bootError: "", online: true });
   openLive();
+  loadVoice();
   await refresh();
   flush();
 }

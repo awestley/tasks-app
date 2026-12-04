@@ -70,6 +70,7 @@ from .schemas import (
     TokenOut,
     Version,
 )
+from .voice import router as voice_router
 
 
 @asynccontextmanager
@@ -733,6 +734,7 @@ app.include_router(push_router)
 app.include_router(quick_router)
 app.include_router(links_router)
 app.include_router(agent_router)
+app.include_router(voice_router)
 app.include_router(api)
 app.include_router(contract_api)
 app.include_router(contract_router)
