@@ -548,7 +548,7 @@ struct WorkspaceView: View {
                                 // On Mac the toolbar button is small and far away. Phones and iPads keep the one in the toolbar.
                                 if search.isEmpty && canAddHere {
                                     Button { editor = TaskEditorSelection(task: nil) } label: { Label("Add task", systemImage: "plus") }
-                                        .buttonStyle(.borderedProminent).tint(Clean.accent)
+                                        .buttonStyle(.borderedProminent)
                                 }
                                 #endif
                             }

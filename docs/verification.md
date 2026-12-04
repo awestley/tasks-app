@@ -213,3 +213,12 @@ On the Mac, a window narrower than 720 points now hides the sidebar and shows th
 - macOS build in CI and on marvin-01 (see the PR for results).
 
 Not verified: UI tests for the Mac app (there are none), and window widths near the 720-point boundary while the sidebar is open.
+
+## Mac sidebar and empty list polish, December 4, 2026
+
+The Personal and Work switch in the Apple apps is now drawn to match the web's: a quiet track with a raised segment instead of the system segmented control. On Mac it is pinned above the sidebar lists. Add project is a plain sidebar row, project icons use the `number` symbol, an empty Labels section is hidden, and the task list's background runs under the Mac toolbar. An empty list says what it means ("Nothing due today.") and on Mac offers an Add task button.
+
+- macOS Debug build (Xcode 27, `CODE_SIGNING_ALLOWED=NO`) succeeded on a Mac, and the app ran against a local backend. Screenshots showed the switch spanning exactly the width of the selected sidebar row, the toolbar and task list as one surface, and the Add task button.
+- A fresh review of the diff found no compile problems. Its findings (an ambiguous Add task button in an iOS UI test, the whole workspace animating on a space change, VoiceOver semantics) were fixed.
+
+Not verified: clicking between Personal and Work and the Space switch in the project editor, because screen control was not available; the final Add task button color (system accent) after the last change; light mode; iOS and iPad builds, layout and UI tests.
