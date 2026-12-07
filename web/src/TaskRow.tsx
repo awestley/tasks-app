@@ -2,13 +2,18 @@ import {
   Bell,
   CalendarDays,
   Check,
+  Flag,
+  History,
   ListChecks,
   MoreHorizontal,
   Pencil,
   Repeat2,
+  Signpost,
   Tag,
+  Target,
 } from "lucide-react";
 import type { Task } from "./api";
+import { isGoal, isStuck } from "./goals";
 import { rowMenu } from "./taskMenus";
 import {
   dueLabel,
@@ -31,6 +36,7 @@ export function TaskRow({
   const {
     companion,
     phone,
+    planning,
     projects,
     view,
     today,
@@ -64,8 +70,34 @@ export function TaskRow({
       inGroup !== "search"
     ) &&
     !(view === "upcoming" && inGroup === task.due_date && !task.due_time);
+  const goal = planning && project && isGoal(project) ? project : null;
   const meta = (
     <span className="task-meta">
+      {goal && inGroup === "next" && (
+        <span className="goal-chip">
+          <Target size={12} />
+          <span className="goal-name">{goal.name}</span>
+          {goal.why && <span className="goal-why"> · {goal.why}</span>}
+        </span>
+      )}
+      {planning && task.cue && !done && (
+        <span className="cue-chip" title="Cue">
+          <Signpost size={12} />
+          {task.cue}
+        </span>
+      )}
+      {goal && goal.final_task_id === task.id && (
+        <span className="final-chip">
+          <Flag size={11} />
+          Final
+        </span>
+      )}
+      {planning && isStuck(task) && (
+        <span className="stuck-chip" title="Due date moved later">
+          <History size={11} />
+          Pushed {task.push_count} times
+        </span>
+      )}
       {showDate && (
         <span className={`due ${dueTone(task.due_date, done)}`}>
           <CalendarDays size={12} />

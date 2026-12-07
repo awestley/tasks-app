@@ -8,9 +8,11 @@ import SwiftUI
     #endif
     @StateObject private var store = Store()
     @Environment(\.scenePhase) private var phase
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
     var body: some Scene {
         WindowGroup {
             RootView().environmentObject(store).tint(Clean.inverse)
+                .preferredColorScheme(appearance.colorScheme)
                 .task { Notifications.shared.attach(store); await store.restore() }
                 #if os(iOS)
                 .onChange(of: phase) { _, next in
@@ -28,6 +30,15 @@ import SwiftUI
         #endif
     }
 }
+/// Follow the system, or keep the app light or dark. Saved on this device.
+enum Appearance: String, CaseIterable, Identifiable {
+    case system, light, dark
+    static let key = "appearance"
+    var id: String { rawValue }
+    var label: String { self == .system ? "System" : self == .light ? "Light" : "Dark" }
+    var colorScheme: ColorScheme? { self == .system ? nil : self == .light ? .light : .dark }
+}
+
 extension Color {
     init(hex: String) {
         let value = Int(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0x2563eb

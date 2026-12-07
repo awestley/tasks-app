@@ -42,6 +42,8 @@ type TaskFields = Omit<
   | "updated_at"
   | "version"
   | "snoozed_until"
+  | "push_count"
+  | "origin"
 >;
 export type TaskChanges = Partial<TaskFields> & {
   completed?: boolean;
@@ -72,7 +74,18 @@ type Replica = {
   saved: number;
 };
 export type ProjectChanges = Partial<
-  Pick<Project, "name" | "color" | "space" | "kind">
+  Pick<
+    Project,
+    | "name"
+    | "color"
+    | "space"
+    | "kind"
+    | "outcome"
+    | "why"
+    | "state"
+    | "final_task_id"
+    | "next_task_id"
+  >
 >;
 export type HeadingChanges = Partial<Pick<Heading, "name" | "position">>;
 const byPosition = (a: Heading, b: Heading) => a.position - b.position;
@@ -113,6 +126,11 @@ export type State = {
   bootError: string;
   /** What the server offers for voice capture, once known. */
   voice: VoiceConfig | null;
+  /**
+   * How much of deep think planning is on: 0 records history only, 1 adds goals in Claude, 2 shows
+   * plans in the app (next steps, progress, Stuck, waiting), 3 adds follow-ups.
+   */
+  planning: number;
 };
 
 const REPLICA = "tasks.replica.v1";
@@ -121,6 +139,8 @@ const OUTBOX = "tasks.outbox.v1";
 const SIGNED_OUT = "tasks.signed-out";
 /** The space this browser shows, shared by every view of the app in it. */
 const SPACE = "tasks.space";
+/** The planning phase last read from the server. */
+const PLANNING = "tasks.planning.v1";
 const read = <T>(key: string): T | null => {
   try {
     return JSON.parse(localStorage.getItem(key) || "null");
@@ -171,6 +191,7 @@ let state: State = {
   problem: "",
   bootError: "",
   voice: null,
+  planning: read<number>(PLANNING) ?? 0,
 };
 const listeners = new Set<() => void>();
 function emit(partial: Partial<State> = {}) {
@@ -363,6 +384,30 @@ function handleFailure(e: unknown) {
   } else emit({ problem: (e as Error).message });
 }
 
+/** Ask once per sign-in how much of planning is on. Kept, so a reload shows the same views at once. */
+function loadPlanning() {
+  api<{ phase: number }>("/planning/settings").then(
+    ({ phase }) => {
+      write(PLANNING, phase);
+      emit({ planning: phase });
+    },
+    // A server without planning: everything stays as it was.
+    (e) => {
+      if ((e as APIError).status === 404) {
+        write(PLANNING, 0);
+        emit({ planning: 0 });
+      }
+    },
+  );
+}
+export async function setPlanning(phase: number) {
+  const saved = await api<{ phase: number }>("/planning/settings", "PUT", {
+    phase,
+  });
+  write(PLANNING, saved.phase);
+  emit({ planning: saved.phase });
+}
+
 /** Ask once per sign-in which voice features the server has. Offline, voice stays hidden. */
 function loadVoice() {
   if (state.voice) return;
@@ -384,7 +429,9 @@ function signedOut() {
     expired: false,
     retrying: false,
     voice: null,
+    planning: 0,
   });
+  write(PLANNING, null);
 }
 
 /**
@@ -420,6 +467,7 @@ export async function boot() {
     emit({ user, phase: "ready", online: true });
     openLive();
     loadVoice();
+    loadPlanning();
     await refresh();
     flush();
   } catch (e) {
@@ -468,6 +516,7 @@ export async function signedIn() {
   emit({ user, phase: "ready", bootError: "", online: true });
   openLive();
   loadVoice();
+  loadPlanning();
   await refresh();
   flush();
 }
@@ -748,6 +797,11 @@ async function send(op: Op) {
       recurrence,
       alert_style,
       ...(completed ? { completed, completed_at } : {}),
+      // Planning fields set before the task reached the server; left out when empty.
+      ...(op.task.cue ? { cue: op.task.cue } : {}),
+      ...(op.task.effort_minutes
+        ? { effort_minutes: op.task.effort_minutes }
+        : {}),
     });
     server = { ...server, tasks: upsert(server.tasks, task) };
   } else if (op.kind === "patch") {

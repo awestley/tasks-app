@@ -123,7 +123,8 @@ enum SavedSession {
     static var api: API? {
         guard let server = UserDefaults.standard.string(forKey: "serverURL"), !server.isEmpty,
               let token = Keychain.read(server: server) else { return nil }
-        return API(server: server, token: token)
+        // Intents are Siri, Shortcuts and Spotlight acting for the person.
+        return API(server: server, token: token, client: "siri")
     }
     static func require() throws -> API {
         guard let api else { throw APIError(message: "Sign in to the app first.") }

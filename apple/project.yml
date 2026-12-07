@@ -10,6 +10,7 @@ settings:
     MARKETING_VERSION: '0.3.0'
     CURRENT_PROJECT_VERSION: '1'
     CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: 56G4XNC8NZ
     # The bundle id prefix for the apps and their notification extensions.
     TASKS_BUNDLE_ID: com.westley.tasks
     GENERATE_INFOPLIST_FILE: YES

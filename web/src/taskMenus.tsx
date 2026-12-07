@@ -9,7 +9,9 @@ import {
   CopyPlus,
   Ellipsis,
   ExternalLink,
+  Flag,
   FolderInput,
+  LifeBuoy,
   Inbox,
   Link,
   ListTree,
@@ -17,6 +19,7 @@ import {
   Sofa,
   SquareCheck,
   Sunrise,
+  Target,
   Trash2,
   X,
 } from "lucide-react";
@@ -25,7 +28,8 @@ import { api, spaceNames, type Space, type Task } from "./api";
 import { ProjectIcon, projectEntries } from "./ProjectIcon";
 import { otherSpace, spaceIcons } from "./SpaceSwitch";
 import { isoDate, nextWeekDate, weekendDate } from "./parse";
-import { refreshSoon } from "./store";
+import { isGoal, isStuck } from "./goals";
+import { patchProject, refreshSoon } from "./store";
 import { taskLink } from "./routes";
 import {
   daysFromNow,
@@ -310,6 +314,7 @@ export function taskMenu(task: Task, w: W): MenuEntry[] {
           } as MenuEntry,
         ]
       : []),
+    ...goalEntries(task, w),
     {
       label: "Move to",
       icon: <FolderInput size={16} />,
@@ -414,6 +419,51 @@ export function selectionMenu(w: W): MenuEntry[] {
 }
 
 /** The menu for a row: the selection's actions when the row is one of several selected tasks. */
+/** Mark a goal's next step or final task, and open Stuck on a task pushed back again and again. */
+function goalEntries(task: Task, w: W): MenuEntry[] {
+  if (!w.planning || task.completed) return [];
+  const goal = w.projects.find((p) => p.id === task.project_id && isGoal(p));
+  const entries: MenuEntry[] = [];
+  if (goal)
+    entries.push(
+      {
+        label: "Make next step",
+        icon: <Target size={16} />,
+        checked: goal.next_task_id === task.id,
+        action: () =>
+          patchProject(goal.id, {
+            next_task_id: goal.next_task_id === task.id ? null : task.id,
+          }),
+      },
+      {
+        label: "Make final task",
+        icon: <Flag size={16} />,
+        checked: goal.final_task_id === task.id,
+        action: () =>
+          patchProject(goal.id, {
+            final_task_id: goal.final_task_id === task.id ? null : task.id,
+          }),
+      },
+    );
+  if (isStuck(task))
+    entries.push({
+      label: "Stuck...",
+      icon: <LifeBuoy size={16} />,
+      action: () => {
+        w.openDetail(task);
+        // The detail mounts on the next frames; bring its Stuck section into view.
+        setTimeout(
+          () =>
+            document
+              .querySelector<HTMLElement>(".stuck-panel")
+              ?.scrollIntoView({ block: "nearest" }),
+          120,
+        );
+      },
+    });
+  return entries;
+}
+
 export function rowMenu(task: Task, w: W) {
   return w.picked.has(task.id) && w.chosen.length > 1
     ? { entries: () => selectionMenu(w), title: `${w.chosen.length} tasks` }
