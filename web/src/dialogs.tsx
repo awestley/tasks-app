@@ -11,6 +11,7 @@ import {
   MonitorSmartphone,
   X,
   CircleAlert,
+  SunMoon,
 } from "lucide-react";
 import {
   api,
@@ -26,6 +27,7 @@ import { LinksEditor } from "./LinksEditor";
 import { SpaceSwitch } from "./SpaceSwitch";
 import { PushSettings } from "./PushSettings";
 import { autoReminder, setAutoReminder } from "./reminders";
+import { appearance, setAppearance, type Appearance } from "./appearance";
 import { flush } from "./store";
 import { reminderChoices } from "./ui";
 
@@ -351,7 +353,8 @@ export function SettingsPanel({
     [busy, setBusy] = useState(false),
     [confirm, setConfirm] = useState(""),
     [leaving, setLeaving] = useState(false),
-    [auto, setAuto] = useState(autoReminder());
+    [auto, setAuto] = useState(autoReminder()),
+    [look, setLook] = useState<Appearance>(appearance());
   const warnUnsent = leaving && unsent > 0;
   const load = () => api<Token[]>("/tokens").then(setTokens);
   const loadSessions = () => api<Session[]>("/sessions").then(setSessions);
@@ -432,6 +435,30 @@ export function SettingsPanel({
           ))}
         </select>
       </section>
+      {!shell && (
+        <section className="settings-block">
+          <div className="settings-title">
+            <SunMoon size={18} />
+            <div>
+              <h3>Appearance</h3>
+              <p>Saved in this browser.</p>
+            </div>
+          </div>
+          <select
+            aria-label="Appearance"
+            value={look}
+            onChange={(e) => {
+              const v = e.target.value as Appearance;
+              setLook(v);
+              setAppearance(v);
+            }}
+          >
+            <option value="system">System</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </section>
+      )}
       <PushSettings />
       {!shell && (
         <section className="token-group">

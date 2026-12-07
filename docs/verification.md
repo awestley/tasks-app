@@ -261,3 +261,15 @@ A second review found and fixed: the migration above; a queued move merged into 
 - The placeholder bundle ids were replaced with `com.westley.tasks` everywhere, Debug builds included. Existing dev installs had a different bundle id, so they start with no server URL or sign-in.
 
 Not verified: signing, the TestFlight upload and notarization. The Mac used had no account in Xcode and no App Store Connect API key, so archiving stopped at "No Accounts".
+
+## Appearance setting, December 7, 2026
+
+Dark mode already followed the system on every platform. This adds a choice of System, Light or Dark in Settings, saved per device: `localStorage` (`tasks.appearance`) on web and `@AppStorage("appearance")` on macOS and iOS. On web the setting is hidden inside the shell, whose theme still wins, and a forced choice also sets the browser bar color. It is a display preference, so it is not in the REST API, MCP tools or Siri intents.
+
+Verified in the cloud:
+
+- Web production build and unit tests.
+- New browser test `web/tests/appearance.spec.ts` against a temporary SQLite backend: Dark overrides a light system and survives a reload, and System follows a system change again.
+- Screenshots of Today and the task detail in dark mode reviewed.
+
+Not verified: the macOS and iOS builds (no Xcode in the cloud; CI builds both), how the picker looks in native Settings, and dark mode on a physical iPhone.
