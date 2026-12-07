@@ -155,6 +155,9 @@ class Task(Base):
     snoozed_until: Mapped[datetime | None] = mapped_column(DateTime)
     # "notification" or "alarm". Alarm-style reminders ring as AlarmKit alarms on iPhone.
     alert_style: Mapped[str] = mapped_column(String(12), default="notification", server_default="notification")
+    # How many times the due date moved to a later day. Written with the change, from the same rule as the
+    # task_events "rescheduled" rows, so lists can show it without reading the history.
+    push_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 class Link(Base):
@@ -190,6 +193,34 @@ class AgentRun(Base):
     error: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class TaskEvent(Base):
+    """One change to a task: the history behind progress figures and push counts. Kept when the task is deleted."""
+
+    __tablename__ = "task_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    task_id: Mapped[str] = mapped_column(String(36), index=True)
+    # The task's project and space when the event happened.
+    project_id: Mapped[str | None] = mapped_column(String(36))
+    space: Mapped[str] = mapped_column(String(10), default="personal")
+    # created, completed, reopened, rescheduled, snoozed, edited or deleted.
+    kind: Mapped[str] = mapped_column(String(20))
+    # web, apple, siri, voice, mcp, agent or api.
+    source: Mapped[str] = mapped_column(String(10), default="api")
+    at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class PlanningSettings(Base):
+    """How far into the deep think rollout the owner has gone. Phases turn on in order."""
+
+    __tablename__ = "planning_settings"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    # 0: event log only. 1: goals and deep think over MCP. 2: the everyday apps show plans. 3: follow-ups.
+    phase: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
 def get_db():

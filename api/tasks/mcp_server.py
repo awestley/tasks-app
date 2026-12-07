@@ -110,7 +110,12 @@ async def call(ctx: Context, path: str, method="GET", data=None, params=None):
     client, base = api_client(request)
     async with client:
         response = await client.request(
-            method, base + "/api/v1" + path, json=data, params=params, headers={"Authorization": "Bearer " + token}
+            method,
+            base + "/api/v1" + path,
+            json=data,
+            params=params,
+            # Recorded with each change in the task history, so progress figures can tell MCP changes apart.
+            headers={"Authorization": "Bearer " + token, "X-Tasks-Client": "mcp"},
         )
         if not response.is_success:
             raise ValueError(f"The server returned {response.status_code}: {error_text(response)}")
@@ -534,6 +539,13 @@ async def create_project(
 async def delete_project(ctx: Context, project_id: str) -> dict:
     """Delete a project or list. Its tasks are kept and move to Inbox; its headings and links are removed. Only do this at the user's explicit request."""
     return await call(ctx, project_path(project_id), "DELETE")
+
+
+@mcp.tool(annotations=read_only)
+async def get_progress(ctx: Context, space: str | None = None, days: int = 14, time_zone: str = "UTC") -> dict:
+    """The user's own baseline figures for deep think, for each space (work and personal) or one: how many days completed tasks took from creation (median, and the share done within 1 and 3 days), by project; how many open tasks were pushed to a later day 3 or more times (stuck); the 10 most-pushed open tasks; and completions per day. days: 1 to 365, default 14. time_zone (IANA) sets the days. recording_since says when history began; push counts only cover changes since then. Present the figures as facts, never as a score."""
+    params = {"days": days, "time_zone": time_zone, "space": space}
+    return await call(ctx, "/progress", params={k: v for k, v in params.items() if v is not None})
 
 
 @mcp.tool(annotations=read_only)

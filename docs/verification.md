@@ -273,3 +273,20 @@ Verified in the cloud:
 - Screenshots of Today and the task detail in dark mode reviewed.
 
 Not verified: the macOS and iOS builds (no Xcode in the cloud; CI builds both), how the picker looks in native Settings, and dark mode on a physical iPhone.
+
+## Task history and progress figures, December 7, 2026
+
+Phase 0 of the deep think plan: the app now records how tasks change, so a baseline exists before any planning feature ships. Nothing in the interface changes.
+
+- Migration 0011 adds `task_events` (one row per created, completed, reopened, rescheduled, snoozed, edited or deleted task, with old and new values, the task's project and space, and the client), `tasks.push_count`, and `planning_settings.phase` (0 to 3).
+- Events are written in the same transaction as the change, in the API's task routes, so web, Apple, Siri, MCP and the agent are all covered. The client comes from the credential (an agent run is always `agent`) or an `X-Tasks-Client` header (`web`, `apple`, `siri`, `voice`, `mcp`); the MCP server sends `mcp`.
+- A push is a due date moved to a later day. Adding, removing or bringing a date forward is recorded but not counted. Descriptions are recorded only as changed, and checklist ticks are not recorded.
+- New endpoints: `GET /api/v1/progress`, `GET /api/v1/tasks/{id}/events`, `GET` and `PUT /api/v1/planning/settings`. New MCP tool: `get_progress`.
+
+Verified in the cloud:
+
+- API suite on SQLite (ruff, format check, pytest), including new tests for push counting, every event kind and source, bulk edits, recurring successors and undo, progress figures by space, the phase setting, and privacy between accounts.
+- Migration 0011 upgrade and downgrade on SQLite with foreign keys on: existing tasks keep their versions and reminder deliveries survive.
+- MCP over HTTP in process: `get_progress`, and changes made through MCP recorded as `mcp`.
+
+Not verified: PostgreSQL, the migration on the owner's real `api/tasks.db` (back it up to `api/.backups/` first), `scripts/check_mcp.py` against a running backend, and the web and Apple clients sending `X-Tasks-Client` (they do not yet; their changes are recorded as `web` and `apple` from the credential, Siri as `apple`). Space moves made by editing a project, deleting a project or deleting a heading change tasks without recording events.

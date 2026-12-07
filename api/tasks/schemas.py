@@ -333,6 +333,8 @@ class TaskOut(Model):
     successor_id: str | None = None
     alert_style: str = "notification"
     snoozed_until: datetime | None = None
+    # How many times the due date moved to a later day. 3 or more marks the task as stuck.
+    push_count: int = 0
     completed: bool
     completed_at: datetime | None
     created_at: datetime
