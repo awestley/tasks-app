@@ -15,6 +15,7 @@ New to this repo? Read [docs/handoff.md](docs/handoff.md) first: what the projec
 - A feature belongs on web, macOS and iOS, and then in the REST docs, the MCP tools and, where it fits, the Siri intents. Todoist is the UX reference.
 - After API changes run `api/.venv/bin/python scripts/export_openapi.py`. Record new features in `docs/verification.md` with a dated section that says what was not verified.
 - Run iOS UI tests with `bash scripts/test-ios.sh <UDID>` on a dedicated simulator, not the owner's personal one. Build macOS with `CODE_SIGNING_ALLOWED=NO`; iOS Simulator builds use ad hoc signing (`CODE_SIGN_IDENTITY=-`).
+- After any new build (web, macOS, iOS, archive or release), run `scripts/clean-builds.sh` from the checkout you built in. It keeps that build and removes older ones on this Mac: older Tasks archives, stale DerivedData, build output in other worktrees and stray app copies. `scripts/start.sh` runs it for you. To protect a worktree's builds until you are done with them (for example an unreleased archive), run `touch "$(git rev-parse --git-dir)/keep-builds"` in that worktree. Use `--dry-run` to see what it would remove.
 - "Deploy" means the local Mac setup: use the `local-deploy` skill. Releases: the `release` skill.
 
 ## Checks
