@@ -303,3 +303,29 @@ def test_the_proposal_tool_checks_its_input():
     assert found[0]["steps"][0]["title"] == "Find the signed NDA template"
     with pytest.raises(agent.ToolError):
         asyncio.run(propose.call(SPLIT))
+
+
+def test_a_deleted_task_closes_the_proposal_and_an_empty_cue_keeps_the_old_one(harness):
+    task = dated(harness.client)
+    proposal = {"hard_part": "No set moment", "minutes": 10, "cue": "After lunch, I open the NDA"}
+    run = stuck_run(harness, task, "time_limit", proposal)
+    current = harness.client.patch(
+        f"/api/v1/tasks/{task['id']}", json={"version": task["version"], "cue": "Before standup, I start"}
+    ).json()
+    body = harness.client.post(f"/api/v1/agent-runs/{run['id']}/accept", json={"cue": ""}).json()
+    assert body["task"]["cue"] == "Before standup, I start" and body["run"]["proposal_status"] == "accepted"
+    other = stuck_run(harness, task, "time_limit", proposal)
+    version = body["task"]["version"]
+    assert harness.client.delete(f"/api/v1/tasks/{task['id']}?version={version}").status_code in (200, 204)
+    gone = harness.client.post(f"/api/v1/agent-runs/{other['id']}/accept")
+    assert gone.status_code == 409 and gone.json()["detail"] == "The task was deleted."
+    assert harness.client.get(f"/api/v1/agent-runs/{other['id']}").json()["proposal_status"] == "rejected"
+    assert current["cue"] == "Before standup, I start"
+
+
+def test_a_failed_accept_leaves_the_proposal_pending(harness):
+    task = dated(harness.client)
+    run = stuck_run(harness, task, "draft", {"hard_part": "x", "draft": "Hi", "cue": "After lunch, I send it"})
+    refused = harness.client.post(f"/api/v1/agent-runs/{run['id']}/accept", json={"draft": ""})
+    assert refused.status_code == 422
+    assert harness.client.get(f"/api/v1/agent-runs/{run['id']}").json()["proposal_status"] == "pending"

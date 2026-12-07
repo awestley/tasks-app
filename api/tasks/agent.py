@@ -28,6 +28,7 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import delete, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .auth import authenticate, issue
@@ -126,20 +127,20 @@ class ProposalEdit(Model):
 class SplitInput(BaseModel):
     hard_part: str = Field(max_length=300, description="What makes this task hard to start, in one short line.")
     steps: list[ProposedStep] = Field(min_length=2, max_length=5, description="2 to 5 steps, in order.")
-    cue: str = Field(max_length=300, description="If-then plan for the first step.")
+    cue: str = Field(min_length=1, max_length=300, description="If-then plan for the first step.")
 
 
 class DraftInput(BaseModel):
     hard_part: str = Field(max_length=300, description="What makes this task hard to start, in one short line.")
     draft: str = Field(min_length=1, max_length=5000, description="The message, ready to send.")
     minutes: int | None = Field(default=None, ge=1, le=120, description="How long sending should take.")
-    cue: str = Field(max_length=300, description="If-then plan for sending it.")
+    cue: str = Field(min_length=1, max_length=300, description="If-then plan for sending it.")
 
 
 class TimeLimitInput(BaseModel):
     hard_part: str = Field(max_length=300, description="What makes this task hard to start, in one short line.")
     minutes: int = Field(ge=1, le=120, description="The time box in minutes.")
-    cue: str = Field(max_length=300, description="If-then plan for the first move.")
+    cue: str = Field(min_length=1, max_length=300, description="If-then plan for the first move.")
 
 
 PROPOSAL_INPUTS: dict[str, type[BaseModel]] = {"split": SplitInput, "draft": DraftInput, "time_limit": TimeLimitInput}
@@ -459,13 +460,27 @@ def get_run(run_id: str, user=Depends(authenticate), db: Session = Depends(get_d
     return run
 
 
-def pending_run(db, run_id, user):
+def claim(db, run_id, user, status):
+    """Answer a pending proposal once: a second accept or reject, even at the same moment, gets a 409."""
     run = db.scalar(select(AgentRun).where(AgentRun.id == run_id, AgentRun.user_id == user.id))
     if not run:
         raise HTTPException(404, "Resource not found")
-    if run.mode not in STUCK_MODES or run.proposal_status != "pending":
+    result = db.execute(
+        update(AgentRun)
+        .where(AgentRun.id == run.id, AgentRun.proposal_status == "pending", AgentRun.mode.in_(STUCK_MODES))
+        .values(proposal_status=status)
+        .execution_options(synchronize_session=False)
+    )
+    db.commit()
+    if result.rowcount != 1:
         raise HTTPException(409, "This run has no proposal waiting for an answer.")
+    db.refresh(run)
     return run
+
+
+def release(db, run):
+    run.proposal_status = "pending"
+    db.commit()
 
 
 @router.post("/agent-runs/{run_id}/accept", response_model=AcceptOut)
@@ -476,16 +491,43 @@ def accept_proposal(
     task's project, heading and space; the first step takes the task's date, time, reminder and priority, and the
     task gives up its date (unless it repeats) so the step takes its place in Today. draft adds the message to the
     description under "Draft:" and sets the cue. time_limit sets effort_minutes and the cue."""
-    from .main import insert_task, mutate, owned
+    run = claim(db, run_id, user, "accepting")
+    try:
+        task, created, proposal = apply_proposal(db, user, run, data)
+    except HTTPException as error:
+        if error.status_code == 409 and error.detail in GONE:
+            # The proposal can never apply now, so it is closed rather than left pending.
+            run.proposal_status = "rejected"
+            db.commit()
+        else:
+            db.rollback()
+            release(db, run)
+        raise
+    except BaseException:
+        db.rollback()
+        release(db, run)
+        raise
+    run.proposal, run.proposal_status = proposal.model_dump(), "accepted"
+    db.commit()
+    return {"run": run, "task": task, "created": created}
+
+
+GONE = ("The task was deleted.", "The task is already done.")
+
+
+def apply_proposal(db, user, run, data):
+    from .main import insert_task, mutate
     from .schemas import TaskCreate, TaskPatch
 
-    run = pending_run(db, run_id, user)
     edits = data.model_dump(exclude_unset=True) if data else {}
     proposal = Proposal.model_validate({**run.proposal, **edits})
-    task = owned(db, Task, run.task_id, user)
+    task = db.scalar(select(Task).where(Task.id == run.task_id, Task.user_id == user.id))
+    if not task:
+        raise HTTPException(409, GONE[0])
     if task.completed:
-        raise HTTPException(409, "The task is already done.")
-    cue = proposal.cue or None
+        raise HTTPException(409, GONE[1])
+    # An empty cue keeps the one the task has.
+    cue = {"cue": proposal.cue} if proposal.cue else {}
     created = []
     if run.mode == "split":
         if not proposal.steps:
@@ -507,7 +549,7 @@ def accept_proposal(
                 "time_zone": task.time_zone,
                 "labels": list(task.labels),
                 "effort_minutes": step.effort_minutes,
-                "cue": cue if first else None,
+                "cue": (proposal.cue or None) if first else None,
             }
             if first:
                 fields.update(
@@ -517,7 +559,15 @@ def accept_proposal(
                     priority=task.priority,
                     alert_style=task.alert_style,
                 )
-            created.append(insert_task(db, user, TaskCreate.model_validate(fields)))
+            try:
+                step_task = TaskCreate.model_validate(fields)
+            except ValidationError as error:
+                raise HTTPException(422, "Invalid task: " + str(error.errors()[0]["msg"])) from error
+            try:
+                created.append(insert_task(db, user, step_task))
+            except IntegrityError:
+                db.rollback()
+                raise HTTPException(409, "This proposal could not be saved. Try again.") from None
         db.refresh(task)
         if task.due_date and not task.recurrence:
             task = mutate(
@@ -538,23 +588,18 @@ def accept_proposal(
         description += proposal.draft
         if len(description) > 10000:
             raise HTTPException(422, "The description would be too long with this draft.")
-        changes = {"description": description, "cue": cue}
+        changes = {"description": description, **cue}
         if proposal.minutes:
             changes["effort_minutes"] = proposal.minutes
         task = mutate(db, user, task.id, TaskPatch(version=task.version, **changes))
     else:
         if not proposal.minutes:
             raise HTTPException(422, "Choose a time limit in minutes.")
-        task = mutate(db, user, task.id, TaskPatch(version=task.version, effort_minutes=proposal.minutes, cue=cue))
-    run.proposal, run.proposal_status = proposal.model_dump(), "accepted"
-    db.commit()
-    return {"run": run, "task": task, "created": created}
+        task = mutate(db, user, task.id, TaskPatch(version=task.version, effort_minutes=proposal.minutes, **cue))
+    return task, created, proposal
 
 
 @router.post("/agent-runs/{run_id}/reject", response_model=AgentRunOut)
 def reject_proposal(run_id: str, user=Depends(authenticate), db: Session = Depends(get_db)):
     """Drop a Stuck run's proposal. Nothing changes."""
-    run = pending_run(db, run_id, user)
-    run.proposal_status = "rejected"
-    db.commit()
-    return run
+    return claim(db, run_id, user, "rejected")
