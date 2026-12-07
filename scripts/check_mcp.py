@@ -56,9 +56,16 @@ async def exercise(session):
         "update_heading",
         "delete_heading",
         "uncheck_list",
+        "get_progress",
+        "get_planning_context",
+        "propose_plan",
+        "apply_plan",
+        "set_next_step",
+        "list_stuck_tasks",
     } <= {t.name for t in tools.tools}
     prompts = await session.list_prompts()
-    assert {"flesh_out_task", "plan_project", "capture_in_notebook"} <= {p.name for p in prompts.prompts}
+    expected = {"flesh_out_task", "plan_project", "capture_in_notebook", "deep_think", "unstick_task", "daily_checkin"}
+    assert expected <= {p.name for p in prompts.prompts}
     prompt = await session.get_prompt("flesh_out_task", {"task_id": "00000000-0000-0000-0000-000000000000"})
     assert "get_task" in prompt.messages[0].content.text
     preview = await session.call_tool(

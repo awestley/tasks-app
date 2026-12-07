@@ -66,6 +66,7 @@ def test_tools_and_prompts_are_listed(mcp):
         "update_heading",
         "delete_heading",
         "uncheck_list",
+        "get_progress",
     } <= set(tools)
     assert "list_project_links" not in tools
     assert tools["delete_heading"]["annotations"]["destructiveHint"] is True
@@ -296,3 +297,12 @@ def test_reopen_labels_dates_and_refs(mcp):
     assert mcp.tool("list_labels") == [{"name": "admin", "open_tasks": 1, "total_tasks": 1}]
     upcoming = mcp.tool("list_tasks", {"due_after": "2026-12-10"})
     assert [t["title"] for t in upcoming] == ["File taxes"]
+
+
+def test_get_progress_and_mcp_changes_are_recorded_as_mcp(mcp):
+    task = mcp.tool("create_task", {"title": "Send the NDA", "due_date": "2026-12-07"})
+    mcp.tool("update_task", {"task_id": task["id"], "version": task["version"], "changes": {"due_date": "2026-12-09"}})
+    events = mcp.client.get(f"/api/v1/tasks/{task['id']}/events").json()
+    assert {e["source"] for e in events} == {"mcp"}
+    figures = mcp.tool("get_progress", {"space": "personal"})
+    assert figures["spaces"][0]["most_pushed"][0]["push_count"] == 1

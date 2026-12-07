@@ -106,6 +106,15 @@ class Project(Base):
     # "project" or "list". Lists (packing, meeting prep, gifts) are shown in their own section, keep checked
     # items in view and show progress.
     kind: Mapped[str] = mapped_column(String(10), default="project", server_default="project", index=True)
+    # Deep think goals. A project is a goal when state is set: active, someday or dropped. Plain projects leave
+    # all five empty and behave as before.
+    outcome: Mapped[str | None] = mapped_column(Text)  # The definition of done.
+    why: Mapped[str | None] = mapped_column(String(300))
+    state: Mapped[str | None] = mapped_column(String(10))
+    # Tasks of this project, without foreign keys because tasks already reference projects. The API clears
+    # them when the task is deleted or leaves the project.
+    final_task_id: Mapped[str | None] = mapped_column(String(36))  # Finishing it is the done.
+    next_task_id: Mapped[str | None] = mapped_column(String(36))  # The one startable step Today shows.
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     headings: Mapped[list["Heading"]] = relationship(
         order_by="Heading.position, Heading.created_at", lazy="selectin", cascade="all, delete-orphan"
@@ -155,6 +164,14 @@ class Task(Base):
     snoozed_until: Mapped[datetime | None] = mapped_column(DateTime)
     # "notification" or "alarm". Alarm-style reminders ring as AlarmKit alarms on iPhone.
     alert_style: Mapped[str] = mapped_column(String(12), default="notification", server_default="notification")
+    # How many times the due date moved to a later day. Written with the change, from the same rule as the
+    # task_events "rescheduled" rows, so lists can show it without reading the history.
+    push_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Deep think: an if-then cue ("After lunch, I send the NDA"), an effort guess, and the plan draft that
+    # created the task.
+    cue: Mapped[str | None] = mapped_column(String(300))
+    effort_minutes: Mapped[int | None] = mapped_column(Integer)
+    origin: Mapped[str | None] = mapped_column(String(36))
 
 
 class Link(Base):
@@ -190,6 +207,86 @@ class AgentRun(Base):
     error: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # "flesh_out" works on the task directly; other modes (the Stuck action) return a proposal to accept.
+    mode: Mapped[str] = mapped_column(String(12), default="flesh_out", server_default="flesh_out")
+    proposal: Mapped[dict | None] = mapped_column(JSON)
+    # pending, accepted or rejected.
+    proposal_status: Mapped[str | None] = mapped_column(String(10))
+
+
+class TaskEvent(Base):
+    """One change to a task: the history behind progress figures and push counts. Kept when the task is deleted."""
+
+    __tablename__ = "task_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    task_id: Mapped[str] = mapped_column(String(36), index=True)
+    # The task's project and space when the event happened.
+    project_id: Mapped[str | None] = mapped_column(String(36))
+    space: Mapped[str] = mapped_column(String(10), default="personal")
+    # created, completed, reopened, rescheduled, snoozed, edited or deleted.
+    kind: Mapped[str] = mapped_column(String(20))
+    # web, apple, siri, voice, mcp, agent or api.
+    source: Mapped[str] = mapped_column(String(10), default="api")
+    at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class PlanningSettings(Base):
+    """How far into the deep think rollout the owner has gone. Phases turn on in order."""
+
+    __tablename__ = "planning_settings"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    # 0: event log only. 1: goals and deep think over MCP. 2: the everyday apps show plans. 3: follow-ups.
+    phase: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class PlanDraft(Base):
+    """A plan proposed in a deep think or unstick conversation. It never touches the task list until applied,
+    and then writes only the items the owner accepted or edited."""
+
+    __tablename__ = "plan_drafts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # Null until applied when the draft starts a new goal; name is then the new project's name.
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), index=True)
+    name: Mapped[str | None] = mapped_column(String(100))
+    # deep_think or unstick.
+    kind: Mapped[str] = mapped_column(String(20), default="deep_think", server_default="deep_think")
+    space: Mapped[str] = mapped_column(String(10), default="personal", server_default="personal")
+    outcome: Mapped[str | None] = mapped_column(Text)
+    why: Mapped[str | None] = mapped_column(String(300))
+    confidence: Mapped[int | None] = mapped_column(Integer)  # 0 to 10.
+    obstacle: Mapped[str | None] = mapped_column(Text)
+    assumptions: Mapped[list] = mapped_column(JSON, default=list)
+    # Each: id, title, description, kind (step, milestone or final), milestone, due_date, due_time, cue,
+    # effort_minutes, checklist, status (proposed, accepted, edited or rejected), and task_id once written.
+    items: Mapped[list] = mapped_column(JSON, default=list)
+    # open, applied or discarded.
+    status: Mapped[str] = mapped_column(String(10), default="open", server_default="open")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    applied_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class FollowUp(Base):
+    """One deep think follow-up about a task (or the daily check-in), and how it was answered."""
+
+    __tablename__ = "followups"
+    __table_args__ = (UniqueConstraint("user_id", "key", name="uq_followup_key"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # start, stuck, almost or checkin.
+    kind: Mapped[str] = mapped_column(String(10))
+    task_id: Mapped[str | None] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), index=True)
+    space: Mapped[str] = mapped_column(String(10))
+    key: Mapped[str] = mapped_column(String(120))
+    scheduled_for: Mapped[datetime] = mapped_column(DateTime)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime)
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # done, started, not_today or opened.
+    answer: Mapped[str | None] = mapped_column(String(12))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
 def get_db():
@@ -216,6 +313,10 @@ class NotificationSettings(Base):
     overdue_minutes: Mapped[int | None] = mapped_column(Integer)
     # Tasks with this priority or more urgent are Time Sensitive. 0 turns it off.
     time_sensitive_priority: Mapped[int] = mapped_column(Integer, default=1)
+    # Deep think follow-ups: the daily check-in time (null is off), and each follow-up kind's state, such as
+    # {"start": {"on": true, "paused_at": null, "asked": false}}.
+    checkin_time: Mapped[str | None] = mapped_column(String(5))
+    followups: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 

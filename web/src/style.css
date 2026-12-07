@@ -3615,3 +3615,136 @@ button.add-heading:hover {
   border-bottom: 1px solid var(--background-modifier-border-subtle);
   border-radius: 0;
 }
+
+/* Deep think: goals, next steps, Stuck and the waiting line. */
+.task-meta > .goal-chip {
+  color: var(--text-accent);
+  min-width: 0;
+  max-width: 100%;
+}
+.goal-chip .goal-name {
+  font-weight: 600;
+}
+.goal-chip .goal-why {
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-meta > .cue-chip {
+  color: var(--text-normal);
+}
+.task-meta > .final-chip {
+  color: var(--color-green);
+}
+.task-meta > .stuck-chip {
+  color: var(--color-orange);
+}
+.goal-header {
+  margin: 0 0 12px;
+}
+.goal-header p {
+  margin: 0;
+}
+.goal-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.goal-state {
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  background: var(--background-modifier-hover);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.goal-line {
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-muted);
+}
+.goal-line > span {
+  color: var(--text-faint);
+}
+.waiting-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0 8px;
+  height: var(--control-height-s);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  box-shadow: none;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.waiting-line:hover {
+  background: var(--background-modifier-hover);
+}
+.stuck-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 0 8px;
+}
+.stuck-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.stuck-proposal {
+  display: grid;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--background-modifier-border-subtle);
+  font-size: 14px;
+}
+.stuck-proposal .agent-summary {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+.stuck-steps {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 20px;
+}
+.stuck-steps li > input {
+  width: 100%;
+}
+.stuck-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+}
+.stuck-field input[type="text"] {
+  flex: 1;
+}
+.stuck-field input[type="number"] {
+  width: 80px;
+}
+.stuck-proposal textarea {
+  width: 100%;
+  resize: vertical;
+}
+.stuck-answer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.goal-fields {
+  display: grid;
+  gap: 8px;
+}
+.goal-fields > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
