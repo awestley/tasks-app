@@ -260,4 +260,6 @@ A second review found and fixed: the migration above; a queued move merged into 
 - A Release macOS build with signing disabled produced `com.westley.tasks.macos`, version 0.3.0.
 - The placeholder bundle ids were replaced with `com.westley.tasks` everywhere, Debug builds included. Existing dev installs had a different bundle id, so they start with no server URL or sign-in.
 
-Not verified: signing, the TestFlight upload and notarization. The Mac used had no account in Xcode and no App Store Connect API key, so archiving stopped at "No Accounts".
+- With the owner signed in to Xcode on marvin-01, both apps archived and signed with team 56G4XNC8NZ, version 0.3.0 (122).
+
+Not verified: the upload from the script failed with "App Store Connect access for 56G4XNC8NZ is required", and the Developer ID export found no Developer ID profile. xcodebuild run from a shell could not use the Xcode account for App Store Connect. An App Store Connect API key in `~/.appstoreconnect/` should cover both; until then the archives are distributed from Xcode, Window, Organizer. Notarization was not run.
