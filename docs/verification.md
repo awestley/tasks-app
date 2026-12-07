@@ -307,19 +307,15 @@ Verified in the cloud:
 
 Not verified: PostgreSQL, and the migrations on the owner's real `api/tasks.db` (back it up first).
 
-## Deep think MCP tools and prompts, December 7, 2026
 
-Phase 1 of the deep think plan, the Claude side: a goal can be planned from any MCP client in a short conversation that ends in one first step with an if-then cue. Nothing in the web or Apple apps changes, and quick add, voice capture and Siri are untouched.
+## Deep think on the web, December 7, 2026
 
-- New routes in `api/tasks/planning.py`: `GET /api/v1/planning/context`, `POST /api/v1/plans`, `GET /api/v1/plans`, `GET /api/v1/plans/{id}`, `POST /api/v1/plans/{id}/apply`, `POST /api/v1/plans/{id}/discard`, `POST /api/v1/tasks/{id}/next-step` and `GET /api/v1/tasks/stuck`. Each answers 409 until planning phase 1 is on.
-- New MCP tools: `get_planning_context`, `propose_plan`, `apply_plan`, `set_next_step`, `list_stuck_tasks`. `create_task`, `create_tasks`, `update_task` and `update_project` take the goal fields from migration 0012.
-- New MCP prompts in `api/tasks/coaching.py`: `deep_think` (the seven stages from the research report, one question per turn, the win test, and a draft the user decides item by item), `unstick_task` (what is hard: split, draft the message, bound the time, a cue, waiting, or drop) and `daily_checkin`.
-- A proposed plan is a draft and never touches the list. Applying it writes only accepted items: the steps of the first milestone that still has accepted steps waiting (at most 10) and the final task. Later milestones stay in the draft until applied again. Written tasks carry `origin` (the draft id) and are recorded in the task history with the client that applied them.
-- `apply_plan` and `set_next_step` are added to `AGENT_BLOCKED_TOOLS`, so the Flesh out agent cannot write plans or move a goal's next step.
-- Deleting a project sets its open plan drafts aside, so applying one cannot recreate the goal. Each draft item maps to a fixed task id, so a retried or concurrent apply never writes a task twice, and a goal keeps at most one open final task.
+Phase 2 of the deep think plan on the web (`docs/deep-think-ui.md`): Next steps in Today, goal progress, the completion line, Stuck, the waiting filter, the Planning setting, goal fields in the project editor, Make next step and Make final task, and the Cue field. Everything shows only at planning phase 2 or more. Requests send `X-Tasks-Client: web`.
 
 Verified in the cloud:
 
-- API suite on SQLite (ruff, format check, pytest), with new tests for the phase gate, drafts that change nothing, item decisions (accept, edit, reject), the milestone cap and later applies, new goal projects, plan rules, retry-safe ids, next step and cue, stuck tasks by space, planning context for a goal and for a space, privacy between accounts, and the whole flow over MCP in process.
+- Production build, and unit tests including new `tests/unit/goals.test.ts` (next step choice and fallback, waiting, progress text, completion line, active goals only, stuck threshold).
+- New `tests/deep-think.spec.ts` against a local API on the schema branch with a temporary database: Next steps with goal name, why and cue; waiting left out of Today with the "N waiting" line; the "Pushed 3 times" chip after three later due dates; the completion line; goal progress through "Last step"; the Final chip; the Stuck section without an agent. At phase 1 Today is unchanged. A third case stands in for the agent with the Stuck backend's contract (mode, pending proposal, accept) and checks that an edited draft and the cue are what Accept sends.
+- The full browser suite passes apart from `workspace.spec.ts`, which calls port 8000 directly and so only runs where the API is on 8000 (CI).
 
-Not verified: PostgreSQL, `scripts/check_mcp.py` against a running backend, and a real deep think conversation in a Claude client. The prompts have not been tried with a model, so their length, tone and whether a model follows one question per turn are untested.
+Not verified: Stuck against the real Stuck backend and a real agent run (no API key in the cloud, and that branch was not merged in), Discard, the split and time limit proposals, the phone and companion layouts by eye, dark mode, the Work space, and voice capture still being recorded as `web`.
