@@ -39,6 +39,8 @@ EDITED_FIELDS = (
     "recurrence",
     "reminder_minutes",
     "alert_style",
+    "cue",
+    "effort_minutes",
 )
 STUCK_PUSHES = 3
 PHASES = 3
@@ -176,7 +178,8 @@ def share(part: int, whole: int) -> float | None:
 
 
 def space_figures(space, completed, open_tasks, pushes, names, zone, since_day, until_day):
-    durations = [days_between(t.created_at, t.completed_at) for t in completed]
+    # A restored task can carry a completion time from before it was created here.
+    durations = [max(days_between(t.created_at, t.completed_at), 0.0) for t in completed]
     by_project = defaultdict(list)
     for task, days in zip(completed, durations, strict=True):
         by_project[task.project_id].append(days)
@@ -245,15 +248,17 @@ def progress(
     """Deep think's baseline figures for the last `days` days, for each space (or one): how long completed
     tasks took from creation (median, and the share done within 1 and 3 days), by project; how many open tasks
     were pushed to a later day 3 or more times; the 10 most-pushed open tasks; and completions per day in
-    `time_zone`. Recurring tasks are left out of the completion times. `recording_since` is when the event log
+    `time_zone`, over whole days in `time_zone`. Recurring tasks are left out of the completion figures. `recording_since` is when the event log
     started; push counts only cover changes since then."""
     try:
         zone = ZoneInfo(zone_name(time_zone))
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
-    cutoff = now() - timedelta(days=days)
     until_day = now().replace(tzinfo=ZoneInfo("UTC")).astimezone(zone).date()
     since_day = until_day - timedelta(days=days - 1)
+    # Whole local days, so the totals and the per-day list cover the same period.
+    start = datetime.combine(since_day, datetime.min.time(), tzinfo=zone)
+    cutoff = start.astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
     spaces = [space] if space else ["work", "personal"]
     names = dict(db.execute(select(Project.id, Project.name).where(Project.user_id == user.id)).all())
     recorded = db.scalar(select(TaskEvent.at).where(TaskEvent.user_id == user.id).order_by(TaskEvent.at).limit(1))
