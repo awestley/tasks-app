@@ -977,7 +977,8 @@ def save_notification_settings(data: NotificationSettingsIn, user=Depends(authen
             followups.set_kind_state(row, "checkin", paused_at=None, resumed_at=followups.iso(instant), asked=False)
         row.checkin_time = data.checkin_time
     for kind, change in data.followups.items():
-        followups.set_kind_state(row, kind, on=change.on)
+        if "on" in change.model_fields_set:
+            followups.set_kind_state(row, kind, on=change.on)
         if change.paused is False and followups.kind_state(row, kind)["paused_at"]:
             followups.set_kind_state(row, kind, paused_at=None, resumed_at=followups.iso(instant), asked=False)
     row.updated_at = instant
@@ -1016,6 +1017,9 @@ def answer_followup(
     if allowed and (row.kind not in allowed or not row.task_id):
         raise HTTPException(422, f"A {row.kind} follow-up cannot be answered with {data.answer}")
     task = db.get(Task, row.task_id) if row.task_id else None
+    # The first real answer stands: another device's copy of the notification cannot change it.
+    if row.answer and row.answer != "opened":
+        return {"followup": row, "task": task}
     if task and not task.completed and data.answer in ("done", "not_today"):
         changes = {"completed": True} if data.answer == "done" else {"due_date": followups.tomorrow(task, now())}
         for attempt in range(2):
@@ -1028,9 +1032,12 @@ def answer_followup(
                     raise
                 task = db.get(Task, row.task_id)
                 db.refresh(task)
+                if task.completed:
+                    break
     row = db.get(FollowUp, followup_id)
     row.answered_at = row.answered_at or now()
-    row.answer = data.answer
+    if data.answer != "opened" or not row.answer:
+        row.answer = data.answer
     db.commit()
     return {"followup": row, "task": task}
 

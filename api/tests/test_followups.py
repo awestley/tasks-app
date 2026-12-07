@@ -93,6 +93,8 @@ def test_start_check_replaces_the_reminder_at_the_due_time(phase3, pushes):  # n
     _, (task,), _ = make_goal(client, sessions)
     tick(sessions, DUE_TIME)
     tick(sessions, DUE_TIME + timedelta(minutes=1))
+    # Reminders can go out up to a day late; the follow-up still stands in for this one.
+    tick(sessions, DUE_TIME + timedelta(hours=2, minutes=1))
     assert deliveries(sessions) == [("start", DUE_TIME, "sent")]
     (sent,) = alerts(pushes)
     assert sent["payload"]["aps"]["category"] == "FOLLOWUP_START"
@@ -140,13 +142,27 @@ def test_answers_from_the_notification(phase3, pushes):  # noqa: F811
     moved_to = date.fromisoformat(moved.json()["task"]["due_date"])
     assert moved.json()["task"]["due_time"] == "15:00"
     assert moved_to != date(2099, 10, 30)
-    done = client.post(path, json={"answer": "done"}).json()
+    # The first answer stands.
+    assert client.post(path, json={"answer": "done"}).json()["task"]["completed"] is False
+    with sessions() as db:
+        second = FollowUp(
+            user_id=row.user_id,
+            kind="start",
+            key="start:again",
+            task_id=task["id"],
+            space="personal",
+            scheduled_for=DUE_TIME,
+            sent_at=DUE_TIME,
+        )
+        db.add(second)
+        db.commit()
+        second_id = second.id
+    done = client.post(f"/api/v1/followups/{second_id}/answer", json={"answer": "done"}).json()
     assert done["task"]["completed"] is True
-    assert client.post(path, json={"answer": "done"}).json()["task"]["completed"] is True
     events = client.get(f"/api/v1/tasks/{task['id']}/events").json()
     assert "completed" in [event["kind"] for event in events]
     listed = client.get("/api/v1/followups").json()
-    assert [item["id"] for item in listed] == [row.id]
+    assert {item["id"] for item in listed} == {row.id, second_id}
     assert client.get("/api/v1/followups", headers=other).json() == []
 
 
@@ -191,16 +207,25 @@ def test_stuck_without_a_time_comes_at_nine(phase3, pushes):  # noqa: F811
     assert deliveries(sessions) == [("stuck", nine, "sent")]
 
 
+def complete(client, task):
+    version = client.get("/api/v1/tasks/" + task["id"]).json()["version"]
+    response = client.post(f"/api/v1/tasks/{task['id']}/complete", json={"version": version})
+    assert response.status_code == 200, response.text
+
+
 def test_almost_done_waits_for_the_next_check_in_time(phase3, pushes):  # noqa: F811
     client, _, sessions = phase3
     register_apns(client)
     save_settings(client, checkin_time="18:00", summary_zone="America/New_York")
-    project, steps, final = make_goal(client, sessions, steps=2, final=True, due_date="2099-11-20")
+    project, steps, final = make_goal(client, sessions, steps=3, final=True, due_date="2099-11-20")
     noticed = datetime(2099, 10, 30, 14, 0)
+    tick(sessions, noticed - timedelta(hours=1))
+    assert rows(sessions, "almost") == []
+    complete(client, steps[0])
     tick(sessions, noticed)
     (row,) = rows(sessions, "almost")
     assert row.scheduled_for == datetime(2099, 10, 30, 22, 0)
-    assert row.task_id == steps[0]["id"]
+    assert row.task_id == steps[1]["id"]
     tick(sessions, row.scheduled_for)
     assert ("almost", row.scheduled_for, "sent") in deliveries(sessions)
     sent = [p for p in alerts(pushes) if p["payload"]["kind"] == "almost"]
@@ -214,7 +239,8 @@ def test_almost_done_waits_for_the_next_check_in_time(phase3, pushes):  # noqa: 
 def test_almost_done_is_dropped_when_no_longer_true(phase3, pushes):  # noqa: F811
     client, _, sessions = phase3
     register_apns(client)
-    _, steps, _ = make_goal(client, sessions, steps=2, final=True, due_date="2099-11-20")
+    _, steps, _ = make_goal(client, sessions, steps=3, final=True, due_date="2099-11-20")
+    complete(client, steps[0])
     tick(sessions, datetime(2099, 10, 30, 10, 0))
     (row,) = rows(sessions, "almost")
     client.post("/api/v1/tasks", json={"title": "Another step", "project_id": steps[0]["project_id"]})
@@ -267,7 +293,7 @@ def test_three_ignored_in_a_row_pause_the_kind_and_the_check_in_mentions_it_once
     body = [p for p in alerts(pushes) if p["payload"]["kind"] == "checkin"][0]["payload"]["aps"]["alert"]["body"]
     assert body.endswith("Paused after 3 unanswered: Start checks. Change in Settings.")
     with sessions() as db:
-        assert db.get(NotificationSettings, user_id).followups["start"]["asked"] is True
+        assert db.get(NotificationSettings, user_id).followups["start"]["asked"] == "checkin:2099-10-31"
     resumed = save_settings(client, followups={"start": {"on": True, "paused": False}})
     assert resumed["followups"]["start"]["paused"] is False
 
@@ -311,3 +337,82 @@ def test_web_payload_carries_category_and_follow_up(phase3, push_config, monkeyp
     assert payload["actions"] is False
     # The follow-up stands in for the reminder, so it replaces the browser's own reminder.
     assert payload["tag"].startswith("reminder-")
+
+
+def test_an_old_stuck_follow_up_does_not_stop_the_start_check(phase3, pushes):  # noqa: F811
+    client, _, sessions = phase3
+    register_apns(client)
+    _, (task,), _ = make_goal(client, sessions)
+    user_id = owner_id(sessions)
+    with sessions() as db:
+        db.get(Task, task["id"]).push_count = 4
+        earlier = DUE_TIME - timedelta(days=1)
+        db.add(
+            FollowUp(
+                user_id=user_id,
+                kind="stuck",
+                key=f"stuck:{task['id']}:1",
+                task_id=task["id"],
+                space="personal",
+                scheduled_for=earlier,
+                sent_at=earlier,
+                answered_at=earlier,
+            )
+        )
+        db.commit()
+    tick(sessions, DUE_TIME)
+    assert deliveries(sessions) == [("start", DUE_TIME, "sent")]
+
+
+def test_every_device_gets_the_paused_note(phase3, pushes):  # noqa: F811
+    client, _, sessions = phase3
+    register_apns(client, "aa")
+    register_apns(client, "bb")
+    save_settings(client, checkin_time="09:00", summary_zone="America/New_York")
+    user_id = owner_id(sessions)
+    with sessions() as db:
+        row = db.get(NotificationSettings, user_id)
+        row.followups = {"stuck": {"on": True, "paused_at": "2099-10-29T13:00:00", "asked": False}}
+        db.commit()
+    tick(sessions, datetime(2099, 10, 30, 13, 0))
+    bodies = [p["payload"]["aps"]["alert"]["body"] for p in alerts(pushes) if p["payload"]["kind"] == "checkin"]
+    assert len(bodies) == 2
+    assert all(body.endswith("Paused after 3 unanswered: Stuck follow-ups. Change in Settings.") for body in bodies)
+    tick(sessions, datetime(2099, 10, 31, 13, 0))
+    later = [p["payload"]["aps"]["alert"]["body"] for p in alerts(pushes) if p["payload"]["kind"] == "checkin"][2:]
+    assert later == ["Nothing due", "Nothing due"]
+
+
+def test_resume_alone_does_not_turn_a_kind_on(workspace):
+    client, _, sessions = workspace
+    save_settings(client, followups={"stuck": {"on": False}})
+    user_id = owner_id(sessions)
+    with sessions() as db:
+        row = db.get(NotificationSettings, user_id)
+        row.followups = {**row.followups, "stuck": {**row.followups["stuck"], "paused_at": "2099-10-29T13:00:00"}}
+        db.commit()
+    resumed = save_settings(client, followups={"stuck": {"paused": False}})
+    assert resumed["followups"]["stuck"] == {"on": False, "paused": False, "paused_at": None}
+
+
+def test_the_first_answer_stands(phase3, pushes):  # noqa: F811
+    client, _, sessions = phase3
+    register_apns(client)
+    make_goal(client, sessions)
+    tick(sessions, DUE_TIME)
+    (row,) = rows(sessions)
+    path = f"/api/v1/followups/{row.id}/answer"
+    assert client.post(path, json={"answer": "opened"}).json()["followup"]["answer"] == "opened"
+    assert client.post(path, json={"answer": "started"}).json()["followup"]["answer"] == "started"
+    assert client.post(path, json={"answer": "opened"}).json()["followup"]["answer"] == "started"
+    answered = client.post(path, json={"answer": "done"}).json()
+    assert answered["followup"]["answer"] == "started"
+    assert answered["task"]["completed"] is False
+
+
+def test_a_goal_planned_with_two_steps_left_has_not_moved_yet(phase3, pushes):  # noqa: F811
+    client, _, sessions = phase3
+    register_apns(client)
+    make_goal(client, sessions, steps=2, final=True, due_date="2099-11-20")
+    tick(sessions, datetime(2099, 10, 30, 14, 0))
+    assert rows(sessions, "almost") == []

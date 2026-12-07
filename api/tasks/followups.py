@@ -7,7 +7,7 @@ Follow-ups run only in planning phase 3 and later, and each kind can be turned o
 
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, inspect, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from .db import FollowUp, NotificationSettings, Project, Task, now
@@ -26,6 +26,10 @@ IGNORED_LIMIT = 3
 STEPS_LEFT = 2
 # A follow-up is about now. Two hours late it is no longer worth sending.
 LATENESS = timedelta(hours=2)
+# How late the reminder worker still sends a task reminder.
+REMINDER_LATENESS = timedelta(days=1)
+# Follow-ups sent in place of the task's reminder at the same moment.
+STANDS_IN = ("start", "stuck")
 DEFAULT_CLOCK = "09:00"
 CATEGORIES = {
     "start": "FOLLOWUP_START",
@@ -110,6 +114,14 @@ def open_steps(db, project):
     return db.scalar(
         select(func.count(Task.id)).where(
             Task.project_id == project.id, Task.completed.is_(False), Task.id != project.final_task_id
+        )
+    )
+
+
+def finished_steps(db, project):
+    return db.scalar(
+        select(func.count(Task.id)).where(
+            Task.project_id == project.id, Task.completed.is_(True), Task.id != project.final_task_id
         )
     )
 
@@ -208,9 +220,11 @@ def due_followups(db, user_id, preferences, instant):
         ).all()
         for task in stuck:
             at = task_time(task)
-            if due_now(at):
-                record(db, user_id, "stuck", stuck_key(task), at, task.space, task.id)
-                stuck_at.add((task.id, at))
+            if due_now(at) and task.updated_at <= at:
+                row = record(db, user_id, "stuck", stuck_key(task), at, task.space, task.id)
+                # An earlier stuck follow-up for the same count says nothing about this moment.
+                if row and row.scheduled_for == at:
+                    stuck_at.add((task.id, at))
     for project in goals(db, user_id):
         task = db.get(Task, project.next_task_id) if project.next_task_id else None
         if enabled(preferences, "start") and task and task.project_id == project.id and not task.completed:
@@ -219,7 +233,13 @@ def due_followups(db, user_id, preferences, instant):
             if due_now(at) and task.updated_at <= at and (task.id, at) not in stuck_at:
                 record(db, user_id, "start", f"start:{task.id}:{iso(at)}", at, project.space, task.id)
         final = db.get(Task, project.final_task_id) if project.final_task_id else None
-        if enabled(preferences, "almost") and final and not final.completed and open_steps(db, project) == STEPS_LEFT:
+        if (
+            enabled(preferences, "almost")
+            and final
+            and not final.completed
+            and open_steps(db, project) == STEPS_LEFT
+            and finished_steps(db, project)
+        ):
             # It becomes true right after a step is finished, in the app. Tell at the next check-in time.
             key = f"almost:{project.id}"
             if not find(db, user_id, key):
@@ -231,29 +251,46 @@ def due_followups(db, user_id, preferences, instant):
             at = local_instant(day, preferences.checkin_time, preferences.summary_zone)
             if due_now(at) and preferences.updated_at <= at:
                 record(db, user_id, "checkin", f"checkin:{day.isoformat()}", at, "both")
+    # Follow-ups sent, or about to be, instead of the task's reminder at the same moment. A reminder can go out
+    # up to a day late, so look back as far.
+    covered = set(
+        db.execute(
+            select(FollowUp.task_id, FollowUp.scheduled_for).where(
+                FollowUp.user_id == user_id,
+                FollowUp.kind.in_(STANDS_IN),
+                FollowUp.scheduled_for.between(instant - REMINDER_LATENESS, instant),
+                or_(FollowUp.sent_at.is_not(None), FollowUp.answered_at.is_not(None)),
+            )
+        ).all()
+    )
     rows = db.scalars(
-        select(FollowUp).where(FollowUp.user_id == user_id, FollowUp.scheduled_for.between(earliest, instant))
+        select(FollowUp).where(
+            FollowUp.user_id == user_id,
+            FollowUp.sent_at.is_(None),
+            FollowUp.answered_at.is_(None),
+            FollowUp.scheduled_for.between(earliest, instant),
+        )
     ).all()
     pending = []
-    # Follow-ups sent, or about to be, instead of the task's reminder at the same moment.
-    covered = set()
     for row in rows:
-        stands_in = row.kind in ("start", "stuck")
-        if row.sent_at or row.answered_at:
-            if stands_in:
-                covered.add((row.task_id, row.scheduled_for))
-            continue
         if not enabled(preferences, row.kind):
             continue
         if ignored_in_a_row(db, user_id, row.kind, preferences):
             # Stop asking. The next check-in mentions it once, and the settings can resume it.
+            fresh(db, preferences)
             set_kind_state(preferences, row.kind, paused_at=iso(instant), asked=False)
             db.add(preferences)
             continue
         pending.append(row)
-        if stands_in:
+        if row.kind in STANDS_IN:
             covered.add((row.task_id, row.scheduled_for))
     return pending, covered
+
+
+def fresh(db, preferences):
+    """Read the settings again just before changing them, so a save from the settings screen is not lost."""
+    if preferences is not None and inspect(preferences).persistent:
+        db.refresh(preferences)
 
 
 def paused_kinds(preferences):
@@ -280,13 +317,14 @@ def done_counts(db, user_id, instant):
     return result
 
 
-def checkin_body(db, user_id, preferences, instant):
+def checkin_body(db, user_id, preferences, instant, key):
     parts = []
     for space, (done, due) in done_counts(db, user_id, instant).items():
         if done or due:
             parts.append(f"{space.title()}: {done} done, {due} due")
     body = " · ".join(parts) or "Nothing due"
-    unasked = [kind for kind in paused_kinds(preferences) if not kind_state(preferences, kind)["asked"]]
+    # asked holds the check-in that mentioned it, so every device's copy of that check-in says the same.
+    unasked = [kind for kind in paused_kinds(preferences) if kind_state(preferences, kind)["asked"] in (False, key)]
     if unasked:
         names = ", ".join(NAMES[kind] for kind in unasked)
         body += f". Paused after {IGNORED_LIMIT} unanswered: {names}. Change in Settings."
@@ -310,7 +348,7 @@ def build(db, row, preferences, instant):
         day = datetime.fromisoformat(row.key.split(":", 1)[1]).date()
         if local_instant(day, preferences.checkin_time, preferences.summary_zone) != row.scheduled_for:
             return None
-        body, _ = checkin_body(db, row.user_id, preferences, instant)
+        body, _ = checkin_body(db, row.user_id, preferences, instant, row.key)
         return Message(
             title="Check-in",
             body=body,
@@ -375,9 +413,10 @@ def mark_sent(db, user_id, key, instant):
         row.sent_at = instant
         if row.kind == "checkin":
             preferences = db.get(NotificationSettings, user_id)
-            _, unasked = checkin_body(db, user_id, preferences, instant) if preferences else ([], [])
+            fresh(db, preferences)
+            _, unasked = checkin_body(db, user_id, preferences, instant, key) if preferences else ("", [])
             for kind in unasked:
-                set_kind_state(preferences, kind, asked=True)
+                set_kind_state(preferences, kind, asked=key)
 
 
 def tomorrow(task, instant):
