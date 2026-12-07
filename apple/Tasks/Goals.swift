@@ -339,7 +339,11 @@ struct StuckSection: View {
                     let rejected: AgentRun = try await store.api.request("/api/v1/agent-runs/\(current.id)/reject", method: "POST")
                     show(rejected)
                 }
-            } catch { store.report(error) }
+            } catch {
+                store.report(error)
+                // A task deleted or done meanwhile closes the proposal; a refused edit leaves it pending.
+                if let latest: AgentRun = try? await store.api.request("/api/v1/agent-runs/\(current.id)") { show(latest) }
+            }
         }
     }
 }
