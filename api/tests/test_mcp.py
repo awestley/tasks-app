@@ -62,8 +62,12 @@ def test_tools_and_prompts_are_listed(mcp):
         "create_tasks",
         "reopen_task",
         "list_labels",
+        "add_heading",
+        "update_heading",
+        "delete_heading",
     } <= set(tools)
     assert "list_project_links" not in tools
+    assert tools["delete_heading"]["annotations"]["destructiveHint"] is True
     assert tools["delete_tasks"]["annotations"]["destructiveHint"] is True
     assert tools["delete_project"]["annotations"]["destructiveHint"] is True
     assert tools["search"]["annotations"]["readOnlyHint"] is True
@@ -181,6 +185,24 @@ def test_spaces_through_the_tools(mcp):
     # Changing only the space takes a task out of its project.
     assert moved["space"] == "personal" and moved["project_id"] is None
     assert {t["title"] for t in mcp.tool("list_tasks", {"space": "personal"})} == {"Draft numbers", "Book review"}
+
+
+def test_lists_and_headings_through_the_tools(mcp):
+    packing = mcp.tool("create_project", {"name": "Packing", "kind": "list"})
+    assert packing["kind"] == "list"
+    clothes = mcp.tool("add_heading", {"project_id": packing["ref"], "name": "Clothes"})
+    socks = mcp.tool("create_task", {"title": "Socks", "heading_id": clothes["id"]})
+    assert (socks["project_id"], socks["heading_id"]) == (packing["id"], clothes["id"])
+    hat = mcp.tool("create_tasks", {"tasks": [{"title": "Hat", "heading_id": clothes["id"]}]})["results"][0]
+    assert hat["task"]["heading_id"] == clothes["id"]
+    assert [p["id"] for p in mcp.tool("list_projects", {"kind": "list"})] == [packing["id"]]
+    assert mcp.tool("get_project", {"project_id": packing["id"]})["headings"][0]["name"] == "Clothes"
+    mcp.tool("update_heading", {"heading_id": clothes["id"], "name": "Clothing"})
+    listed = mcp.tool("list_tasks", {"heading_id": clothes["id"]})
+    assert {t["title"] for t in listed} == {"Socks", "Hat"}
+    mcp.tool("delete_heading", {"heading_id": clothes["id"]})
+    assert mcp.tool("get_task", {"task_id": socks["id"]})["heading_id"] is None
+    assert mcp.tool("update_project", {"project_id": packing["id"], "kind": "project"})["kind"] == "project"
 
 
 def test_add_task_reads_the_line_like_quick_add(mcp):

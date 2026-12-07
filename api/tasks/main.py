@@ -33,7 +33,7 @@ from .config import settings
 from .contract import api as contract_api
 from .contract import project_ref, task_ref
 from .contract import router as contract_router
-from .db import Credential, NotificationSettings, Project, SessionLocal, Task, get_db, now, uid
+from .db import Credential, Heading, NotificationSettings, Project, SessionLocal, Task, get_db, now, uid
 from .links import copy_links, links_of, remove_links
 from .links import router as links_router
 from .mcp_server import http_app, mcp
@@ -46,6 +46,10 @@ from .scheduling import recurrence_clock
 from .schemas import (
     BulkCreateOut,
     BulkOut,
+    HeadingCreate,
+    HeadingOut,
+    HeadingPatch,
+    Kind,
     LabelOut,
     NotificationSettingsIn,
     NotificationSettingsOut,
@@ -265,10 +269,15 @@ def delete_me(request: Request, user=Depends(authenticate), db: Session = Depend
 
 
 @api.get("/projects", response_model=list[ProjectOut])
-def projects(space: Space | None = None, user=Depends(authenticate), db: Session = Depends(get_db)):
+def projects(
+    space: Space | None = None, kind: Kind | None = None, user=Depends(authenticate), db: Session = Depends(get_db)
+):
+    """Projects and lists, each with its headings. Filter with kind=project or kind=list."""
     query = select(Project).where(Project.user_id == user.id)
     if space:
         query = query.where(Project.space == space)
+    if kind:
+        query = query.where(Project.kind == kind)
     return db.scalars(query.order_by(Project.created_at)).all()
 
 
@@ -326,13 +335,68 @@ def delete_project(project_id: str, user=Depends(authenticate), db: Session = De
     moved = db.execute(
         update(Task)
         .where(Task.project_id == project.id, Task.user_id == user.id)
-        .values(project_id=None, version=Task.version + 1, updated_at=now())
+        .values(project_id=None, heading_id=None, version=Task.version + 1, updated_at=now())
         .returning(Task.id, Task.version)
     ).all()
     remove_links(db, "project", project.id)
     db.delete(project)
     db.commit()
     events.publish(user.id, project_ref(project_id), "deleted")
+    for task_id, version in moved:
+        events.publish(user.id, task_ref(task_id), "updated", version)
+
+
+@api.post("/projects/{project_id}/headings", response_model=HeadingOut, status_code=201)
+def create_heading(
+    project_id: str, data: HeadingCreate, response: Response, user=Depends(authenticate), db: Session = Depends(get_db)
+):
+    """Add a heading to a project or list. Without a position it goes after the last one."""
+    project = owned(db, Project, project_id, user)
+    if data.id and (found := existing(db, Heading, str(data.id), user, response)):
+        return found
+    position = data.position
+    if position is None:
+        last = db.scalar(select(func.max(Heading.position)).where(Heading.project_id == project.id))
+        position = 0 if last is None else last + 1
+    heading = Heading(
+        user_id=user.id,
+        project_id=project.id,
+        name=data.name,
+        position=position,
+        **({"id": str(data.id)} if data.id else {}),
+    )
+    db.add(heading)
+    db.commit()
+    events.publish(user.id, project_ref(project.id), "updated")
+    return heading
+
+
+@api.patch("/headings/{heading_id}", response_model=HeadingOut)
+def edit_heading(heading_id: str, data: HeadingPatch, user=Depends(authenticate), db: Session = Depends(get_db)):
+    """Rename or reorder a heading."""
+    heading = owned(db, Heading, heading_id, user)
+    for name, value in data.model_dump(exclude_unset=True).items():
+        setattr(heading, name, value)
+    db.commit()
+    events.publish(user.id, project_ref(heading.project_id), "updated")
+    return heading
+
+
+@api.delete("/headings/{heading_id}", status_code=204)
+def delete_heading(heading_id: str, user=Depends(authenticate), db: Session = Depends(get_db)):
+    """Remove a heading. Its tasks stay in the project, without a heading."""
+    heading = owned(db, Heading, heading_id, user)
+    project_id = heading.project_id
+    moved = db.execute(
+        update(Task)
+        .where(Task.heading_id == heading.id, Task.user_id == user.id)
+        .values(heading_id=None, version=Task.version + 1, updated_at=now())
+        .returning(Task.id, Task.version)
+        .execution_options(synchronize_session=False)
+    ).all()
+    db.delete(heading)
+    db.commit()
+    events.publish(user.id, project_ref(project_id), "updated")
     for task_id, version in moved:
         events.publish(user.id, task_ref(task_id), "updated", version)
 
@@ -350,6 +414,7 @@ def task_revision(user=Depends(authenticate), db: Session = Depends(get_db)):
 def tasks(
     q: str = Query("", max_length=500),
     project_id: str | None = None,
+    heading_id: str | None = None,
     space: Space | None = None,
     completed: bool | None = None,
     label: str | None = None,
@@ -365,6 +430,8 @@ def tasks(
         query = query.where(Task.title.icontains(q, autoescape=True) | Task.description.icontains(q, autoescape=True))
     if project_id:
         query = query.where(Task.project_id.is_(None) if project_id == "inbox" else Task.project_id == project_id)
+    if heading_id:
+        query = query.where(Task.heading_id == heading_id)
     if space:
         query = query.where(Task.space == space)
     if completed is not None:
@@ -414,8 +481,13 @@ def create_task(data: TaskCreate, response: Response, user=Depends(authenticate)
 
 def insert_task(db, user, data):
     fields = data.model_dump(exclude={"id"})
-    if data.project_id is not None:
-        fields["space"] = owned(db, Project, data.project_id, user).space
+    if data.heading_id is not None:
+        heading = owned(db, Heading, data.heading_id, user)
+        if data.project_id is not None and data.project_id != heading.project_id:
+            raise HTTPException(422, "The heading is in another project")
+        fields["project_id"] = heading.project_id
+    if fields["project_id"] is not None:
+        fields["space"] = owned(db, Project, fields["project_id"], user).space
     fields["completed_at"] = (fields["completed_at"] or now()) if fields["completed"] else None
     task = Task(id=str(data.id) if data.id else uid(), user_id=user.id, **fields)
     db.add(task)
@@ -434,6 +506,23 @@ def next_date(value, recurrence, anchor_day=None):
     month = value.month % 12 + 1
     year = value.year + (value.month == 12)
     return date(year, month, min(anchor_day or value.day, calendar.monthrange(year, month)[1]))
+
+
+def place_under_heading(db, user, task, changes, validated):
+    """A task's heading is always one of its project's. Giving only a heading moves the task to that project;
+    moving it to another project, Inbox or the other space without a heading takes it out of its heading."""
+    if "heading_id" not in changes:
+        if validated.project_id != task.project_id:
+            validated.heading_id = None
+        return
+    if validated.heading_id is None:
+        return
+    heading = owned(db, Heading, validated.heading_id, user)
+    if "project_id" in changes and validated.project_id != heading.project_id:
+        raise HTTPException(422, "The heading is in another project")
+    if validated.project_id != heading.project_id:
+        validated.project_id = heading.project_id
+        validated.space = owned(db, Project, heading.project_id, user).space
 
 
 def mutate(db, user, task_id, data):
@@ -456,6 +545,7 @@ def mutate(db, user, task_id, data):
                 validated.project_id = None
             else:
                 validated.space = project.space
+    place_under_heading(db, user, task, changes, validated)
     changes.update(validated.model_dump())
     complete = changes.get("completed", task.completed)
     if complete is None:

@@ -14,8 +14,10 @@ def test_upgrade_fresh_database_and_repeated_start(tmp_path):
     assert "ref" in {c["name"] for c in inspect(engine).get_columns("links")}
     assert "actions" in {c["name"] for c in inspect(engine).get_columns("agent_runs")}
     assert "space" in {c["name"] for c in inspect(engine).get_columns("projects")}
+    assert "kind" in {c["name"] for c in inspect(engine).get_columns("projects")}
+    assert "heading_id" in {c["name"] for c in inspect(engine).get_columns("tasks")}
     with engine.connect() as connection:
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0009"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0010"
     engine.dispose()
 
 
