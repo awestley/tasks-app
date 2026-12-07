@@ -332,12 +332,14 @@ struct WorkspaceView: View {
         let today = today
         // A list keeps its checked items in view, so they can be unchecked again.
         let keepsCompleted = selectedProject?.isList == true
+        // Waiting tasks stay out of Today once the plan shows.
+        let hidesWaiting = store.showsPlan
         let sorted = store.tasks.filter { task in
             if !search.isEmpty { return (task.title + " " + task.description + " " + task.labels.joined(separator: " ")).localizedCaseInsensitiveContains(search) }
             if selection == "completed" { return task.completed }
             guard !task.completed || (keepsCompleted && !task.isSuperseded) else { return false }
             switch selection {
-            case "today": return task.due_date.map { $0 <= today } ?? false
+            case "today": return (task.due_date.map { $0 <= today } ?? false) && !(hidesWaiting && task.isWaiting)
             case "upcoming": return task.due_date.map { $0 > today } ?? false
             case "inbox": return task.project_id == nil
             case "all", nil: return true
@@ -346,10 +348,38 @@ struct WorkspaceView: View {
                 return task.project_id == selection
             }
         }.sorted { ($0.due_date ?? "9999", $0.priority, $0.title) < ($1.due_date ?? "9999", $1.priority, $1.title) }
-        guard let project = groupedProject, !project.sortedHeadings.isEmpty else { return sorted }
+        // Today starts with each goal's next step, dated or not, and does not repeat it below.
+        let steps = nextStepRows.map { $0.task }
+        if !steps.isEmpty {
+            let stepIDs = Set(steps.map(\.id))
+            return steps + sorted.filter { !stepIDs.contains($0.id) }
+        }
+        // A goal's final task comes last: finishing it is the done.
+        if store.showsPlan, let goal = groupedProject, goal.isGoal, let finalID = goal.final_task_id {
+            let reordered = sorted.filter { $0.id != finalID } + sorted.filter { $0.id == finalID }
+            return grouped(reordered, in: goal)
+        }
+        return grouped(sorted, in: groupedProject)
+    }
+    /// In a project with headings: tasks without a heading first, then each heading's in turn.
+    func grouped(_ sorted: [TodoTask], in project: Project?) -> [TodoTask] {
+        guard let project, !project.sortedHeadings.isEmpty else { return sorted }
         let rank = Dictionary(project.sortedHeadings.enumerated().map { ($1.id, $0 + 1) }) { first, _ in first }
         func group(_ task: TodoTask) -> Int { task.heading_id.flatMap { rank[$0] } ?? 0 }
         return sorted.enumerated().sorted { (group($0.element), $0.offset) < (group($1.element), $1.offset) }.map(\.element)
+    }
+    /// Each goal's next step, at the top of Today.
+    var nextStepRows: [(goal: Project, task: TodoTask)] {
+        guard store.showsPlan, selection == "today", search.isEmpty else { return [] }
+        return store.nextSteps
+    }
+    /// Waiting tasks left out of Today, and the label that opens them.
+    var waitingInToday: (count: Int, label: String)? {
+        guard store.showsPlan, selection == "today", search.isEmpty else { return nil }
+        let today = today
+        let waiting = store.tasks.filter { !$0.completed && $0.isWaiting && ($0.due_date.map { $0 <= today } ?? false) }
+        guard let label = waiting.first?.labels.first(where: { $0.caseInsensitiveCompare(TodoTask.waitingLabel) == .orderedSame }) else { return nil }
+        return (waiting.count, label)
     }
     var chosen: [TodoTask] { filtered.filter { selectedIDs.contains($0.id) } }
     var allCompleted: Bool { chosen.allSatisfy(\.completed) }
@@ -565,6 +595,24 @@ struct WorkspaceView: View {
                 .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
+    /// A quiet group title in a task list, such as Next steps in Today.
+    func listSectionHeader(_ title: String) -> some View {
+        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Clean.textSecondary)
+            .accessibilityAddTraits(.isHeader)
+    }
+    /// Ends Today with how many waiting tasks it leaves out, and opens them.
+    func waitingRow(_ waiting: (count: Int, label: String)) -> some View {
+        Button { search = ""; selection = "label:" + waiting.label } label: {
+            Label { Text("\(waiting.count) waiting").foregroundStyle(Clean.textMuted) } icon: { Image(systemName: "hourglass").foregroundStyle(Clean.textMuted) }
+                .font(.subheadline)
+                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 8)
+        .listRowBackground(Clean.surface)
+        .listRowSeparator(.hidden)
+        .accessibilityIdentifier("waiting-in-today")
+    }
     /// Right-click and long-press actions for a project or list in the sidebar.
     @ViewBuilder func projectMenu(_ project: Project) -> some View {
         Button { addTask(in: project.id) } label: { Label("Add task", systemImage: "plus") }
@@ -643,15 +691,17 @@ struct WorkspaceView: View {
         }
     }
     /// One task in a list: its check button and summary, or a selection box while selecting.
-    func taskRow(_ task: TodoTask) -> some View {
+    /// `goalLine` is set for a goal's next step in Today.
+    func taskRow(_ task: TodoTask, goalLine: Project? = nil) -> some View {
         let isSelected = selectedIDs.contains(task.id)
+        let plan = store.showsPlan ? PlanMarks(goalLine: goalLine, isFinal: store.goal(of: task)?.final_task_id == task.id) : nil
         return Group {
             if selecting {
                 Button { tapWhileSelecting(task, range: shiftHeld) } label: {
                     HStack(alignment: .top, spacing: 12) {
                         Image(systemName: isSelected ? "checkmark.square.fill" : "square")
                             .font(.title3).foregroundStyle(isSelected ? Clean.accent : Clean.borderControl)
-                        TaskSummary(task: task, today: today)
+                        TaskSummary(task: task, today: today, plan: plan)
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain)
                 .accessibilityLabel("Select \(task.title)")
@@ -664,7 +714,7 @@ struct WorkspaceView: View {
                     }.buttonStyle(.plain).disabled(store.busy).accessibilityLabel(task.completed ? "Restore \(task.title)" : "Complete \(task.title)")
                     Button {
                         if !modifiedClick(task) { editor = TaskEditorSelection(task: task) }
-                    } label: { TaskSummary(task: task, today: today) }.buttonStyle(.plain)
+                    } label: { TaskSummary(task: task, today: today, plan: plan) }.buttonStyle(.plain)
                 }
             }
         }.padding(.vertical, 6)
@@ -723,6 +773,9 @@ struct WorkspaceView: View {
                                 if let project = groupedProject {
                                     Button { askForHeading(in: project) } label: { Label("Add heading", systemImage: "text.badge.plus") }
                                 }
+                                if let waiting = waitingInToday {
+                                    Button("\(waiting.count) waiting") { selection = "label:" + waiting.label }
+                                }
                             }
                         }
                     }
@@ -732,16 +785,41 @@ struct WorkspaceView: View {
                     .padding(.top, 24)
                 } else {
                     List {
+                        if store.showsPlan, let goal = groupedProject, goal.isGoal {
+                            GoalHeader(goal: goal)
+                                .padding(.vertical, 4)
+                                .listRowBackground(Clean.surface)
+                                .listRowSeparator(.hidden)
+                        }
                         if let project = groupedProject {
                             groupedRows(filtered, in: project)
+                        } else if !nextStepRows.isEmpty {
+                            let steps = nextStepRows
+                            let stepIDs = Set(steps.map { $0.task.id })
+                            Section {
+                                ForEach(steps, id: \.task.id) { step in taskRow(step.task, goalLine: step.goal) }
+                            } header: { listSectionHeader("Next steps") }
+                            let rest = filtered.filter { !stepIDs.contains($0.id) }
+                            if !rest.isEmpty {
+                                Section {
+                                    ForEach(rest) { task in taskRow(task) }
+                                } header: { listSectionHeader("Today") }
+                            }
                         } else {
                             ForEach(filtered) { task in taskRow(task) }
                         }
+                        if let waiting = waitingInToday { waitingRow(waiting) }
                     }.listStyle(.plain).scrollContentBackground(.hidden).refreshable { await store.perform { try await store.refresh() } }
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 // Runs up under the toolbar, which on Mac is see-through, so the title bar and the list are one surface.
                 .background { Clean.surface.ignoresSafeArea() }
+                .overlay(alignment: .bottom) {
+                    if let line = store.completionLine {
+                        CompletionLineBanner(line: line).transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .animation(.snappy(duration: 0.2), value: store.completionLine)
                 #if os(macOS)
                 .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
                 #endif
@@ -956,12 +1034,19 @@ struct SpacePicker: View {
         }
     }
 }
+/// What a task row adds once the plan shows: the goal line for a next step in Today, and the final task's mark.
+struct PlanMarks {
+    var goalLine: Project?
+    var isFinal = false
+}
 /// Title, description and details of a task row.
 struct TaskSummary: View {
     let task: TodoTask
     let today: String
+    var plan: PlanMarks? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
+            if let goal = plan?.goalLine { GoalLine(goal: goal) }
             Text(task.title).font(.body).strikethrough(task.completed).foregroundStyle(task.completed ? Clean.textMuted : Clean.text)
             if !task.description.isEmpty { Text(task.description).font(.caption).foregroundStyle(Clean.textSecondary).lineLimit(1) }
             HStack(spacing: 8) {
@@ -983,7 +1068,15 @@ struct TaskSummary: View {
                         .accessibilityLabel("\(task.checklist.filter { $0.completed }.count) of \(task.checklist.count) checklist items completed")
                 }
                 if !task.labels.isEmpty { Label(task.labels.joined(separator: " "), systemImage: "tag").foregroundStyle(Clean.textMuted) }
+                if let plan {
+                    if plan.isFinal { Label("Final", systemImage: "flag.checkered").foregroundStyle(Clean.textSecondary) }
+                    if task.isStuck { Label("Pushed \(task.push_count ?? 0) times", systemImage: "arrow.uturn.right").foregroundStyle(Clean.textMuted) }
+                }
             }.font(.caption)
+            if plan != nil, let cue = task.cueText {
+                Label(cue, systemImage: "arrow.turn.down.right").font(.caption).foregroundStyle(Clean.textSecondary).lineLimit(2)
+                    .accessibilityLabel("Cue: \(cue)")
+            }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -1009,7 +1102,10 @@ struct TaskMenu: View {
     }
     var body: some View {
         Button(action: edit) { Label("Edit", systemImage: "pencil") }
+        // Opens the task, whose Stuck section offers the three choices.
+        if store.showsPlan && task.isStuck { Button(action: edit) { Label("Stuck...", systemImage: "lifepreserver") } }
         Button(action: goToProject) { Label("Go to project", systemImage: "list.bullet.indent") }
+        GoalStepItems(task: task)
         Button { Task { await store.toggle(task) } } label: {
             Label(task.completed ? "Restore" : "Complete", systemImage: task.completed ? "arrow.uturn.backward.circle" : "checkmark.circle")
         }
@@ -1305,9 +1401,30 @@ struct ProjectEditorView: View {
     @State private var color = "#2563eb"
     @State private var space = Space.personal
     @State private var kind = "project"
+    /// Deep think: "" for a plain project, or active, someday or dropped.
+    @State private var goalState = ""
+    @State private var outcome = ""
+    @State private var why = ""
     @State private var confirmDelete = false
     /// "list" or "project", for the copy.
     var noun: String { kind == "list" ? "list" : "project" }
+    /// Only the goal fields that changed, so another client's edit is not overwritten.
+    var goalChanges: [String: Any] {
+        guard store.showsPlan else { return [:] }
+        // A goal turned into a list stops being a goal.
+        guard kind == "project" else { return project?.state != nil ? ["state": NSNull()] : [:] }
+        var fields: [String: Any] = [:]
+        func text(_ value: String) -> Any {
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? NSNull() : trimmed
+        }
+        if goalState != (project?.state ?? "") { fields["state"] = goalState.isEmpty ? NSNull() : goalState }
+        if !goalState.isEmpty {
+            if outcome.trimmingCharacters(in: .whitespacesAndNewlines) != (project?.outcome ?? "") { fields["outcome"] = text(outcome) }
+            if why.trimmingCharacters(in: .whitespacesAndNewlines) != (project?.why ?? "") { fields["why"] = text(why) }
+        }
+        return fields
+    }
     var body: some View {
         NavigationStack {
             Form {
@@ -1319,6 +1436,20 @@ struct ProjectEditorView: View {
                 Picker("Color", selection: $color) {
                     ForEach(["#2563eb", "#9eafa0", "#ceae7b", "#c98277", "#7babc1"], id: \.self) { value in
                         Label(value, systemImage: "circle.fill").foregroundStyle(Color(hex: value)).tag(value)
+                    }
+                }
+                if kind == "project" && store.showsPlan {
+                    Section("Goal") {
+                        Picker("Goal", selection: $goalState) {
+                            Text("Not a goal").tag("")
+                            Text("Active").tag("active")
+                            Text("Someday").tag("someday")
+                            Text("Dropped").tag("dropped")
+                        }
+                        if !goalState.isEmpty {
+                            TextField("Done when", text: $outcome, axis: .vertical)
+                            TextField("Why", text: $why, axis: .vertical)
+                        }
                     }
                 }
                 Section {
@@ -1333,7 +1464,9 @@ struct ProjectEditorView: View {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Save \(noun)") { Task { await store.perform {
-                            let _: Project = try await store.api.request(project.map { "/api/v1/projects/\($0.id)" } ?? "/api/v1/projects", method: project == nil ? "POST" : "PATCH", body: API.body(["name": name, "color": color, "space": space.rawValue, "kind": kind]))
+                            var fields: [String: Any] = ["name": name, "color": color, "space": space.rawValue, "kind": kind]
+                            fields.merge(goalChanges) { $1 }
+                            let _: Project = try await store.api.request(project.map { "/api/v1/projects/\($0.id)" } ?? "/api/v1/projects", method: project == nil ? "POST" : "PATCH", body: API.body(fields))
                             try await store.refresh(); dismiss()
                         } } }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || store.busy)
                     }
@@ -1343,6 +1476,7 @@ struct ProjectEditorView: View {
             .onAppear {
                 name = project?.name ?? ""; color = project?.color ?? "#2563eb"; space = project?.inSpace ?? store.space
                 kind = project.map { $0.isList ? "list" : "project" } ?? newKind
+                goalState = project?.state ?? ""; outcome = project?.outcome ?? ""; why = project?.why ?? ""
             }
             .confirmationDialog(kind == "list" ? "Delete this list? Its items will move to Inbox." : "Delete this project? Its tasks will move to Inbox.", isPresented: $confirmDelete) {
                 Button("Delete \(noun)", role: .destructive) { if let project { Task { await store.perform {
@@ -1396,6 +1530,18 @@ struct SettingsView: View {
                     Picker("Appearance", selection: $appearance) {
                         ForEach(Appearance.allCases) { Text($0.label).tag($0) }
                     }
+                }
+                Section {
+                    Picker("Planning", selection: Binding(get: { store.planningPhase }, set: { value in Task { await store.setPlanningPhase(value) } })) {
+                        Text("History only").tag(0)
+                        Text("Goals in Claude").tag(1)
+                        Text("Plans in the app").tag(2)
+                        Text("Follow-ups").tag(3)
+                    }
+                } header: {
+                    Text("Planning")
+                } footer: {
+                    Text("Plans in the app shows each goal's next step in Today, its progress, and Stuck on tasks pushed back 3 times.")
                 }
                 Section("Reminders & notifications") {
                     Text("Set a due time and reminder on a task, then enable notifications on each device.").font(.caption)
@@ -1543,7 +1689,8 @@ struct AgentSection: View {
     func load() async {
         guard let value: AgentAvailability = try? await store.api.request("/api/v1/agent"), value.available else { return }
         let runs: [AgentRun] = (try? await store.api.request("/api/v1/tasks/\(taskID)/agent-runs")) ?? []
-        run = runs.first
+        // Stuck runs show in their own section.
+        run = runs.first { ($0.mode ?? "flesh_out") == "flesh_out" }
         availability = value
         if run?.active == true { await follow() }
     }

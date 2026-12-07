@@ -124,7 +124,8 @@ enum NotificationAction {
     }
 
     /// Keeps the badge and delivered notifications in step with the task list after each refresh.
-    func didRefresh(_ tasks: [TodoTask]) async {
+    /// Once the plan shows, waiting tasks leave the badge as they leave Today.
+    func didRefresh(_ tasks: [TodoTask], hidesWaiting: Bool = false) async {
         #if os(iOS)
         await Alarms.shared.sync(tasks)
         #endif
@@ -132,7 +133,7 @@ enum NotificationAction {
         guard await center.notificationSettings().authorizationStatus == .authorized else { return }
         let today = DateOnly.string(Date())
         let open = tasks.filter { !$0.completed }
-        try? await center.setBadgeCount(open.filter { ($0.due_date ?? "9999") <= today }.count)
+        try? await center.setBadgeCount(open.filter { ($0.due_date ?? "9999") <= today && !(hidesWaiting && $0.isWaiting) }.count)
         let current = Set(open.map { NotificationAction.identifier(task: $0.id) })
         let stale = await center.deliveredNotifications().map(\.request.identifier).filter { $0.hasPrefix("task-") && !current.contains($0) }
         if !stale.isEmpty { center.removeDeliveredNotifications(withIdentifiers: stale) }

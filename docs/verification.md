@@ -308,14 +308,18 @@ Verified in the cloud:
 Not verified: PostgreSQL, and the migrations on the owner's real `api/tasks.db` (back it up first).
 
 
-## Deep think on the web, December 7, 2026
+## Deep think plans on macOS and iOS, December 7, 2026
 
-Phase 2 of the deep think plan on the web (`docs/deep-think-ui.md`): Next steps in Today, goal progress, the completion line, Stuck, the waiting filter, the Planning setting, goal fields in the project editor, Make next step and Make final task, and the Cue field. Everything shows only at planning phase 2 or more. Requests send `X-Tasks-Client: web`.
+Phase 2 of the deep think plan in the shared `apple/Tasks` code, matching the web (docs/deep-think-ui.md in the web PR). Everything shows only when `GET /api/v1/planning/settings` returns phase 2 or more; below that the apps look as before.
 
-Verified in the cloud:
+- Today starts with a Next steps group: each active goal's next step with a goal line (goal name and why), not repeated below. Waiting tasks (label `waiting`, any case) stay out of Today, which ends with an "N waiting" row that opens the label. They also leave the app badge.
+- A goal's page shows the pie and "3 of 9 done", then "2 left, then: <final task>", "Last step: ...", "All done", with Done when and Why lines and a pill for someday or dropped goals. The final task sorts last and shows a Final chip.
+- Completing a step of a goal shows "<Goal>: 4 of 9 done. Next: <step>" for 7 seconds, with Undo.
+- Rows show the cue and, for open tasks pushed back 3 or more times, "Pushed N times". Task detail has a Cue field and a Stuck section (Split it, Draft the message, Set a time limit) whose proposal can be edited, then accepted or discarded. The row menu has Stuck..., Make next step and Make final task. Flesh out shows only its own runs.
+- Settings has a Planning choice (History only, Goals in Claude, Plans in the app, Follow-ups). The project editor has a Goal choice with Done when and Why.
+- The apps send `X-Tasks-Client`: `apple`, `siri` from App Intents and `voice` for voice capture.
+- New UI test `testGoalNextStepLeadsTodayAndCompletionSaysWhatIsNext`.
 
-- Production build, and unit tests including new `tests/unit/goals.test.ts` (next step choice and fallback, waiting, progress text, completion line, active goals only, stuck threshold).
-- New `tests/deep-think.spec.ts` against a local API on the schema branch with a temporary database: Next steps with goal name, why and cue; waiting left out of Today with the "N waiting" line; the "Pushed 3 times" chip after three later due dates; the completion line; goal progress through "Last step"; the Final chip; the Stuck section without an agent. At phase 1 Today is unchanged. A third case stands in for the agent with the Stuck backend's contract (mode, pending proposal, accept) and checks that an edited draft and the cue are what Accept sends.
-- The full browser suite passes apart from `workspace.spec.ts`, which calls port 8000 directly and so only runs where the API is on 8000 (CI).
+Verified: CI's macOS and iOS Simulator builds (see the PR). A fresh review of the diff for compile and logic errors.
 
-Not verified: Stuck against the real Stuck backend and a real agent run (no API key in the cloud, and that branch was not merged in), Discard, the split and time limit proposals, the phone and companion layouts by eye, dark mode, the Work space, and voice capture still being recorded as `web`.
+Not verified: running either app, the new UI test (needs `scripts/test-ios.sh` on a Mac with a backend that has migrations 0012 and 0013), the Stuck flow against a real model, VoiceOver, iPad layout, and how the Next steps group and completion line look on a Mac.

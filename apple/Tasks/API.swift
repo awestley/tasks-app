@@ -33,6 +33,8 @@ struct APIError: LocalizedError {
 struct API {
     var server: String
     var token: String?
+    /// Names this client in the task event log: "apple", "siri" from intents, or "voice" from voice capture.
+    var client = "apple"
     func request<T: Decodable>(_ path: String, method: String = "GET", body: Data? = nil) async throws -> T {
         let data = try await send(path, method: method, body: body)
         return try JSONDecoder().decode(T.self, from: data)
@@ -48,6 +50,7 @@ struct API {
         request.timeoutInterval = 20
         request.httpBody = body
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(client, forHTTPHeaderField: "X-Tasks-Client")
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw APIError(message: "The server did not respond.") }
