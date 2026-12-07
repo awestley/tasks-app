@@ -291,3 +291,19 @@ Verified in the cloud:
 - MCP over HTTP in process: `get_progress`, and changes made through MCP recorded as `mcp`.
 
 Not verified: PostgreSQL, the migration on the owner's real `api/tasks.db` (back it up to `api/.backups/` first), `scripts/check_mcp.py` against a running backend, and the web and Apple clients sending `X-Tasks-Client` (they do not yet; their changes are recorded as `web` and `apple` from the credential, Siri as `apple`).
+
+## Deep think MCP tools and prompts, December 7, 2026
+
+Phase 1 of the deep think plan, the Claude side: a goal can be planned from any MCP client in a short conversation that ends in one first step with an if-then cue. Nothing in the web or Apple apps changes, and quick add, voice capture and Siri are untouched.
+
+- New routes in `api/tasks/planning.py`: `GET /api/v1/planning/context`, `POST /api/v1/plans`, `GET /api/v1/plans`, `GET /api/v1/plans/{id}`, `POST /api/v1/plans/{id}/apply`, `POST /api/v1/plans/{id}/discard`, `POST /api/v1/tasks/{id}/next-step` and `GET /api/v1/tasks/stuck`. Each answers 409 until planning phase 1 is on.
+- New MCP tools: `get_planning_context`, `propose_plan`, `apply_plan`, `set_next_step`, `list_stuck_tasks`. `create_task`, `create_tasks`, `update_task` and `update_project` take the goal fields from migration 0012.
+- New MCP prompts in `api/tasks/coaching.py`: `deep_think` (the seven stages from the research report, one question per turn, the win test, and a draft the user decides item by item), `unstick_task` (what is hard: split, draft the message, bound the time, a cue, waiting, or drop) and `daily_checkin`.
+- A proposed plan is a draft and never touches the list. Applying it writes only accepted items: the steps of the first milestone that still has accepted steps waiting (at most 10) and the final task. Later milestones stay in the draft until applied again. Written tasks carry `origin` (the draft id) and are recorded in the task history with the client that applied them.
+- `apply_plan` and `set_next_step` are added to `AGENT_BLOCKED_TOOLS`, so the Flesh out agent cannot write plans or move a goal's next step.
+
+Verified in the cloud:
+
+- API suite on SQLite (ruff, format check, pytest), with new tests for the phase gate, drafts that change nothing, item decisions (accept, edit, reject), the milestone cap and later applies, new goal projects, plan rules, retry-safe ids, next step and cue, stuck tasks by space, planning context for a goal and for a space, privacy between accounts, and the whole flow over MCP in process.
+
+Not verified: PostgreSQL, `scripts/check_mcp.py` against a running backend, and a real deep think conversation in a Claude client. The prompts have not been tried with a model, so their length, tone and whether a model follows one question per turn are untested.
