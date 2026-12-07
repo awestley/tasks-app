@@ -30,12 +30,12 @@ class FakeSession:
         return CallToolResult(content=[TextContent(type="text", text=json.dumps(value))], isError=False)
 
 
-def tool(name, destructive=False):
+def tool(name, destructive=False, read_only=False):
     return Tool(
         name=name,
         description=name,
         inputSchema={"type": "object", "properties": {"task_id": {"type": "string"}}},
-        annotations=ToolAnnotations(destructiveHint=destructive),
+        annotations=ToolAnnotations(destructiveHint=destructive, readOnlyHint=read_only),
     )
 
 
@@ -59,8 +59,10 @@ def harness(workspace, monkeypatch):
     client, other, session = workspace
     monkeypatch.setattr(settings, "anthropic_api_key", "test-key")
     monkeypatch.setattr(agent, "SessionLocal", session)
-    tasks_server = FakeSession([tool("get_task"), tool("update_task"), tool("delete_task", destructive=True)])
-    notebook = FakeSession([tool("search_notes"), tool("delete_note"), tool("get_task")])
+    tasks_server = FakeSession(
+        [tool("get_task", read_only=True), tool("update_task"), tool("delete_task", destructive=True)]
+    )
+    notebook = FakeSession([tool("search_notes", read_only=True), tool("delete_note"), tool("get_task")])
     state = SimpleNamespace(plan=[], stop_reason="end_turn", delay=0, tokens=[], request=None)
 
     @asynccontextmanager
@@ -187,3 +189,117 @@ def test_server_list_is_validated(monkeypatch):
     monkeypatch.setattr(settings, "agent_mcp_servers", "not json")
     with pytest.raises(RuntimeError):
         agent.configured_servers()
+
+
+# The Stuck action: read-only runs that end with a proposal the user accepts, edits or rejects.
+
+
+def stuck_run(harness, task, mode, proposal, instruction=""):
+    harness.state.plan = [("get_task", {"task_id": task["id"]}), ("propose", proposal)]
+    started = harness.client.post(
+        f"/api/v1/tasks/{task['id']}/agent-runs", json={"mode": mode, "instruction": instruction}
+    )
+    assert started.status_code == 202, started.text
+    assert started.json()["mode"] == mode
+    return wait(harness.client, started.json()["id"])
+
+
+def dated(client, **fields):
+    body = {"title": "Send the NDA to Acme", "due_date": "2026-12-08", "due_time": "09:00", "priority": 2}
+    return client.post("/api/v1/tasks", json={**body, **fields}).json()
+
+
+SPLIT = {
+    "hard_part": "Unclear which NDA version to send",
+    "steps": [{"title": "Find the signed NDA template", "effort_minutes": 5}, {"title": "Email Sam the NDA"}],
+    "cue": "After my first coffee, I open the templates folder",
+}
+
+
+def test_stuck_runs_only_read_and_end_with_a_pending_proposal(harness):
+    task = dated(harness.client)
+    run = stuck_run(harness, task, "split", SPLIT, instruction="It is the Acme one")
+    assert run["status"] == "done" and run["proposal_status"] == "pending"
+    assert run["proposal"]["steps"][1] == {"title": "Email Sam the NDA", "effort_minutes": None}
+    assert run["proposal"]["cue"].startswith("After my first coffee")
+    request = harness.state.request
+    assert request["system"] == agent.UNSTICK
+    assert "The user chose: split" in request["messages"][0]["content"]
+    assert "It is the Acme one" in request["messages"][0]["content"]
+    # Only read-only tools and the proposal tool are offered, so nothing changes before the user accepts.
+    assert sorted(t.name for t in request["tools"]) == ["get_task", "propose", "search_notes"]
+    assert harness.client.get(f"/api/v1/tasks/{task['id']}").json()["version"] == task["version"]
+    # A Flesh out run has no proposal.
+    assert harness.client.get("/api/v1/agent").json()["available"]
+
+
+def test_accepting_a_split_puts_the_first_step_in_the_tasks_place(harness):
+    project = harness.client.post("/api/v1/projects", json={"name": "Clients", "space": "work"}).json()
+    task = dated(harness.client, project_id=project["id"], labels=["acme"])
+    run = stuck_run(harness, task, "split", SPLIT)
+    accepted = harness.client.post(f"/api/v1/agent-runs/{run['id']}/accept")
+    assert accepted.status_code == 200, accepted.text
+    body = accepted.json()
+    assert body["run"]["proposal_status"] == "accepted"
+    first, second = body["created"]
+    assert first["title"] == "Find the signed NDA template" and first["effort_minutes"] == 5
+    assert (first["due_date"], first["due_time"], first["priority"]) == ("2026-12-08", "09:00", 2)
+    assert first["cue"] == SPLIT["cue"] and second["cue"] is None
+    assert second["due_date"] is None
+    assert all(item["project_id"] == project["id"] and item["space"] == "work" for item in body["created"])
+    assert all(item["labels"] == ["acme"] for item in body["created"])
+    assert body["task"]["due_date"] is None and body["task"]["title"] == task["title"]
+    # Answered once only.
+    assert harness.client.post(f"/api/v1/agent-runs/{run['id']}/accept").status_code == 409
+    assert harness.client.post(f"/api/v1/agent-runs/{run['id']}/reject").status_code == 409
+
+
+def test_accepting_with_edits_and_a_draft(harness):
+    task = dated(harness.client, description="Mom asked about Sunday.")
+    proposal = {"hard_part": "An awkward call", "draft": "Hi Mom, Sunday works. [time?]", "cue": "After dinner, I call"}
+    run = stuck_run(harness, task, "draft", proposal)
+    edited = {"draft": "Hi Mom, Sunday at 2 works.", "minutes": 3}
+    body = harness.client.post(f"/api/v1/agent-runs/{run['id']}/accept", json=edited).json()
+    assert body["task"]["description"] == "Mom asked about Sunday.\n\nDraft:\nHi Mom, Sunday at 2 works."
+    assert body["task"]["cue"] == "After dinner, I call" and body["task"]["effort_minutes"] == 3
+    assert body["task"]["due_date"] == "2026-12-08" and body["created"] == []
+    assert body["run"]["proposal"]["draft"] == "Hi Mom, Sunday at 2 works."
+
+
+def test_time_limit_and_reject(harness):
+    task = dated(harness.client)
+    proposal = {"hard_part": "No set moment", "minutes": 10, "cue": "After lunch, I open the NDA"}
+    run = stuck_run(harness, task, "time_limit", proposal)
+    body = harness.client.post(f"/api/v1/agent-runs/{run['id']}/accept").json()
+    assert (body["task"]["effort_minutes"], body["task"]["cue"]) == (10, "After lunch, I open the NDA")
+    other = stuck_run(harness, task, "time_limit", proposal)
+    assert harness.client.post(f"/api/v1/agent-runs/{other['id']}/accept", headers=harness.other).status_code == 404
+    rejected = harness.client.post(f"/api/v1/agent-runs/{other['id']}/reject")
+    assert rejected.json()["proposal_status"] == "rejected"
+    assert harness.client.get(f"/api/v1/tasks/{task['id']}").json()["version"] == body["task"]["version"]
+    assert harness.client.post(f"/api/v1/agent-runs/{other['id']}/accept").status_code == 409
+
+
+def test_runs_without_a_proposal_fail_and_flesh_out_has_none(harness):
+    task = make(harness.client)
+    harness.state.plan = [("get_task", {"task_id": task["id"]})]
+    run = wait(
+        harness.client,
+        harness.client.post(f"/api/v1/tasks/{task['id']}/agent-runs", json={"mode": "split"}).json()["id"],
+    )
+    assert run["status"] == "failed" and run["error"] == "The agent finished without a proposal."
+    flesh = wait(harness.client, harness.client.post(f"/api/v1/tasks/{task['id']}/agent-runs", json={}).json()["id"])
+    assert flesh["mode"] == "flesh_out" and flesh["proposal"] is None
+    assert harness.client.post(f"/api/v1/agent-runs/{flesh['id']}/accept").status_code == 409
+    assert harness.client.post(f"/api/v1/tasks/{task['id']}/agent-runs", json={"mode": "x"}).status_code == 422
+
+
+def test_the_proposal_tool_checks_its_input():
+    found = []
+    propose = agent.proposal_tool("split", found)
+    with pytest.raises(agent.ToolError):
+        asyncio.run(propose.call({"hard_part": "x", "steps": [{"title": "Only one"}], "cue": "c"}))
+    asyncio.run(propose.call(SPLIT))
+    assert found[0]["steps"][0]["title"] == "Find the signed NDA template"
+    with pytest.raises(agent.ToolError):
+        asyncio.run(propose.call(SPLIT))
