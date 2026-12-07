@@ -233,6 +233,13 @@ A microphone button next to Add task on web, Mac and iPhone. Speech becomes a tr
 
 Not verified: a real microphone in any client, on-device transcription accuracy and the speech model download, the permission prompts on a real iPhone or Mac, real ElevenLabs or OpenAI transcription, parsing with a real Anthropic key (prompt quality on long rambles is untested), Safari's `audio/mp4` recording, recordings over a minute, and the Mac review sheet by eye. Xcode warns that the microphone permission call is deprecated; the replacement is not yet usable from Swift.
 
+## Stacked checkmark app icon, December 7, 2026
+
+Replaced the blue checkbox app icon with the red-orange stacked checkmark from `design/app-icon/task-stack.svg`, the same art in light and dark (only the ground behind it changes). `design/app-icon/task-stack.mjs` writes the Icon Composer bundle, flattened SVGs, 1024 PNGs, `web/public/favicon.svg` and the 192 and 512 web icons. The favicon is the art alone on a transparent background.
+
+- Checked: the generator runs; the light and dark grid renders, tiles and favicon (on light and dark tab colours) were inspected as PNGs; web production build.
+- Not verified: the Xcode build and the system's Liquid Glass render of `AppIcon.icon` in Icon Composer, the Home Screen, Dock and Clear and Tinted appearances. Those need a Mac.
+
 ## Lists and headings, December 7, 2026
 
 Lists (packing, meeting prep, gifts) are projects with `kind: "list"`, shown in their own Lists section on web, Mac and iPhone, each with a pie that fills as items are checked. List pages keep checked items in view, and Uncheck all resets them. Headings group tasks in any project or list, with a "..." menu to rename or delete and an add per heading. Migration `0010` adds `projects.kind`, the `headings` table and `tasks.heading_id`. MCP has `add_heading`, `update_heading` and `delete_heading`, and task and project tools take `heading_id` and `kind`. Siri's Create List makes a list, and reminder sections map to headings.
