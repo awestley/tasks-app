@@ -232,3 +232,10 @@ A microphone button next to Add task on web, Mac and iPhone. Speech becomes a tr
 - Apple: macOS (`CODE_SIGNING_ALLOWED=NO`) and iOS Simulator builds succeed on a Mac with Xcode 27. The UI test `testVoiceDraftsAreReviewedBeforeAdding` passes through `scripts/test-ios.sh` on a throwaway simulator, using the `-voice-stub` launch argument for a fake transcript and parse.
 
 Not verified: a real microphone in any client, on-device transcription accuracy and the speech model download, the permission prompts on a real iPhone or Mac, real ElevenLabs or OpenAI transcription, parsing with a real Anthropic key (prompt quality on long rambles is untested), Safari's `audio/mp4` recording, recordings over a minute, and the Mac review sheet by eye. Xcode warns that the microphone permission call is deprecated; the replacement is not yet usable from Swift.
+
+## Stacked checkmark app icon, December 7, 2026
+
+Replaced the blue checkbox app icon with the red-orange stacked checkmark from `design/app-icon/task-stack.svg`, the same art in light and dark (only the ground behind it changes). `design/app-icon/task-stack.mjs` writes the Icon Composer bundle, flattened SVGs, 1024 PNGs, `web/public/favicon.svg` and the 192 and 512 web icons. The favicon is the art alone on a transparent background.
+
+- Checked: the generator runs; the light and dark grid renders, tiles and favicon (on light and dark tab colours) were inspected as PNGs; web production build.
+- Not verified: the Xcode build and the system's Liquid Glass render of `AppIcon.icon` in Icon Composer, the Home Screen, Dock and Clear and Tinted appearances. Those need a Mac.
