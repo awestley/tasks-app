@@ -846,7 +846,7 @@
           "Agent"
         ],
         "summary": "Start Run",
-        "description": "Ask the agent to work on a task. One run at a time per account; poll the run for its result.",
+        "description": "Ask the agent to work on a task. One run at a time per account; poll the run for its result.\n\n`mode` flesh_out (the default) edits the task. split, draft and time_limit are the Stuck action: the run only\nreads, and when it is done it carries a pending `proposal` to accept or reject.",
         "operationId": "start_run_api_v1_tasks__task_id__agent_runs_post",
         "security": [
           {
@@ -960,6 +960,125 @@
         ],
         "summary": "Get Run",
         "operationId": "get_run_api_v1_agent_runs__run_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agent-runs/{run_id}/accept": {
+      "post": {
+        "tags": [
+          "Agent"
+        ],
+        "summary": "Accept Proposal",
+        "description": "Apply a Stuck run's proposal, with any fields the user edited. split creates one task per step in the\ntask's project, heading and space; the first step takes the task's date, time, reminder and priority, and the\ntask gives up its date (unless it repeats) so the step takes its place in Today. draft adds the message to the\ndescription under \"Draft:\" and sets the cue. time_limit sets effort_minutes and the cue.",
+        "operationId": "accept_proposal_api_v1_agent_runs__run_id__accept_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ProposalEdit"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agent-runs/{run_id}/reject": {
+      "post": {
+        "tags": [
+          "Agent"
+        ],
+        "summary": "Reject Proposal",
+        "description": "Drop a Stuck run's proposal. Nothing changes.",
+        "operationId": "reject_proposal_api_v1_agent_runs__run_id__reject_post",
         "security": [
           {
             "HTTPBearer": []
@@ -3871,6 +3990,30 @@
   },
   "components": {
     "schemas": {
+      "AcceptOut": {
+        "properties": {
+          "run": {
+            "$ref": "#/components/schemas/AgentRunOut"
+          },
+          "task": {
+            "$ref": "#/components/schemas/TaskOut"
+          },
+          "created": {
+            "items": {
+              "$ref": "#/components/schemas/TaskOut"
+            },
+            "type": "array",
+            "title": "Created"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run",
+          "task",
+          "created"
+        ],
+        "title": "AcceptOut"
+      },
       "AgentAction": {
         "properties": {
           "server": {
@@ -3911,6 +4054,17 @@
             "maxLength": 2000,
             "title": "Instruction",
             "default": ""
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "flesh_out",
+              "split",
+              "draft",
+              "time_limit"
+            ],
+            "title": "Mode",
+            "default": "flesh_out"
           }
         },
         "additionalProperties": false,
@@ -3930,6 +4084,11 @@
           "instruction": {
             "type": "string",
             "title": "Instruction"
+          },
+          "mode": {
+            "type": "string",
+            "title": "Mode",
+            "default": "flesh_out"
           },
           "status": {
             "type": "string",
@@ -3956,6 +4115,27 @@
               }
             ],
             "title": "Error"
+          },
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Proposal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proposal_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Status"
           },
           "created_at": {
             "type": "string",
@@ -6178,6 +6358,152 @@
         "additionalProperties": false,
         "type": "object",
         "title": "ProjectPatch"
+      },
+      "Proposal": {
+        "properties": {
+          "hard_part": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Hard Part",
+            "default": ""
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ProposedStep"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Steps"
+          },
+          "draft": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 5000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft"
+          },
+          "minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1440.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes"
+          },
+          "cue": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cue"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Proposal",
+        "description": "What a Stuck run suggests. Only the fields of its mode are used."
+      },
+      "ProposalEdit": {
+        "properties": {
+          "hard_part": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Hard Part"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ProposedStep"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Steps"
+          },
+          "draft": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 5000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft"
+          },
+          "minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1440.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes"
+          },
+          "cue": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cue"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ProposalEdit",
+        "description": "Accept with changes: any field given replaces the proposed one."
+      },
+      "ProposedStep": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "effort_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1440.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effort Minutes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "title": "ProposedStep"
       },
       "PushConfigOut": {
         "properties": {
