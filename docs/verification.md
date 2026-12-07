@@ -255,9 +255,9 @@ A second review found and fixed: the migration above; a queued move merged into 
 
 ## Release builds for TestFlight and the Mac, December 7, 2026
 
-`scripts/apple-release.sh` archives the iPhone app for TestFlight and the Mac app for Developer ID, with the registered bundle ids passed through `TASKS_BUNDLE_ID`.
+`scripts/apple-release.sh` archives the iPhone app for TestFlight and the Mac app for Developer ID, with the `com.westley.tasks` bundle ids.
 
-- A Release macOS build with signing disabled and `TASKS_BUNDLE_ID=io.github.awestley.tasks` produced `io.github.awestley.tasks.macos`, version 0.3.0.
-- Debug builds keep the `com.example.tasks` placeholder ids.
+- A Release macOS build with signing disabled produced `com.westley.tasks.macos`, version 0.3.0.
+- The placeholder bundle ids were replaced with `com.westley.tasks` everywhere, Debug builds included. Existing dev installs had a different bundle id, so they start with no server URL or sign-in.
 
 Not verified: signing, the TestFlight upload and notarization. The Mac used had no account in Xcode and no App Store Connect API key, so archiving stopped at "No Accounts".

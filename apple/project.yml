@@ -1,6 +1,6 @@
 name: Tasks
 options:
-  bundleIdPrefix: com.example.tasks
+  bundleIdPrefix: com.westley.tasks
   deploymentTarget:
     iOS: '27.0'
     macOS: '27.0'
@@ -10,9 +10,8 @@ settings:
     MARKETING_VERSION: '0.3.0'
     CURRENT_PROJECT_VERSION: '1'
     CODE_SIGN_STYLE: Automatic
-    # The bundle id prefix. Local builds keep the placeholder; scripts/apple-release.sh
-    # passes the registered one (TASKS_BUNDLE_ID) for TestFlight and the Mac release.
-    TASKS_BUNDLE_ID: com.example.tasks
+    # The bundle id prefix for the apps and their notification extensions.
+    TASKS_BUNDLE_ID: com.westley.tasks
     GENERATE_INFOPLIST_FILE: YES
     INFOPLIST_KEY_CFBundleDisplayName: Tasks
     INFOPLIST_KEY_CFBundleName: Tasks
@@ -136,7 +135,7 @@ targets:
       - target: Tasks-iOS
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.tasks.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: com.westley.tasks.uitests
         TEST_TARGET_NAME: Tasks-iOS
 schemes:
   Tasks-iOS:

@@ -37,7 +37,7 @@ def push_config(monkeypatch):
         "apns_private_key": pem,
         "apns_team_id": "TESTTEAM",
         "apns_key_id": "TESTKEY",
-        "apple_native_client_ids": "com.example.tasks.ios",
+        "apple_native_client_ids": "com.westley.tasks.ios",
         "vapid_private_key": b64(der),
         "vapid_public_key": b64(public),
         "vapid_subject": "mailto:test@example.com",
@@ -168,7 +168,7 @@ def register_apns(client, prefix="aa"):
     token = prefix + uuid.uuid4().hex + uuid.uuid4().hex
     response = client.post(
         "/api/v1/push/subscriptions",
-        json={"kind": "apns", "token": token, "topic": "com.example.tasks.ios", "sandbox": True},
+        json={"kind": "apns", "token": token, "topic": "com.westley.tasks.ios", "sandbox": True},
     )
     assert response.status_code == 201, response.text
     return response.json()

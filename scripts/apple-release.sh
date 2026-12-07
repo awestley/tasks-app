@@ -16,7 +16,7 @@
 #   ASC_ISSUER_ID=<issuer id>
 # Copy both files to each Mac that releases. Settings (the environment wins):
 #   DEVELOPMENT_TEAM   the team, 56G4XNC8NZ unless set
-#   TASKS_BUNDLE_ID    the bundle id prefix, io.github.awestley.tasks unless set.
+#   TASKS_BUNDLE_ID    the bundle id prefix, com.westley.tasks unless set.
 #                      The apps are <prefix>.ios and <prefix>.macos. TestFlight
 #                      needs an App Store Connect app record for <prefix>.ios.
 #   NOTARY_PROFILE     a notarytool keychain profile, used when there is no API
@@ -51,7 +51,7 @@ elif [[ -n ${NOTARY_PROFILE:-} ]]; then
 fi
 
 team=${DEVELOPMENT_TEAM:-56G4XNC8NZ}
-bundle=${TASKS_BUNDLE_ID:-io.github.awestley.tasks}
+bundle=${TASKS_BUNDLE_ID:-com.westley.tasks}
 version=$(sed -n "s/^ *MARKETING_VERSION: '\(.*\)'/\1/p" apple/project.yml)
 build=$(git rev-list --count HEAD)
 out=apple/build/release

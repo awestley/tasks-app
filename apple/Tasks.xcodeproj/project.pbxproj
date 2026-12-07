@@ -607,7 +607,7 @@
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
-				TASKS_BUNDLE_ID = com.example.tasks;
+				TASKS_BUNDLE_ID = com.westley.tasks;
 			};
 			name = Debug;
 		};
@@ -637,7 +637,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.tasks.uitests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.westley.tasks.uitests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = "Tasks-iOS";
@@ -706,7 +706,7 @@
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.0;
-				TASKS_BUNDLE_ID = com.example.tasks;
+				TASKS_BUNDLE_ID = com.westley.tasks;
 			};
 			name = Release;
 		};
@@ -736,7 +736,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.tasks.uitests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.westley.tasks.uitests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = "Tasks-iOS";

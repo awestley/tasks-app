@@ -5,7 +5,7 @@ import XCTest
 /// Runs the app's intents, Spotlight entities and on-screen annotations the way Siri reaches them,
 /// against the isolated test backend.
 extension WorkspaceTests {
-    var intents: IntentDefinitions { IntentDefinitions(bundleIdentifier: "com.example.tasks.ios") }
+    var intents: IntentDefinitions { IntentDefinitions(bundleIdentifier: "com.westley.tasks.ios") }
 
     func task(titled prefix: String) async throws -> [String: Any]? {
         let tasks = try await request("/api/v1/tasks?limit=200") as! [[String: Any]]

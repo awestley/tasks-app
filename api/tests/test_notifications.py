@@ -275,7 +275,7 @@ def test_armed_alarm_suppresses_only_that_device(workspace, pushes):
         token = db.get(PushSubscription, phone["id"]).details["token"]
     again = client.post(
         "/api/v1/push/subscriptions",
-        json={"kind": "apns", "token": token, "topic": "com.example.tasks.ios", "sandbox": True},
+        json={"kind": "apns", "token": token, "topic": "com.westley.tasks.ios", "sandbox": True},
     )
     assert again.json()["id"] == phone["id"]
     tick(sessions, DUE)
