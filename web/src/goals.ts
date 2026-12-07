@@ -83,12 +83,31 @@ export function completionLine(
   tasks: Task[],
   completed: Task,
 ): string {
-  const after = tasks.map((t) =>
+  let after = tasks.map((t) =>
     t.id === completed.id ? { ...t, completed: true } : t,
   );
-  if (completed.id === project.final_task_id) return `${project.name}: done`;
-  const { done, total } = goalProgress(project, after);
-  const next = nextStep(project, after);
+  let goal = project;
+  if (completed.recurrence) {
+    // As the server does: the finished occurrence gives way to the next one, which takes over
+    // the goal's next step or final task.
+    const successor = { ...completed, id: `${completed.id}:next` };
+    after = [
+      ...after.map((t) =>
+        t.id === completed.id ? { ...t, successor_id: successor.id } : t,
+      ),
+      successor,
+    ];
+    const moved = (id?: string | null) =>
+      id === completed.id ? successor.id : id;
+    goal = {
+      ...project,
+      next_task_id: moved(project.next_task_id),
+      final_task_id: moved(project.final_task_id),
+    };
+  } else if (completed.id === project.final_task_id)
+    return `${project.name}: done`;
+  const { done, total } = goalProgress(goal, after);
+  const next = nextStep(goal, after);
   return next
     ? `${project.name}: ${done} of ${total} done. Next: ${next.title}`
     : `${project.name}: ${done} of ${total} done`;

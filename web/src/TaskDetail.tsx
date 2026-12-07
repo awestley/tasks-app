@@ -422,7 +422,12 @@ export function TaskDetail({
               <label className="detail-select detail-cue">
                 <Signpost size={15} />
                 <input
-                  key={task.id + (task.cue ?? "")}
+                  // Picks up a cue changed elsewhere, unless it is being typed in.
+                  key={task.id}
+                  ref={(el) => {
+                    if (el && document.activeElement !== el)
+                      el.value = task.cue ?? "";
+                  }}
                   aria-label="Cue"
                   placeholder="After lunch, I start it"
                   defaultValue={task.cue ?? ""}

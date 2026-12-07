@@ -131,6 +131,21 @@ test("the completion line counts the task just finished and names the next step"
   assert.equal(completionLine(goal(), [a], a), "Taxes: 1 of 1 done");
 });
 
+test("a recurring step gives way to its next occurrence in the completion line", () => {
+  const weekly = task({ title: "Log receipts", recurrence: "weekly" });
+  const other = task({ title: "Fill the forms" });
+  const g = goal({ next_task_id: weekly.id });
+  assert.equal(
+    completionLine(g, [weekly, other], weekly),
+    "Taxes: 0 of 2 done. Next: Log receipts",
+  );
+  const final = goal({ final_task_id: weekly.id });
+  assert.equal(
+    completionLine(final, [weekly, other], weekly),
+    "Taxes: 0 of 2 done. Next: Fill the forms",
+  );
+});
+
 test("only active goals put a next step in Today", () => {
   const a = task({ project_id: "a" }),
     b = task({ project_id: "b" }),

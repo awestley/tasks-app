@@ -110,19 +110,21 @@ export function useTaskGroups({
     planning,
   ]);
   // Each active goal's next step leads Today, dated or not, and is not repeated below it.
-  const steps = useMemo(
-    () =>
-      planning && view === "today" && !search
-        ? nextSteps(projects, tasks).filter(
-            (s) => !priorityFilter || s.task.priority <= 2,
-          )
-        : [],
-    [planning, view, search, projects, tasks, priorityFilter],
-  );
+  const steps = useMemo(() => {
+    if (!planning || view !== "today" || search) return [];
+    // A step just checked stays in place, shown checked, while it finishes.
+    const byId = new Map(tasks.map((t) => [t.id, t]));
+    const open = tasks.map((t) =>
+      finishing.has(t.id) ? { ...t, completed: false } : t,
+    );
+    return nextSteps(projects, open)
+      .map((s) => ({ ...s, task: byId.get(s.task.id)! }))
+      .filter((s) => !priorityFilter || s.task.priority <= 2);
+  }, [planning, view, search, projects, tasks, priorityFilter, finishing]);
   const stepIds = new Set(steps.map((s) => s.task.id));
-  const overdue = shown.filter(
-    (t) => isOverdue(t) && !search && !stepIds.has(t.id),
-  );
+  // Every overdue task shown, for Reschedule; the Overdue group leaves out those under Next steps.
+  const overdue = shown.filter((t) => isOverdue(t) && !search);
+  const overdueRows = overdue.filter((t) => !stepIds.has(t.id));
   const waiting = useMemo(
     () =>
       planning && view === "today" && !search
@@ -177,8 +179,15 @@ export function useTaskGroups({
             },
           ]
         : []),
-      ...(overdue.length
-        ? [{ key: "overdue", title: "Overdue", tasks: overdue, overdue: true }]
+      ...(overdueRows.length
+        ? [
+            {
+              key: "overdue",
+              title: "Overdue",
+              tasks: overdueRows,
+              overdue: true,
+            },
+          ]
         : []),
     ];
     if (view === "upcoming") {

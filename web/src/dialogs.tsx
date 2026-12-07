@@ -190,7 +190,9 @@ export function ProjectEditor({
   const noun = kind === "list" ? "list" : "project";
   const goalChanges = () => {
     const changes: Partial<Pick<Project, "outcome" | "why" | "state">> = {};
-    if (!planning || !project || kind === "list") return changes;
+    if (!planning || !project) return changes;
+    // A list is never a goal.
+    if (kind === "list") return project.state ? { state: null } : changes;
     if (state !== (project.state ?? null)) changes.state = state;
     // A project that stops being a goal keeps its outcome and why for later.
     if (state) {

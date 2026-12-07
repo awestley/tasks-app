@@ -3,7 +3,7 @@
 // nothing until it is accepted.
 import { useEffect, useState, type ReactNode } from "react";
 import { LifeBuoy, MessageSquareText, Scissors, Timer } from "lucide-react";
-import { api, type Task } from "./api";
+import { api, type APIError, type Task } from "./api";
 import {
   agentAvailability,
   type AgentRun,
@@ -48,12 +48,13 @@ export function StuckPanel({ task }: { task: Task }) {
             last &&
             (last.status === "queued" ||
               last.status === "running" ||
-              last.proposal_status === "pending")
+              last.proposal_status === "pending" ||
+              last.proposal_status === "accepting")
           )
             setRun(last);
         });
       })
-      .catch(() => setAvailable(false));
+      .catch((e) => setError((e as Error).message));
   }, [task.id]);
 
   useEffect(() => {
@@ -104,6 +105,11 @@ export function StuckPanel({ task }: { task: Task }) {
       setEdit(null);
     } catch (e) {
       setError((e as Error).message);
+      // The task was deleted or done meanwhile: the server closed the proposal.
+      if ((e as APIError).status === 409) {
+        setRun(null);
+        setEdit(null);
+      }
     } finally {
       setBusy(false);
     }

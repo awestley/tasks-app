@@ -797,6 +797,11 @@ async function send(op: Op) {
       recurrence,
       alert_style,
       ...(completed ? { completed, completed_at } : {}),
+      // Planning fields set before the task reached the server; left out when empty.
+      ...(op.task.cue ? { cue: op.task.cue } : {}),
+      ...(op.task.effort_minutes
+        ? { effort_minutes: op.task.effort_minutes }
+        : {}),
     });
     server = { ...server, tasks: upsert(server.tasks, task) };
   } else if (op.kind === "patch") {

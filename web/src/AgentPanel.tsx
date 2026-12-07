@@ -27,14 +27,21 @@ export type AgentRun = {
   /** Flesh out, or one of Stuck's modes. Missing on servers from before Stuck. */
   mode?: "flesh_out" | StuckMode;
   proposal?: StuckProposal | null;
-  proposal_status?: "pending" | "accepted" | "rejected" | null;
+  /** "accepting" only briefly, while an accept is applied. */
+  proposal_status?: "pending" | "accepting" | "accepted" | "rejected" | null;
 };
 
 let availability: Promise<{ available: boolean; servers: string[] }> | null =
   null;
 /** Whether the server runs the agent, asked once per page. */
 export function agentAvailability() {
-  availability ??= api<{ available: boolean; servers: string[] }>("/agent");
+  availability ??= api<{ available: boolean; servers: string[] }>(
+    "/agent",
+  ).catch((e) => {
+    // Offline or a server problem: ask again next time.
+    availability = null;
+    throw e;
+  });
   return availability;
 }
 

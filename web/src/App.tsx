@@ -312,7 +312,7 @@ function Workspace({
     [tasks, hosted, pc, notify],
   );
   // Pushed notifications for tasks finished elsewhere go away, and the app badge follows the list.
-  useEffect(() => clearStaleNotifications(tasks), [tasks]);
+  useEffect(() => clearStaleNotifications(tasks, planning), [tasks, planning]);
 
   /* ---------- routes ---------- */
 
@@ -624,6 +624,8 @@ function Workspace({
       checklist: task.checklist,
       completed: task.completed,
       completed_at: task.completed_at,
+      cue: task.cue ?? null,
+      effort_minutes: task.effort_minutes ?? null,
     });
   const removeTask = (task: Task) => {
     S.deleteTask(task.id);
