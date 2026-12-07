@@ -16,7 +16,9 @@ Everything below shows only when `GET /api/v1/planning/settings` returns `phase`
 - Each next-step row is the normal task row, plus a goal line in its meta: target icon, goal name, then ` · ` and the why line when there is one.
 - A task shown under Next steps is not repeated in Overdue or the day group.
 - Next steps hides while searching, and when no goal has a next step.
-- Waiting tasks stay out of Today altogether (Next steps, Overdue, the day group and the Today count). When any due-today-or-earlier task is waiting, Today ends with a quiet line **"N waiting"** that opens the `waiting` label view. Upcoming, projects, labels and search still show waiting tasks.
+- A next step just checked stays in place, shown checked, until its finish animation ends; then the goal's new next step takes its place.
+- Reschedule (move overdue to today) includes overdue tasks shown under Next steps.
+- Waiting tasks stay out of Today altogether (Next steps, Overdue, the day group, the Today count and the app badge). When any due-today-or-earlier task is waiting, Today ends with a quiet line **"N waiting"** that opens the `waiting` label view. Upcoming, projects, labels and search still show waiting tasks.
 - Everything else in Today is unchanged.
 
 ## Task rows (every view)
@@ -32,6 +34,7 @@ Everything below shows only when `GET /api/v1/planning/settings` returns `phase`
   - No final task, from half on: **"2 left"**.
   - Everything done: **"All done"**.
 - Then, muted, "Done when <outcome>" and "Why <why>" when set. Someday and dropped goals show the state as a small pill after the progress.
+- Turning a goal into a list clears its state: a list is never a goal.
 - The project editor gets a Goal choice (Not a goal, Active, Someday, Dropped) and, for a goal, "Done when" and "Why" fields. Only changed fields are sent.
 - A task's More menu in a goal has **Make next step** and **Make final task** (checked when it already is; choosing again clears it).
 - Task detail gets a **Cue** field in the side column.
@@ -40,11 +43,12 @@ Everything below shows only when `GET /api/v1/planning/settings` returns `phase`
 - Completing a task in a goal replaces the usual "Task completed" toast with one line, using the state after the completion:
   **"<Goal>: 4 of 9 done. Next: <next step title>"**.
   With no next step left: **"<Goal>: 9 of 9 done"**. Completing the final task: **"<Goal>: done"**.
+- A recurring task gives way to its next occurrence, as the server does: the finished one stops counting, the new one takes over the goal's next step or final task, and a recurring final task never says done.
 - Same toast, same Undo, same 7 seconds as other undoable toasts.
 
 ## Stuck
 - Shown only for an open task with `push_count` >= 3.
-- Task detail gets a **Stuck** section above Flesh out: heading "Stuck", subtitle "Pushed back N times", and three buttons: **Split it**, **Draft the message**, **Set a time limit**. Each starts `POST /tasks/{id}/agent-runs {mode: split|draft|time_limit}` and polls the run. When it is done with a pending proposal the section shows the hard part, then an editable proposal (split: the 2 to 5 step titles; draft: the message text; time limit: minutes) and an editable Cue, with **Discard** (`/reject`) and **Accept** (`/accept` with the edited fields). A pending proposal comes back when the task is opened again. Without the agent on the server, the section says "The agent is not set up on this server."
+- Task detail gets a **Stuck** section above Flesh out: heading "Stuck", subtitle "Pushed back N times", and three buttons: **Split it**, **Draft the message**, **Set a time limit**. Each starts `POST /tasks/{id}/agent-runs {mode: split|draft|time_limit}` and polls the run. When it is done with a pending proposal the section shows the hard part, then an editable proposal (split: the 2 to 5 step titles; draft: the message text; time limit: minutes) and an editable Cue, with **Discard** (`/reject`) and **Accept** (`/accept` with the edited fields). A pending proposal comes back when the task is opened again. If Accept returns 409 (the task was deleted or done meanwhile) the message shows and the proposal closes. Without the agent on the server, the section says "The agent is not set up on this server."
 - Flesh out shows only its own runs (mode `flesh_out` or none).
 - The row's More menu gets **Stuck...**, which opens the detail at that section. Only when the task qualifies.
 
