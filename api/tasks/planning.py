@@ -21,14 +21,14 @@ from sqlalchemy.orm.attributes import flag_modified
 from . import events
 from .auth import authenticate
 from .contract import project_ref
-from .db import PlanDraft, PlanningSettings, Project, Task, get_db, now
+from .db import PlanDraft, Project, Task, get_db, now
+from .progress import STUCK_PUSHES, event_source, planning_phase
 from .schemas import ChecklistItem, Model, ProjectOut, Space, TaskCreate, TaskOut, TaskPatch
 
 router = APIRouter(prefix="/api/v1", tags=["Planning"])
 
 # Phase 1 of the deep think plan turns these routes on. Phase 0 only records the baseline.
 PLANNING_PHASE = 1
-STUCK_PUSHES = 3
 # One apply writes at most this many steps, so a long draft can never flood the list.
 MAX_APPLY_STEPS = 10
 MAX_ITEMS = 50
@@ -36,8 +36,7 @@ WORD = re.compile(r"[a-z0-9]{4,}")
 
 
 def require_planning(db, user):
-    settings = db.get(PlanningSettings, user.id)
-    if not settings or settings.phase < PLANNING_PHASE:
+    if planning_phase(db, user.id) < PLANNING_PHASE:
         raise HTTPException(409, "Deep think is off. Turn on phase 1 in planning settings first")
 
 
@@ -266,7 +265,13 @@ def current_batch(items: list[dict]) -> tuple[list[dict], list[dict]]:
 
 
 @router.post("/plans/{plan_id}/apply", response_model=ApplyOut)
-def apply_plan(plan_id: str, data: ApplyIn, user=Depends(authenticate), db: Session = Depends(get_db)):
+def apply_plan(
+    plan_id: str,
+    data: ApplyIn,
+    user=Depends(authenticate),
+    source=Depends(event_source),
+    db: Session = Depends(get_db),
+):
     """Record the user's decision on each item, then write the accepted items of the first milestone and the
     final task as tasks in the goal's project. Later milestones stay in the draft; apply again to write the next
     one. A draft without a project makes a new goal project first."""
@@ -322,6 +327,7 @@ def apply_plan(plan_id: str, data: ApplyIn, user=Depends(authenticate), db: Sess
                 effort_minutes=item["effort_minutes"],
                 origin=draft.id,
             ),
+            source,
         )
         item["task_id"] = task.id
         created.append(task)
@@ -369,7 +375,13 @@ class NextStepOut(Model):
 
 
 @router.post("/tasks/{task_id}/next-step", response_model=NextStepOut)
-def set_next_step(task_id: str, data: NextStepIn, user=Depends(authenticate), db: Session = Depends(get_db)):
+def set_next_step(
+    task_id: str,
+    data: NextStepIn,
+    user=Depends(authenticate),
+    source=Depends(event_source),
+    db: Session = Depends(get_db),
+):
     """Mark an open task as its goal's single next step, with its cue. Marking a next step in a plain project makes
     it a goal."""
     from .main import mutate
@@ -381,7 +393,7 @@ def set_next_step(task_id: str, data: NextStepIn, user=Depends(authenticate), db
     if task.completed:
         raise HTTPException(422, "This task is already done")
     if "cue" in data.model_fields_set and data.cue != task.cue:
-        task = mutate(db, user, task.id, TaskPatch(version=task.version, cue=data.cue))
+        task = mutate(db, user, task.id, TaskPatch(version=task.version, cue=data.cue), source)
     project = owned(db, Project, task.project_id, user)
     project.next_task_id = task.id
     if project.state is None:
