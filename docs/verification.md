@@ -307,3 +307,15 @@ Verified in the cloud:
 
 Not verified: PostgreSQL, and the migrations on the owner's real `api/tasks.db` (back it up first).
 
+
+## Deep think on the web, December 7, 2026
+
+Phase 2 of the deep think plan on the web (`docs/deep-think-ui.md`): Next steps in Today, goal progress, the completion line, Stuck, the waiting filter, the Planning setting, goal fields in the project editor, Make next step and Make final task, and the Cue field. Everything shows only at planning phase 2 or more. Requests send `X-Tasks-Client: web`.
+
+Verified in the cloud:
+
+- Production build, and unit tests including new `tests/unit/goals.test.ts` (next step choice and fallback, waiting, progress text, completion line, active goals only, stuck threshold).
+- New `tests/deep-think.spec.ts` against a local API on the schema branch with a temporary database: Next steps with goal name, why and cue; waiting left out of Today with the "N waiting" line; the "Pushed 3 times" chip after three later due dates; the completion line; goal progress through "Last step"; the Final chip; the Stuck section without an agent. At phase 1 Today is unchanged.
+- The full browser suite passes apart from `workspace.spec.ts`, which calls port 8000 directly and so only runs where the API is on 8000 (CI).
+
+Not verified: Stuck against a real agent run (no API key in the cloud, and the Stuck backend branch was not merged in), accepting and discarding a proposal, the phone and companion layouts by eye, dark mode, the Work space, and voice capture still being recorded as `web`.
