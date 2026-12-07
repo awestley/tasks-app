@@ -1362,6 +1362,7 @@ struct SettingsView: View {
     @State private var sessions: [DeviceSession] = []
     @State private var confirmation = ""
     @State private var preferences: NotificationPreferences?
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
     static func clock(_ value: String) -> Date {
         let parts = value.split(separator: ":").compactMap { Int($0) }
         return Calendar.current.date(bySettingHour: parts.first ?? 8, minute: parts.last ?? 0, second: 0, of: Date()) ?? Date()
@@ -1390,6 +1391,11 @@ struct SettingsView: View {
                     Button("Sign out") { Task { await store.perform { try await store.signOut(); dismiss() } } }
                     // Best effort on the server. Unregistering below makes APNs retire this device's token anyway.
                     Button("Remove local session") { Task { await store.perform { try? await notifications.disable(); try store.forgetSession(); dismiss() } } }
+                }
+                Section("Appearance") {
+                    Picker("Appearance", selection: $appearance) {
+                        ForEach(Appearance.allCases) { Text($0.label).tag($0) }
+                    }
                 }
                 Section("Reminders & notifications") {
                     Text("Set a due time and reminder on a task, then enable notifications on each device.").font(.caption)
