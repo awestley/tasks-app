@@ -41,9 +41,9 @@ services:
         type: SECRET
         value: REPLACE_WITH_APPLE_P8_KEY
       - key: APPLE_WEB_CLIENT_ID
-        value: com.example.tasks.web
+        value: com.westley.tasks.web
       - key: APPLE_NATIVE_CLIENT_IDS
-        value: com.example.tasks.ios,com.example.tasks.macos
+        value: com.westley.tasks.ios,com.westley.tasks.macos
 jobs:
   - name: migrate
     kind: PRE_DEPLOY

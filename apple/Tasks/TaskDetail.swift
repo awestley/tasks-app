@@ -56,7 +56,7 @@ struct TaskDetailView: View {
         .tasksErrorAlert()
         // The task on screen, for Siri: "move this to Work", "remind me about this tomorrow".
         .appEntityIdentifier(task.map { EntityIdentifier(for: TaskEntity.self, identifier: $0.id) })
-        .userActivity("com.example.tasks.task", isActive: task != nil) { activity in
+        .userActivity("com.westley.tasks.task", isActive: task != nil) { activity in
             guard let task else { return }
             activity.title = task.title
             activity.appEntityIdentifier = EntityIdentifier(for: TaskEntity.self, identifier: task.id)

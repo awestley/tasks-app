@@ -477,7 +477,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.tasks.ios;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(TASKS_BUNDLE_ID).ios";
 				PRODUCT_NAME = Tasks;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -497,7 +497,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.tasks.macos;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(TASKS_BUNDLE_ID).macos";
 				PRODUCT_NAME = Tasks;
 				SDKROOT = macosx;
 			};
@@ -512,7 +512,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.tasks.ios.notifications;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(TASKS_BUNDLE_ID).ios.notifications";
 				PRODUCT_NAME = "NotificationService-iOS";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -532,7 +532,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.tasks.macos;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(TASKS_BUNDLE_ID).macos";
 				PRODUCT_NAME = Tasks;
 				SDKROOT = macosx;
 			};
@@ -599,7 +599,7 @@
 				INFOPLIST_KEY_CFBundleName = Tasks;
 				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
 				MACOSX_DEPLOYMENT_TARGET = 27.0;
-				MARKETING_VERSION = 0.2.0;
+				MARKETING_VERSION = 0.3.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -607,6 +607,7 @@
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
+				TASKS_BUNDLE_ID = com.westley.tasks;
 			};
 			name = Debug;
 		};
@@ -621,7 +622,7 @@
 					"@executable_path/../Frameworks",
 					"@executable_path/../../../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.tasks.macos.notifications;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(TASKS_BUNDLE_ID).macos.notifications";
 				PRODUCT_NAME = "NotificationService-macOS";
 				SDKROOT = macosx;
 			};
@@ -636,7 +637,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.tasks.uitests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.westley.tasks.uitests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = "Tasks-iOS";
@@ -698,13 +699,14 @@
 				INFOPLIST_KEY_CFBundleName = Tasks;
 				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
 				MACOSX_DEPLOYMENT_TARGET = 27.0;
-				MARKETING_VERSION = 0.2.0;
+				MARKETING_VERSION = 0.3.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.0;
+				TASKS_BUNDLE_ID = com.westley.tasks;
 			};
 			name = Release;
 		};
@@ -719,7 +721,7 @@
 					"@executable_path/../Frameworks",
 					"@executable_path/../../../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.tasks.macos.notifications;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(TASKS_BUNDLE_ID).macos.notifications";
 				PRODUCT_NAME = "NotificationService-macOS";
 				SDKROOT = macosx;
 			};
@@ -734,7 +736,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.tasks.uitests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.westley.tasks.uitests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = "Tasks-iOS";
@@ -750,7 +752,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.tasks.ios.notifications;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(TASKS_BUNDLE_ID).ios.notifications";
 				PRODUCT_NAME = "NotificationService-iOS";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -772,7 +774,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.tasks.ios;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(TASKS_BUNDLE_ID).ios";
 				PRODUCT_NAME = Tasks;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";

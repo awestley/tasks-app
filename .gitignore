@@ -24,3 +24,6 @@ DerivedData-*/
 
 .backups/
 !web/vendor/glassive/dist/
+
+# Release builds (scripts/apple-release.sh)
+apple/build/

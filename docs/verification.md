@@ -252,3 +252,12 @@ Lists (packing, meeting prep, gifts) are projects with `kind: "list"`, shown in 
 Not verified: the Mac app by eye or by UI test, iPad, Siri sections on a device, offline replay of heading changes, and reordering headings (the API takes `position`; no app offers it yet). A checked recurring item whose next occurrence exists is hidden in lists, left out of the pie and skipped by Uncheck all (tasks now return `successor_id`).
 
 A second review found and fixed: the migration above; a queued move merged into an earlier change still carrying the old heading (the server refused it, and a new task could be lost); Uncheck all reopening recurring items and leaving two open copies; Flesh out being offered `add_heading`, `update_heading` and `uncheck_list`; a heading id replayed into another project; a heading and a space that disagree; "open tasks" wording for lists in summaries, embeds and the list toolbar; Siri suggesting headings from the other space first.
+
+## Release builds for TestFlight and the Mac, December 7, 2026
+
+`scripts/apple-release.sh` archives the iPhone app for TestFlight and the Mac app for Developer ID, with the `com.westley.tasks` bundle ids.
+
+- A Release macOS build with signing disabled produced `com.westley.tasks.macos`, version 0.3.0.
+- The placeholder bundle ids were replaced with `com.westley.tasks` everywhere, Debug builds included. Existing dev installs had a different bundle id, so they start with no server URL or sign-in.
+
+Not verified: signing, the TestFlight upload and notarization. The Mac used had no account in Xcode and no App Store Connect API key, so archiving stopped at "No Accounts".
