@@ -366,6 +366,7 @@ def apply_plan(
             space=draft.space,
         )
         db.add(project)
+        db.flush()
         draft.project_id = project.id
     for name in ("outcome", "why"):
         if getattr(draft, name):

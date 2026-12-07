@@ -34,7 +34,7 @@ from .config import settings
 from .contract import api as contract_api
 from .contract import project_ref, task_ref
 from .contract import router as contract_router
-from .db import Credential, Heading, NotificationSettings, Project, SessionLocal, Task, get_db, now, uid
+from .db import Credential, Heading, NotificationSettings, PlanDraft, Project, SessionLocal, Task, get_db, now, uid
 from .links import copy_links, links_of, remove_links
 from .links import router as links_router
 from .mcp_server import http_app, mcp
@@ -308,12 +308,44 @@ def existing(db, model, resource_id, user, response):
     return None
 
 
+GOAL_TASKS = {"final_task_id": "final task", "next_task_id": "next step"}
+
+
+def shape_goal(db, user, project, changes):
+    """Check a goal's final task and next step, and make a plain project an active goal when it gets an outcome
+    or a final task. An explicit state, null included, always wins."""
+    for name, label in GOAL_TASKS.items():
+        task_id = changes.get(name)
+        if task_id is not None and not db.scalar(
+            select(Task.id).where(Task.id == task_id, Task.user_id == user.id, Task.project_id == project.id)
+        ):
+            raise HTTPException(422, f"The {label} must be a task in this project")
+    becomes_goal = changes.get("outcome") or changes.get("final_task_id")
+    if becomes_goal and "state" not in changes and project.state is None:
+        project.state = "active"
+
+
+def release_goal_task(db, user_id, project_id, task_id):
+    """A task that is deleted or leaves its project stops being that goal's final task or next step. Returns
+    whether the project changed, so the caller can announce it after committing."""
+    if project_id is None:
+        return False
+    project = db.scalar(select(Project).where(Project.id == project_id, Project.user_id == user_id))
+    changed = False
+    for name in GOAL_TASKS:
+        if project is not None and getattr(project, name) == task_id:
+            setattr(project, name, None)
+            changed = True
+    return changed
+
+
 @api.post("/projects", response_model=ProjectOut, status_code=201)
 def create_project(data: ProjectCreate, response: Response, user=Depends(authenticate), db: Session = Depends(get_db)):
     fields = data.model_dump(exclude={"id"})
     if data.id and (found := existing(db, Project, str(data.id), user, response)):
         return found
     project = Project(user_id=user.id, **fields, **({"id": str(data.id)} if data.id else {}))
+    shape_goal(db, user, project, data.model_dump(exclude_unset=True))
     db.add(project)
     db.commit()
     events.publish(user.id, project_ref(project.id), "updated")
@@ -329,8 +361,10 @@ def edit_project(
     db: Session = Depends(get_db),
 ):
     project = owned(db, Project, project_id, user)
-    for name, value in data.model_dump(exclude_unset=True).items():
+    changes = data.model_dump(exclude_unset=True)
+    for name, value in changes.items():
         setattr(project, name, value)
+    shape_goal(db, user, project, changes)
     # A project's tasks are always in its space, so they move with it. RETURNING gives new values, so the old
     # ones for the history are read first.
     before = dict(
@@ -377,6 +411,12 @@ def delete_project(
             changes["heading_id"] = {"from": headings[task_id], "to": None}
         record_moved(db, user.id, task_id, None, project.space, source, changes)
     remove_links(db, "project", project.id)
+    # The goal is gone, so its open plans are set aside rather than left to make a new goal when applied.
+    db.execute(
+        update(PlanDraft)
+        .where(PlanDraft.project_id == project.id, PlanDraft.user_id == user.id, PlanDraft.status == "open")
+        .values(status="discarded")
+    )
     db.delete(project)
     db.commit()
     events.publish(user.id, project_ref(project_id), "deleted")
@@ -705,14 +745,18 @@ def mutate(db, user, task_id, data, source="api"):
         record(db, user.id, successor, "created", source, {"recurring_from": task.id, "due_date": upcoming.isoformat()})
     if needs_sync:
         queue_sync(db, user.id, task.id, alarm=alarm)
+    left = validated.project_id != task.project_id and release_goal_task(db, user.id, task.project_id, task.id)
     if discard:
         queue_sync(db, user.id, discard.id, alarm=discard.alert_style == "alarm")
         remove_links(db, "task", discard.id)
         record(db, user.id, discard, "deleted", source, {"title": discard.title, "undo": True})
         db.delete(discard)
+    old_project = task.project_id
     db.commit()
     db.refresh(task)
     events.publish(user.id, task_ref(task.id), "updated", task.version)
+    if left:
+        events.publish(user.id, project_ref(old_project), "updated")
     if discard:
         events.publish(user.id, task_ref(discard.id), "deleted")
     if successor:
@@ -820,8 +864,11 @@ def remove_task(db, user, task_id, version, source="api"):
         raise HTTPException(409, "This task changed on another device. Refresh and try again.")
     remove_links(db, "task", task_id)
     record(db, user.id, task, "deleted", source, {"title": task.title, "completed": task.completed})
+    released = release_goal_task(db, user.id, task.project_id, task_id)
     db.commit()
     events.publish(user.id, task_ref(task_id), "deleted")
+    if released:
+        events.publish(user.id, project_ref(task.project_id), "updated")
 
 
 @api.delete("/tasks/{task_id}", status_code=204)
