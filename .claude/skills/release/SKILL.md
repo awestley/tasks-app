@@ -11,7 +11,8 @@ Confirm with the owner before pushing, merging, tagging or deleting anything.
 2. **Bump the version** on a `claude/release-X.Y.Z` branch off `origin/dev`. The version appears in `api/pyproject.toml`, `api/tasks/main.py`, `apple/project.yml`, `web/package.json` and `docs/openapi.json` (regenerate it with `api/.venv/bin/python scripts/export_openapi.py`). Run the checks in `CLAUDE.md`. PR into `dev`.
 3. **Release PR** from `dev` into `main` once `dev` is green.
 4. **Tag and publish** after it merges: an annotated `vX.Y.Z` tag on `main`, pushed, and a GitHub release "Tasks vX.Y.Z" with short factual notes grouped by area.
-5. **Deploy locally** with the `local-deploy` skill.
-6. **Clean up** only with the owner's yes: merged remote branches, merged local branches and their worktrees, old build folders. GitHub keeps `dev` and `main`.
+5. **Apple builds.** From a checkout of the tag, `scripts/apple-release.sh ios` uploads the iPhone app to TestFlight and `scripts/apple-release.sh mac` makes a Developer ID signed `Tasks.app` and zip in `apple/build/release` (notarized when an API key or `NOTARY_PROFILE` is set). Attach the zip to the GitHub release. Signing setup is in the script's header.
+6. **Deploy locally** with the `local-deploy` skill.
+7. **Clean up** only with the owner's yes: merged remote branches, merged local branches and their worktrees, old build folders. GitHub keeps `dev` and `main`.
 
-Past releases: v0.1.0 (2026-11-07), v0.2.0 (2026-11-18).
+Past releases: v0.1.0 (2026-11-07), v0.2.0 (2026-11-18), v0.3.0 (2026-12-07).

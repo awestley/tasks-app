@@ -10,6 +10,9 @@ settings:
     MARKETING_VERSION: '0.3.0'
     CURRENT_PROJECT_VERSION: '1'
     CODE_SIGN_STYLE: Automatic
+    # The bundle id prefix. Local builds keep the placeholder; scripts/apple-release.sh
+    # passes the registered one (TASKS_BUNDLE_ID) for TestFlight and the Mac release.
+    TASKS_BUNDLE_ID: com.example.tasks
     GENERATE_INFOPLIST_FILE: YES
     INFOPLIST_KEY_CFBundleDisplayName: Tasks
     INFOPLIST_KEY_CFBundleName: Tasks
@@ -43,7 +46,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: Tasks
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.tasks.ios
+        PRODUCT_BUNDLE_IDENTIFIER: $(TASKS_BUNDLE_ID).ios
         TARGETED_DEVICE_FAMILY: '1,2'
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
@@ -67,7 +70,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: Tasks
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.tasks.macos
+        PRODUCT_BUNDLE_IDENTIFIER: $(TASKS_BUNDLE_ID).macos
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
         INFOPLIST_KEY_NSMicrophoneUsageDescription: The microphone is used to add tasks by voice.
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Speech is transcribed on this device to add tasks by voice.
@@ -93,7 +96,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: NotificationService-iOS
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.tasks.ios.notifications
+        PRODUCT_BUNDLE_IDENTIFIER: $(TASKS_BUNDLE_ID).ios.notifications
     info:
       path: NotificationService/Info.plist
       properties:
@@ -110,7 +113,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: NotificationService-macOS
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.tasks.macos.notifications
+        PRODUCT_BUNDLE_IDENTIFIER: $(TASKS_BUNDLE_ID).macos.notifications
     info:
       path: NotificationService/Info-macOS.plist
       properties:

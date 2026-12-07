@@ -98,7 +98,7 @@ Names only. Values live in gitignored files or the owner's own stores.
 - **Mac accounts:** the repo belongs to one macOS account, and a second administrator account was given ACL access on 2026-11-17 so it could run `start.sh`. A backend started by one account cannot be stopped by the other.
 - **Local secrets files (gitignored, never read or commit):** `api/.env` (may hold `ANTHROPIC_API_KEY`, VAPID and APNs keys), `~/.todoist_token`. Import state: `~/.config/tasks/todoist-import.json`.
 - **DigitalOcean:** `doctl` has saved contexts, but they belong to other projects. Nothing exists for Tasks.
-- **Apple Developer:** not set up. Bundle IDs are `com.example.*` placeholders.
+- **Apple Developer:** release builds use team `56G4XNC8NZ` and bundle id prefix `io.github.awestley.tasks` (`.ios`, `.macos`), passed by `scripts/apple-release.sh`. Local Debug builds keep the `com.example.tasks` placeholder (`TASKS_BUNDLE_ID` in `apple/project.yml`), so the owner's dev installs keep their settings. The script signs with an App Store Connect API key in `~/.appstoreconnect/` or the account in Xcode; each Mac that releases needs one of them.
 
 ## 8. Claude setup carried by the repo
 
