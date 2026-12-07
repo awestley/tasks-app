@@ -404,12 +404,24 @@ class SnoozeIn(Model):
         return self
 
 
+FollowUpKind = Literal["start", "stuck", "almost", "checkin"]
+
+
 class NotificationSettingsIn(Model):
     summary_time: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     summary_zone: str = Field(default="UTC", max_length=100)
     _zone = field_validator("summary_zone")(zone_name)
     overdue_minutes: Literal[30, 60, 120, 240] | None = None
     time_sensitive_priority: int = Field(default=1, ge=0, le=2)
+    # Left out, these keep their saved values, so a client that does not know them cannot reset them.
+    checkin_time: str | None = Field(
+        default=None,
+        pattern=r"^([01]\d|2[0-3]):[0-5]\d$",
+        description="Daily check-in time in summary_zone. null turns the check-in off.",
+    )
+    followups: dict[FollowUpKind, "FollowUpKindIn"] = Field(
+        default_factory=dict, description="Turn follow-up kinds on or off, or resume a paused kind."
+    )
 
 
 class NotificationSettingsOut(Model):
@@ -417,6 +429,44 @@ class NotificationSettingsOut(Model):
     summary_zone: str
     overdue_minutes: int | None
     time_sensitive_priority: int
+    checkin_time: str | None = None
+    followups: dict[str, "FollowUpKindOut"] = Field(default_factory=dict)
+    followups_active: bool = Field(
+        default=False, description="Whether follow-ups are sent: they start in planning phase 3."
+    )
+
+
+class FollowUpKindIn(Model):
+    on: bool = True
+    paused: Literal[False] | None = Field(default=None, description="false resumes a kind paused after 3 unanswered.")
+
+
+class FollowUpKindOut(Model):
+    on: bool
+    paused: bool
+    paused_at: datetime | None = None
+
+
+class FollowUpOut(Model):
+    id: str
+    kind: FollowUpKind
+    task_id: str | None
+    space: str
+    scheduled_for: datetime
+    sent_at: datetime | None
+    answered_at: datetime | None
+    answer: str | None
+
+
+class FollowUpAnswerIn(Model):
+    answer: Literal["done", "started", "not_today", "opened"] = Field(
+        description="done completes the task, not_today moves it to tomorrow, started and opened only record."
+    )
+
+
+class FollowUpAnswerOut(Model):
+    followup: FollowUpOut
+    task: "TaskOut | None" = None
 
 
 class TaskRevision(Model):

@@ -16,7 +16,7 @@ from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from . import events
+from . import events, followups
 from .agent import interrupted_runs
 from .agent import router as agent_router
 from .auth import (
@@ -34,7 +34,7 @@ from .config import settings
 from .contract import api as contract_api
 from .contract import project_ref, task_ref
 from .contract import router as contract_router
-from .db import Credential, Heading, NotificationSettings, Project, SessionLocal, Task, get_db, now, uid
+from .db import Credential, FollowUp, Heading, NotificationSettings, Project, SessionLocal, Task, get_db, now, uid
 from .links import copy_links, links_of, remove_links
 from .links import router as links_router
 from .mcp_server import http_app, mcp
@@ -49,6 +49,9 @@ from .scheduling import recurrence_clock
 from .schemas import (
     BulkCreateOut,
     BulkOut,
+    FollowUpAnswerIn,
+    FollowUpAnswerOut,
+    FollowUpOut,
     HeadingCreate,
     HeadingOut,
     HeadingPatch,
@@ -934,24 +937,102 @@ def delete_tasks(
 
 def notification_preferences(db, user):
     return db.get(NotificationSettings, user.id) or NotificationSettings(
-        user_id=user.id, summary_zone="UTC", time_sensitive_priority=1
+        user_id=user.id, summary_zone="UTC", time_sensitive_priority=1, followups={}
+    )
+
+
+def settings_out(db, user, row):
+    states = {kind: followups.kind_state(row, kind) for kind in followups.KINDS}
+    return NotificationSettingsOut(
+        summary_time=row.summary_time,
+        summary_zone=row.summary_zone,
+        overdue_minutes=row.overdue_minutes,
+        time_sensitive_priority=row.time_sensitive_priority,
+        checkin_time=row.checkin_time,
+        followups={
+            kind: {"on": state["on"], "paused": bool(state["paused_at"]), "paused_at": state["paused_at"]}
+            for kind, state in states.items()
+        },
+        followups_active=followups.active(db, user.id),
     )
 
 
 @api.get("/notifications/settings", response_model=NotificationSettingsOut, tags=["Push"])
 def notification_settings(user=Depends(authenticate), db: Session = Depends(get_db)):
-    return notification_preferences(db, user)
+    return settings_out(db, user, notification_preferences(db, user))
 
 
 @api.put("/notifications/settings", response_model=NotificationSettingsOut, tags=["Push"])
 def save_notification_settings(data: NotificationSettingsIn, user=Depends(authenticate), db: Session = Depends(get_db)):
+    """Follow-ups (start checks, stuck, almost done, daily check-in) are on by default and are sent from planning
+    phase 3. A kind pauses after 3 in a row go unanswered; send {"paused": false} for it to resume. Changing the
+    check-in time also resumes check-ins."""
     row = notification_preferences(db, user)
-    for name, value in data.model_dump().items():
-        setattr(row, name, value)
-    row.updated_at = now()
+    given = data.model_fields_set
+    for name in ("summary_time", "summary_zone", "overdue_minutes", "time_sensitive_priority"):
+        setattr(row, name, getattr(data, name))
+    instant = now()
+    if "checkin_time" in given:
+        if data.checkin_time != row.checkin_time:
+            followups.set_kind_state(row, "checkin", paused_at=None, resumed_at=followups.iso(instant), asked=False)
+        row.checkin_time = data.checkin_time
+    for kind, change in data.followups.items():
+        followups.set_kind_state(row, kind, on=change.on)
+        if change.paused is False and followups.kind_state(row, kind)["paused_at"]:
+            followups.set_kind_state(row, kind, paused_at=None, resumed_at=followups.iso(instant), asked=False)
+    row.updated_at = instant
     db.add(row)
     db.commit()
-    return row
+    return settings_out(db, user, row)
+
+
+@api.get("/followups", response_model=list[FollowUpOut], tags=["Push"])
+def list_followups(
+    limit: int = Query(default=20, ge=1, le=100),
+    space: Space | None = None,
+    user=Depends(authenticate),
+    db: Session = Depends(get_db),
+):
+    """Recent follow-ups, newest first, with whether and how each was answered. Check-ins have space "both"."""
+    query = select(FollowUp).where(FollowUp.user_id == user.id, FollowUp.sent_at.is_not(None))
+    if space:
+        query = query.where(FollowUp.space.in_((space, "both")))
+    return db.scalars(query.order_by(FollowUp.scheduled_for.desc()).limit(limit)).all()
+
+
+@api.post("/followups/{followup_id}/answer", response_model=FollowUpAnswerOut, tags=["Push"])
+def answer_followup(
+    followup_id: str,
+    data: FollowUpAnswerIn,
+    user=Depends(authenticate),
+    source=Depends(event_source),
+    db: Session = Depends(get_db),
+):
+    """Answer a follow-up from its notification, without the task's version. done completes the task; not_today
+    moves its due date to tomorrow, keeping the time, which counts as a push; started and opened only record the
+    answer. Answering again does nothing more to a task that is already done."""
+    row = owned(db, FollowUp, followup_id, user)
+    allowed = followups.TASK_ANSWERS.get(data.answer)
+    if allowed and (row.kind not in allowed or not row.task_id):
+        raise HTTPException(422, f"A {row.kind} follow-up cannot be answered with {data.answer}")
+    task = db.get(Task, row.task_id) if row.task_id else None
+    if task and not task.completed and data.answer in ("done", "not_today"):
+        changes = {"completed": True} if data.answer == "done" else {"due_date": followups.tomorrow(task, now())}
+        for attempt in range(2):
+            try:
+                task = mutate(db, user, task.id, TaskPatch(version=task.version, **changes), source)
+                break
+            except HTTPException as error:
+                # Changed on another device a moment ago: apply the answer to the newer copy once.
+                if error.status_code != 409 or attempt:
+                    raise
+                task = db.get(Task, row.task_id)
+                db.refresh(task)
+    row = db.get(FollowUp, followup_id)
+    row.answered_at = row.answered_at or now()
+    row.answer = data.answer
+    db.commit()
+    return {"followup": row, "task": task}
 
 
 @api.get("/tokens", response_model=list[TokenOut])

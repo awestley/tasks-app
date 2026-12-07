@@ -232,15 +232,17 @@ def due_followups(db, user_id, preferences, instant):
             if due_now(at) and preferences.updated_at <= at:
                 record(db, user_id, "checkin", f"checkin:{day.isoformat()}", at, "both")
     rows = db.scalars(
-        select(FollowUp).where(
-            FollowUp.user_id == user_id,
-            FollowUp.sent_at.is_(None),
-            FollowUp.answered_at.is_(None),
-            FollowUp.scheduled_for.between(earliest, instant),
-        )
+        select(FollowUp).where(FollowUp.user_id == user_id, FollowUp.scheduled_for.between(earliest, instant))
     ).all()
     pending = []
+    # Follow-ups sent, or about to be, instead of the task's reminder at the same moment.
+    covered = set()
     for row in rows:
+        stands_in = row.kind in ("start", "stuck")
+        if row.sent_at or row.answered_at:
+            if stands_in:
+                covered.add((row.task_id, row.scheduled_for))
+            continue
         if not enabled(preferences, row.kind):
             continue
         if ignored_in_a_row(db, user_id, row.kind, preferences):
@@ -249,7 +251,8 @@ def due_followups(db, user_id, preferences, instant):
             db.add(preferences)
             continue
         pending.append(row)
-    covered = {(row.task_id, row.scheduled_for) for row in pending if row.kind in ("start", "stuck")}
+        if stands_in:
+            covered.add((row.task_id, row.scheduled_for))
     return pending, covered
 
 

@@ -2779,6 +2779,7 @@
           "Push"
         ],
         "summary": "Save Notification Settings",
+        "description": "Follow-ups (start checks, stuck, almost done, daily check-in) are on by default and are sent from planning\nphase 3. A kind pauses after 3 in a row go unanswered; send {\"paused\": false} for it to resume. Changing the\ncheck-in time also resumes check-ins.",
         "operationId": "save_notification_settings_api_v1_notifications_settings_put",
         "requestBody": {
           "content": {
@@ -2820,6 +2821,147 @@
             "APIKeyCookie": []
           }
         ]
+      }
+    },
+    "/api/v1/followups": {
+      "get": {
+        "tags": [
+          "Workspace",
+          "Push"
+        ],
+        "summary": "List Followups",
+        "description": "Recent follow-ups, newest first, with whether and how each was answered. Check-ins have space \"both\".",
+        "operationId": "list_followups_api_v1_followups_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "space",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "personal",
+                    "work"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Space"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FollowUpOut"
+                  },
+                  "title": "Response List Followups Api V1 Followups Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/followups/{followup_id}/answer": {
+      "post": {
+        "tags": [
+          "Workspace",
+          "Push"
+        ],
+        "summary": "Answer Followup",
+        "description": "Answer a follow-up from its notification, without the task's version. done completes the task; not_today\nmoves its due date to tomorrow, keeping the time, which counts as a push; started and opened only record the\nanswer. Answering again does nothing more to a task that is already done.",
+        "operationId": "answer_followup_api_v1_followups__followup_id__answer_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "followup_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Followup Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowUpAnswerIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowUpAnswerOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/tokens": {
@@ -3761,6 +3903,192 @@
         ],
         "title": "CreateResult"
       },
+      "FollowUpAnswerIn": {
+        "properties": {
+          "answer": {
+            "type": "string",
+            "enum": [
+              "done",
+              "started",
+              "not_today",
+              "opened"
+            ],
+            "title": "Answer",
+            "description": "done completes the task, not_today moves it to tomorrow, started and opened only record."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "answer"
+        ],
+        "title": "FollowUpAnswerIn"
+      },
+      "FollowUpAnswerOut": {
+        "properties": {
+          "followup": {
+            "$ref": "#/components/schemas/FollowUpOut"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "followup"
+        ],
+        "title": "FollowUpAnswerOut"
+      },
+      "FollowUpKindIn": {
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "title": "On",
+            "default": true
+          },
+          "paused": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "const": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused",
+            "description": "false resumes a kind paused after 3 unanswered."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "FollowUpKindIn"
+      },
+      "FollowUpKindOut": {
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "title": "On"
+          },
+          "paused": {
+            "type": "boolean",
+            "title": "Paused"
+          },
+          "paused_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "on",
+          "paused"
+        ],
+        "title": "FollowUpKindOut"
+      },
+      "FollowUpOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "start",
+              "stuck",
+              "almost",
+              "checkin"
+            ],
+            "title": "Kind"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "space": {
+            "type": "string",
+            "title": "Space"
+          },
+          "scheduled_for": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Scheduled For"
+          },
+          "sent_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent At"
+          },
+          "answered_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answered At"
+          },
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "task_id",
+          "space",
+          "scheduled_for",
+          "sent_at",
+          "answered_at",
+          "answer"
+        ],
+        "title": "FollowUpOut"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -4054,6 +4382,35 @@
             "minimum": 0.0,
             "title": "Time Sensitive Priority",
             "default": 1
+          },
+          "checkin_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkin Time",
+            "description": "Daily check-in time in summary_zone. null turns the check-in off."
+          },
+          "followups": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FollowUpKindIn"
+            },
+            "propertyNames": {
+              "enum": [
+                "start",
+                "stuck",
+                "almost",
+                "checkin"
+              ]
+            },
+            "type": "object",
+            "title": "Followups",
+            "description": "Turn follow-up kinds on or off, or resume a paused kind."
           }
         },
         "additionalProperties": false,
@@ -4091,6 +4448,30 @@
           "time_sensitive_priority": {
             "type": "integer",
             "title": "Time Sensitive Priority"
+          },
+          "checkin_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkin Time"
+          },
+          "followups": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FollowUpKindOut"
+            },
+            "type": "object",
+            "title": "Followups"
+          },
+          "followups_active": {
+            "type": "boolean",
+            "title": "Followups Active",
+            "description": "Whether follow-ups are sent: they start in planning phase 3.",
+            "default": false
           }
         },
         "additionalProperties": false,
