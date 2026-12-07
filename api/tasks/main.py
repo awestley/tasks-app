@@ -39,6 +39,7 @@ from .links import copy_links, links_of, remove_links
 from .links import router as links_router
 from .mcp_server import http_app, mcp
 from .migrations import upgrade_local_database
+from .planning import router as planning_router
 from .progress import change_events, event_source, record
 from .progress import router as progress_router
 from .push import router as push_router
@@ -954,6 +955,8 @@ app.include_router(links_router)
 app.include_router(agent_router)
 app.include_router(voice_router)
 app.include_router(progress_router)
+# Before the workspace routes, so /tasks/stuck is not read as a task id.
+app.include_router(planning_router)
 app.include_router(api)
 app.include_router(contract_api)
 app.include_router(contract_router)
