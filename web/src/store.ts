@@ -17,7 +17,9 @@ import {
   isOffline,
   isTemporary,
   type ChecklistItem,
+  type Heading,
   type Profile,
+  type ProjectKind,
   spaceOf,
   type Project,
   type Space,
@@ -59,6 +61,9 @@ type Op = { op: string; at: number } & (
       changes: ProjectChanges;
     }
   | { kind: "project-delete"; id: string }
+  | { kind: "heading-create"; heading: Heading }
+  | { kind: "heading-patch"; id: string; changes: HeadingChanges }
+  | { kind: "heading-delete"; id: string }
 );
 type Replica = {
   user: Profile;
@@ -66,7 +71,27 @@ type Replica = {
   projects: Project[];
   saved: number;
 };
-export type ProjectChanges = Partial<Pick<Project, "name" | "color" | "space">>;
+export type ProjectChanges = Partial<
+  Pick<Project, "name" | "color" | "space" | "kind">
+>;
+export type HeadingChanges = Partial<Pick<Heading, "name" | "position">>;
+const byPosition = (a: Heading, b: Heading) => a.position - b.position;
+/** The project that has this heading. */
+const headingOwner = (projects: Iterable<Project>, headingId: string) => {
+  for (const p of projects)
+    if (p.headings?.some((h) => h.id === headingId)) return p;
+  return null;
+};
+/** A project with one heading added, changed or taken out. */
+function withHeadings(
+  project: Project,
+  change: (headings: Heading[]) => Heading[],
+): Project {
+  return {
+    ...project,
+    headings: change(project.headings ?? []).sort(byPosition),
+  };
+}
 export type Phase = "loading" | "signed-out" | "ready";
 export type State = {
   phase: Phase;
@@ -205,13 +230,21 @@ function overlay() {
         ...changes,
         updated_at: new Date(op.at).toISOString().replace("Z", ""),
       };
-      // As the server does: a project decides the space, and a new space alone leaves the project.
+      // As the server does: a heading alone moves the task into the heading's project.
+      if (changes.heading_id && changes.project_id === undefined) {
+        const owner = headingOwner(projects.values(), changes.heading_id);
+        if (owner) next.project_id = owner.id;
+      }
+      // A project decides the space, and a new space alone leaves the project.
       const project = next.project_id ? projects.get(next.project_id) : null;
       if (project && spaceOf(project) !== spaceOf(next)) {
         if (changes.space && changes.project_id === undefined)
           next.project_id = null;
         else next.space = spaceOf(project);
       }
+      // Leaving the project without a new heading leaves the heading too.
+      if (changes.heading_id === undefined && next.project_id !== t.project_id)
+        next.heading_id = null;
       if (changes.completed === true && !t.completed) {
         next.completed_at = nowIso();
         next.checklist = next.checklist.map((i) => ({ ...i, completed: true }));
@@ -231,7 +264,33 @@ function overlay() {
     } else if (op.kind === "project-delete") {
       projects.delete(op.id);
       for (const [id, t] of tasks)
-        if (t.project_id === op.id) tasks.set(id, { ...t, project_id: null });
+        if (t.project_id === op.id)
+          tasks.set(id, { ...t, project_id: null, heading_id: null });
+    } else if (op.kind === "heading-create") {
+      const p = projects.get(op.heading.project_id);
+      if (p && !p.headings?.some((h) => h.id === op.heading.id))
+        projects.set(
+          p.id,
+          withHeadings(p, (hs) => [...hs, op.heading]),
+        );
+    } else if (op.kind === "heading-patch") {
+      const p = headingOwner(projects.values(), op.id);
+      if (p)
+        projects.set(
+          p.id,
+          withHeadings(p, (hs) =>
+            hs.map((h) => (h.id === op.id ? { ...h, ...op.changes } : h)),
+          ),
+        );
+    } else if (op.kind === "heading-delete") {
+      const p = headingOwner(projects.values(), op.id);
+      if (p)
+        projects.set(
+          p.id,
+          withHeadings(p, (hs) => hs.filter((h) => h.id !== op.id)),
+        );
+      for (const [id, t] of tasks)
+        if (t.heading_id === op.id) tasks.set(id, { ...t, heading_id: null });
     }
   }
   return { tasks: [...tasks.values()], projects: [...projects.values()] };
@@ -542,7 +601,12 @@ function coalesce() {
       queue.pop();
       return;
     }
-    if (("id" in op && op.id === last.id) || op.kind.startsWith("project"))
+    // A later edit can name a project or heading made in between, so it can't move before it.
+    if (
+      ("id" in op && op.id === last.id) ||
+      op.kind.startsWith("project") ||
+      op.kind.startsWith("heading")
+    )
       break;
   }
 }
@@ -662,6 +726,7 @@ async function send(op: Op) {
       title,
       description,
       project_id,
+      heading_id: op.task.heading_id ?? null,
       space: space ?? "personal",
       due_date,
       due_time,
@@ -691,7 +756,8 @@ async function send(op: Op) {
       );
     server = { ...server, tasks: server.tasks.filter((t) => t.id !== op.id) };
   } else if (op.kind === "project-create") {
-    const project = await api<Project>("/projects", "POST", op.project);
+    const { headings: _headings, ...fields } = op.project;
+    const project = await api<Project>("/projects", "POST", fields);
     server = { ...server, projects: upsert(server.projects, project) };
   } else if (op.kind === "project-patch") {
     const project = await api<Project>(
@@ -706,12 +772,58 @@ async function send(op: Op) {
     });
     server = {
       tasks: server.tasks.map((t) =>
-        t.project_id === op.id ? { ...t, project_id: null } : t,
+        t.project_id === op.id
+          ? { ...t, project_id: null, heading_id: null }
+          : t,
       ),
       projects: server.projects.filter((p) => p.id !== op.id),
     };
     refreshSoon(300);
+  } else if (op.kind === "heading-create") {
+    const { id, project_id, name } = op.heading;
+    const heading = await api<Heading>(
+      `/projects/${project_id}/headings`,
+      "POST",
+      { id, name },
+    );
+    putHeading(heading);
+  } else if (op.kind === "heading-patch") {
+    const heading = await api<Heading>(
+      `/headings/${op.id}`,
+      "PATCH",
+      op.changes,
+    );
+    putHeading(heading);
+  } else if (op.kind === "heading-delete") {
+    await api(`/headings/${op.id}`, "DELETE").catch((e) => {
+      if ((e as APIError).status !== 404) throw e;
+    });
+    server = {
+      tasks: server.tasks.map((t) =>
+        t.heading_id === op.id ? { ...t, heading_id: null } : t,
+      ),
+      projects: server.projects.map((p) =>
+        p.headings?.some((h) => h.id === op.id)
+          ? withHeadings(p, (hs) => hs.filter((h) => h.id !== op.id))
+          : p,
+      ),
+    };
+    // Its tasks have new versions on the server.
+    refreshSoon(300);
   }
+}
+function putHeading(heading: Heading) {
+  server = {
+    ...server,
+    projects: server.projects.map((p) =>
+      p.id === heading.project_id
+        ? withHeadings(p, (hs) => [
+            ...hs.filter((h) => h.id !== heading.id),
+            heading,
+          ])
+        : p,
+    ),
+  };
 }
 
 /* ---------- writes ---------- */
@@ -720,6 +832,7 @@ export const blankTask = (): TaskFields => ({
   title: "",
   description: "",
   project_id: null,
+  heading_id: null,
   space: state.space,
   due_date: null,
   due_time: null,
@@ -771,8 +884,16 @@ export function createProject(
   name: string,
   color: string,
   space: Space = state.space,
+  kind: ProjectKind = "project",
 ): Project {
-  const project = { id: crypto.randomUUID(), name, color, space };
+  const project: Project = {
+    id: crypto.randomUUID(),
+    name,
+    color,
+    space,
+    kind,
+    headings: [],
+  };
   enqueue({ op: opId(), at: Date.now(), kind: "project-create", project });
   return project;
 }
@@ -781,6 +902,24 @@ export function patchProject(id: string, changes: ProjectChanges) {
 }
 export function deleteProject(id: string) {
   enqueue({ op: opId(), at: Date.now(), kind: "project-delete", id });
+}
+export function createHeading(projectId: string, name: string): Heading {
+  const project = state.projects.find((p) => p.id === projectId);
+  const last = project?.headings?.at(-1)?.position;
+  const heading: Heading = {
+    id: crypto.randomUUID(),
+    project_id: projectId,
+    name,
+    position: last === undefined ? 0 : last + 1,
+  };
+  enqueue({ op: opId(), at: Date.now(), kind: "heading-create", heading });
+  return heading;
+}
+export function patchHeading(id: string, changes: HeadingChanges) {
+  enqueue({ op: opId(), at: Date.now(), kind: "heading-patch", id, changes });
+}
+export function deleteHeading(id: string) {
+  enqueue({ op: opId(), at: Date.now(), kind: "heading-delete", id });
 }
 /** Wait until the outbox is empty (or it can't be sent right now). */
 export function settled(): Promise<void> {

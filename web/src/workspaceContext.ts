@@ -119,7 +119,7 @@ export type W = {
   addTaskIn: (next: View) => MenuEntry[];
   projectMenu: (project: Project) => MenuEntry[];
   listMenu: () => MenuEntry[];
-  setProjectEditor: Set<Project | "new" | null>;
+  setProjectEditor: Set<Project | "new" | "new-list" | null>;
   setSettings: Set<boolean>;
   setShortcuts: Set<boolean>;
   setBell: Set<DOMRect | null>;

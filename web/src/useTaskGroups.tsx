@@ -1,6 +1,14 @@
 // Which tasks a view shows, in what order, and under which headings.
 import React, { useMemo } from "react";
-import { localDate, type Project, type Task } from "./api";
+import {
+  headingsOf,
+  kindOf,
+  localDate,
+  type Heading,
+  type Project,
+  type Task,
+} from "./api";
+import { byHeading } from "./headings";
 import type { QuickDefaults } from "./QuickAdd";
 import type { View } from "./routes";
 import { daysFromNow, dueLabel, isOverdue, shortDate, weekday } from "./ui";
@@ -11,6 +19,8 @@ export type Group = {
   tasks: Task[];
   add?: QuickDefaults;
   overdue?: boolean;
+  /** A heading of the project shown; its group shows even when empty. */
+  heading?: Heading;
 };
 
 export function useTaskGroups({
@@ -32,7 +42,17 @@ export function useTaskGroups({
   finishing: Set<string>;
   selectedProject?: Project | null;
 }) {
-  const visible = (t: Task) => !t.completed || finishing.has(t.id);
+  // A list keeps its checked items in view, under their headings.
+  const openList =
+    selectedProject &&
+    kindOf(selectedProject) === "list" &&
+    view === `project:${selectedProject.id}`
+      ? selectedProject.id
+      : null;
+  const visible = (t: Task) =>
+    !t.completed ||
+    finishing.has(t.id) ||
+    (!!openList && t.project_id === openList);
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = tasks.filter((t) => {
@@ -66,7 +86,7 @@ export function useTaskGroups({
               : byDue(a, b),
       );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tasks, view, search, sort, priorityFilter, today, finishing]);
+  }, [tasks, view, search, sort, priorityFilter, today, finishing, openList]);
   const overdue = shown.filter((t) => isOverdue(t) && !search);
 
   const groups: Group[] = useMemo(() => {
@@ -139,6 +159,20 @@ export function useTaskGroups({
         })),
       ];
     }
+    if (selectedProject && view === `project:${selectedProject.id}`) {
+      const [loose, ...headed] = byHeading(rest, headingsOf(selectedProject));
+      return [
+        ...lead,
+        { key: "main", title: null, tasks: loose.tasks, add: defaultsFor() },
+        ...headed.map(({ heading, tasks }) => ({
+          key: `heading:${heading!.id}`,
+          title: heading!.name,
+          heading: heading!,
+          tasks,
+          add: { ...defaultsFor(), heading_id: heading!.id },
+        })),
+      ];
+    }
     return [
       ...lead,
       {
@@ -162,7 +196,14 @@ export function useTaskGroups({
       },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shown, view, search, today, selectedProject?.id]);
+  }, [
+    shown,
+    view,
+    search,
+    today,
+    selectedProject?.id,
+    selectedProject?.headings,
+  ]);
   const flat = useMemo(() => groups.flatMap((g) => g.tasks), [groups]);
 
   return { shown, overdue, groups, flat };

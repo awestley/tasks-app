@@ -1,6 +1,7 @@
 // One task, edited in place. Changes save as you go (text after a short pause), like Todoist's task
 // view. Beside the list on a wide screen, over it on a narrow one or in the companion.
 import React, { useEffect, useRef, useState } from "react";
+import { ProjectIcon } from "./ProjectIcon";
 import {
   ArrowLeft,
   AlarmClock,
@@ -18,7 +19,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import type { Project, Task } from "./api";
+import { headingsOf, type Project, type Task } from "./api";
 import { AgentPanel } from "./AgentPanel";
 import { ChecklistEditor } from "./ChecklistEditor";
 import type { MenuEntry } from "./ContextMenu";
@@ -150,6 +151,20 @@ export function TaskDetail({
   );
 
   const project = projects.find((p) => p.id === task.project_id);
+  const headings = headingsOf(project);
+  const heading = headings.find((h) => h.id === task.heading_id);
+  const headingMenu = (): MenuEntry[] => [
+    {
+      label: "None",
+      checked: !heading,
+      action: () => patch({ heading_id: null }),
+    },
+    ...headings.map((h) => ({
+      label: h.name,
+      checked: heading?.id === h.id,
+      action: () => patch({ heading_id: h.id }),
+    })),
+  ];
   const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [showZone, setShowZone] = useState(task.time_zone !== deviceZone);
   const addLabel = (raw: string) => {
@@ -207,13 +222,7 @@ export function TaskDetail({
           onClick={(e) => menuButton(e, projectMenu(), "Move to")}
           aria-label="Project"
         >
-          {project ? (
-            <span className="project-hash" style={{ color: project.color }}>
-              #
-            </span>
-          ) : (
-            <Inbox size={14} />
-          )}
+          {project ? <ProjectIcon project={project} /> : <Inbox size={14} />}
           {project?.name || "Inbox"}
         </button>
         <span className="spacer" />
@@ -361,15 +370,24 @@ export function TaskDetail({
             <span>Project</span>
             <button onClick={(e) => menuButton(e, projectMenu(), "Move to")}>
               {project ? (
-                <span className="project-hash" style={{ color: project.color }}>
-                  #
-                </span>
+                <ProjectIcon project={project} />
               ) : (
                 <Inbox size={15} />
               )}
               {project?.name || "Inbox"}
             </button>
           </div>
+          {headings.length > 0 && (
+            <div className="detail-field">
+              <span>Heading</span>
+              <button
+                aria-label="Heading"
+                onClick={(e) => menuButton(e, headingMenu(), "Heading")}
+              >
+                {heading?.name || "None"}
+              </button>
+            </div>
+          )}
           <div className="detail-field">
             <span>Date</span>
             <button

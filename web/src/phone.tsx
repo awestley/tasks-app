@@ -19,7 +19,8 @@ import {
   Settings,
   Tag,
 } from "lucide-react";
-import type { Project, Space } from "./api";
+import { kindOf, type Project, type Space } from "./api";
+import { ProjectIcon } from "./ProjectIcon";
 import { SpaceSwitch } from "./SpaceSwitch";
 
 export type PhoneTab = "inbox" | "today" | "upcoming" | "search" | "browse";
@@ -271,6 +272,7 @@ export function BrowseScreen({
   switchSpace,
   go,
   addProject,
+  addList,
   projectProps,
   reminders,
   openReminders,
@@ -287,6 +289,7 @@ export function BrowseScreen({
   switchSpace: (space: Space) => void;
   go: (view: string) => void;
   addProject: () => void;
+  addList: () => void;
   projectProps: (project: Project) => CellProps;
   reminders: boolean;
   openReminders: (anchor: DOMRect) => void;
@@ -294,6 +297,18 @@ export function BrowseScreen({
   openShortcuts?: () => void;
   status: React.ReactNode;
 }) {
+  const own = projects.filter((p) => kindOf(p) === "project");
+  const lists = projects.filter((p) => kindOf(p) === "list");
+  const cell = (p: Project) => (
+    <Cell
+      key={p.id}
+      icon={<ProjectIcon project={p} size={16} />}
+      label={p.name}
+      count={projectCount(p.id)}
+      onClick={() => go(`project:${p.id}`)}
+      {...projectProps(p)}
+    />
+  );
   return (
     <div className="phone-page">
       <header className="phone-head">
@@ -329,26 +344,23 @@ export function BrowseScreen({
           <Plus size={20} />
         </button>
       </div>
-      <div className="phone-group">
-        {projects.map((p) => (
-          <Cell
-            key={p.id}
-            icon={
-              <span className="project-hash" style={{ color: p.color }}>
-                #
-              </span>
-            }
-            label={p.name}
-            count={projectCount(p.id)}
-            onClick={() => go(`project:${p.id}`)}
-            {...projectProps(p)}
-          />
-        ))}
-        {!projects.length && (
+      <div className="phone-group" aria-label="My projects">
+        {own.map(cell)}
+        {!own.length && (
           <p className="phone-group-hint">
             Tap + or type #Name when adding a task.
           </p>
         )}
+      </div>
+      <div className="phone-group-head">
+        <h2>Lists</h2>
+        <button className="icon-button" aria-label="Add list" onClick={addList}>
+          <Plus size={20} />
+        </button>
+      </div>
+      <div className="phone-group" aria-label="Lists">
+        {lists.map(cell)}
+        {!lists.length && <p className="phone-group-hint">Tap + to add one.</p>}
       </div>
       <div className="phone-group-head">
         <h2>Labels</h2>
