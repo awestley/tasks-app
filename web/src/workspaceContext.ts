@@ -29,6 +29,8 @@ export type W = {
   /** The space shown. `projects`, `active` and every list below hold only its tasks. */
   space: Space;
   switchSpace: (space: Space) => void;
+  /** Deep think plans show in the app: next steps, goal progress, Stuck and the waiting filter. */
+  planning: boolean;
   projects: Project[];
   active: Task[];
   labels: string[];

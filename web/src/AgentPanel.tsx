@@ -2,24 +2,41 @@ import { useEffect, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { api } from "./api";
 
-type AgentAction = {
+export type AgentAction = {
   server: string;
   tool: string;
   input: string;
   ok: boolean;
   result: string;
 };
-type AgentRun = {
+export type StuckMode = "split" | "draft" | "time_limit";
+export type StuckProposal = {
+  hard_part: string;
+  steps?: { title: string; effort_minutes: number | null }[] | null;
+  draft?: string | null;
+  minutes?: number | null;
+  cue?: string | null;
+};
+export type AgentRun = {
   id: string;
   status: "queued" | "running" | "done" | "failed";
   instruction: string;
   summary: string;
   actions: AgentAction[];
   error: string | null;
+  /** Flesh out, or one of Stuck's modes. Missing on servers from before Stuck. */
+  mode?: "flesh_out" | StuckMode;
+  proposal?: StuckProposal | null;
+  proposal_status?: "pending" | "accepted" | "rejected" | null;
 };
 
 let availability: Promise<{ available: boolean; servers: string[] }> | null =
   null;
+/** Whether the server runs the agent, asked once per page. */
+export function agentAvailability() {
+  availability ??= api<{ available: boolean; servers: string[] }>("/agent");
+  return availability;
+}
 
 // Asks the server's agent to work on this task, then shows what it changed.
 export function AgentPanel({
@@ -35,13 +52,13 @@ export function AgentPanel({
   const [error, setError] = useState("");
   const active = run?.status === "queued" || run?.status === "running";
   useEffect(() => {
-    availability ??= api<{ available: boolean; servers: string[] }>("/agent");
-    availability
+    agentAvailability()
       .then((value) => {
         if (!value.available) return;
         setConfig(value);
+        // Stuck's runs show in its own section.
         return api<AgentRun[]>(`/tasks/${taskId}/agent-runs`).then((runs) =>
-          setRun(runs[0] || null),
+          setRun(runs.find((r) => !r.mode || r.mode === "flesh_out") || null),
         );
       })
       .catch(() => {});

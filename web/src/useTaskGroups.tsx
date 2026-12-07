@@ -8,6 +8,7 @@ import {
   type Project,
   type Task,
 } from "./api";
+import { isWaiting, nextSteps } from "./goals";
 import { byHeading, superseded } from "./headings";
 import type { QuickDefaults } from "./QuickAdd";
 import type { View } from "./routes";
@@ -21,6 +22,8 @@ export type Group = {
   overdue?: boolean;
   /** A heading of the project shown; its group shows even when empty. */
   heading?: Heading;
+  /** Today's Next steps: one row per goal, each showing its goal. */
+  nextSteps?: boolean;
 };
 
 export function useTaskGroups({
@@ -32,6 +35,8 @@ export function useTaskGroups({
   today,
   finishing,
   selectedProject,
+  projects = [],
+  planning = false,
 }: {
   tasks: Task[];
   view: View;
@@ -41,6 +46,10 @@ export function useTaskGroups({
   today: string;
   finishing: Set<string>;
   selectedProject?: Project | null;
+  /** The projects shown, for each goal's next step. */
+  projects?: Project[];
+  /** Plans show in the app: next steps lead Today, and waiting tasks stay out of it. */
+  planning?: boolean;
 }) {
   // A list keeps its checked items in view, under their headings.
   const openList =
@@ -62,7 +71,10 @@ export function useTaskGroups({
           .includes(q);
       if (view === "completed") return t.completed;
       if (!visible(t)) return false;
-      if (view === "today") return !!t.due_date && t.due_date <= today;
+      if (view === "today")
+        return (
+          !!t.due_date && t.due_date <= today && !(planning && isWaiting(t))
+        );
       if (view === "inbox") return !t.project_id;
       if (view === "upcoming") return !!t.due_date;
       if (view.startsWith("project:")) return t.project_id === view.slice(8);
@@ -86,8 +98,44 @@ export function useTaskGroups({
               : byDue(a, b),
       );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tasks, view, search, sort, priorityFilter, today, finishing, openList]);
-  const overdue = shown.filter((t) => isOverdue(t) && !search);
+  }, [
+    tasks,
+    view,
+    search,
+    sort,
+    priorityFilter,
+    today,
+    finishing,
+    openList,
+    planning,
+  ]);
+  // Each active goal's next step leads Today, dated or not, and is not repeated below it.
+  const steps = useMemo(
+    () =>
+      planning && view === "today" && !search
+        ? nextSteps(projects, tasks).filter(
+            (s) => !priorityFilter || s.task.priority <= 2,
+          )
+        : [],
+    [planning, view, search, projects, tasks, priorityFilter],
+  );
+  const stepIds = new Set(steps.map((s) => s.task.id));
+  const overdue = shown.filter(
+    (t) => isOverdue(t) && !search && !stepIds.has(t.id),
+  );
+  const waiting = useMemo(
+    () =>
+      planning && view === "today" && !search
+        ? tasks.filter(
+            (t) =>
+              !t.completed &&
+              !!t.due_date &&
+              t.due_date <= today &&
+              isWaiting(t),
+          ).length
+        : 0,
+    [planning, view, search, tasks, today],
+  );
 
   const groups: Group[] = useMemo(() => {
     const defaultsFor = (): QuickDefaults => ({
@@ -115,10 +163,24 @@ export function useTaskGroups({
         tasks: items,
       }));
     }
-    const rest = shown.filter((t) => !overdue.includes(t));
-    const lead: Group[] = overdue.length
-      ? [{ key: "overdue", title: "Overdue", tasks: overdue, overdue: true }]
-      : [];
+    const rest = shown.filter(
+      (t) => !overdue.includes(t) && !stepIds.has(t.id),
+    );
+    const lead: Group[] = [
+      ...(steps.length
+        ? [
+            {
+              key: "next",
+              title: "Next steps",
+              tasks: steps.map((s) => s.task),
+              nextSteps: true,
+            },
+          ]
+        : []),
+      ...(overdue.length
+        ? [{ key: "overdue", title: "Overdue", tasks: overdue, overdue: true }]
+        : []),
+    ];
     if (view === "upcoming") {
       const days: Group[] = [];
       for (let i = 0; i < 7; i++) {
@@ -198,6 +260,7 @@ export function useTaskGroups({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     shown,
+    steps,
     view,
     search,
     today,
@@ -206,5 +269,5 @@ export function useTaskGroups({
   ]);
   const flat = useMemo(() => groups.flatMap((g) => g.tasks), [groups]);
 
-  return { shown, overdue, groups, flat };
+  return { shown, overdue, groups, flat, waiting };
 }

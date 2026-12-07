@@ -15,6 +15,7 @@ import {
   Inbox,
   MoreHorizontal,
   Repeat2,
+  Signpost,
   Tag,
   Trash2,
   X,
@@ -25,7 +26,9 @@ import { ChecklistEditor } from "./ChecklistEditor";
 import type { MenuEntry } from "./ContextMenu";
 import { autoReminder } from "./reminders";
 import { LinksEditor } from "./LinksEditor";
-import { getState, refresh, type TaskChanges } from "./store";
+import { isStuck } from "./goals";
+import { StuckPanel } from "./StuckPanel";
+import { getState, refresh, useStore, type TaskChanges } from "./store";
 import {
   AutoText,
   DatePicker,
@@ -79,6 +82,7 @@ export function TaskDetail({
   openInColumn?: () => void;
   linked?: React.ReactNode;
 }) {
+  const planning = useStore((s) => s.planning) >= 2;
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description);
   const [checklist, setChecklist] = useState(task.checklist);
@@ -181,24 +185,24 @@ export function TaskDetail({
   ) => openMenu(e, entries, label);
 
   const footer = (
-  <footer className="detail-foot">
-    <small>
-      Added{" "}
-      {new Date(
-        task.created_at + (task.created_at.endsWith("Z") ? "" : "Z"),
-      ).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
-      {task.completed && task.completed_at
-        ? ` · Completed ${new Date(task.completed_at + (task.completed_at.endsWith("Z") ? "" : "Z")).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
-        : ""}
-    </small>
-    <button
-      className={`danger-button ${confirm ? "mod-cta" : ""}`}
-      onClick={() => (confirm ? remove() : setConfirm(true))}
-    >
-      <Trash2 size={14} />
-      {confirm ? "Confirm delete" : "Delete"}
-    </button>
-  </footer>
+    <footer className="detail-foot">
+      <small>
+        Added{" "}
+        {new Date(
+          task.created_at + (task.created_at.endsWith("Z") ? "" : "Z"),
+        ).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+        {task.completed && task.completed_at
+          ? ` · Completed ${new Date(task.completed_at + (task.completed_at.endsWith("Z") ? "" : "Z")).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
+          : ""}
+      </small>
+      <button
+        className={`danger-button ${confirm ? "mod-cta" : ""}`}
+        onClick={() => (confirm ? remove() : setConfirm(true))}
+      >
+        <Trash2 size={14} />
+        {confirm ? "Confirm delete" : "Delete"}
+      </button>
+    </footer>
   );
 
   const view = (
@@ -363,6 +367,7 @@ export function TaskDetail({
             />
           </div>
           <LinksEditor owner={`/tasks/${task.id}`} />
+          {planning && isStuck(task) && <StuckPanel task={task} />}
           <AgentPanel taskId={task.id} changed={() => refresh()} />
         </div>
         <div className="detail-side">
@@ -411,6 +416,28 @@ export function TaskDetail({
               )}
             </button>
           </div>
+          {planning && (
+            <div className="detail-field">
+              <span>Cue</span>
+              <label className="detail-select detail-cue">
+                <Signpost size={15} />
+                <input
+                  key={task.id + (task.cue ?? "")}
+                  aria-label="Cue"
+                  placeholder="After lunch, I start it"
+                  defaultValue={task.cue ?? ""}
+                  maxLength={300}
+                  onBlur={(e) => {
+                    const cue = e.target.value.trim() || null;
+                    if (cue !== (task.cue ?? null)) patch({ cue });
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                  }}
+                />
+              </label>
+            </div>
+          )}
           <div className="detail-field">
             <span>Priority</span>
             <button onClick={(e) => menuButton(e, priorityMenu(), "Priority")}>
