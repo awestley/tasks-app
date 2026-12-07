@@ -287,6 +287,19 @@ struct TaskDetailView: View {
                 Menu { projectChoices(task) } label: { ProjectName(project: project(task)) }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             }
+            if let headings = project(task)?.sortedHeadings, !headings.isEmpty {
+                let current = headings.first { $0.id == task.heading_id }?.name ?? "None"
+                DetailRow("Heading") {
+                    Menu {
+                        Picker("Heading", selection: Binding(get: { task.heading_id ?? "" }, set: { patch(["heading_id": $0.isEmpty ? NSNull() : $0]) })) {
+                            Text("None").tag("")
+                            ForEach(headings) { heading in Text(heading.name).tag(heading.id) }
+                        }.pickerStyle(.inline)
+                    } label: { Text(current).foregroundStyle(task.heading_id == nil ? Clean.textMuted : Clean.text) }
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        .accessibilityLabel("Heading, \(current)")
+                }
+            }
             DetailRow("Date") {
                 Button { showDate = true } label: {
                     HStack(spacing: 6) {
@@ -482,7 +495,10 @@ struct TaskDetailView: View {
     @ViewBuilder func projectChoices(_ task: TodoTask) -> some View {
         Picker("Project", selection: Binding(get: { task.project_id ?? "" }, set: { patch(["project_id": $0.isEmpty ? NSNull() : $0]) })) {
             Label("Inbox", systemImage: "tray").tag("")
-            ForEach(store.projects) { project in Text("# " + project.name).tag(project.id) }
+            ForEach(store.plainProjects) { project in Text("# " + project.name).tag(project.id) }
+            if !store.lists.isEmpty {
+                Section("Lists") { ForEach(store.lists) { list in Text(list.name).tag(list.id) } }
+            }
         }.pickerStyle(.inline)
         // Into the other space's Inbox. The task leaves this space's lists.
         Button { patch(["space": task.inSpace.other.rawValue, "project_id": NSNull()]) } label: {
@@ -551,10 +567,15 @@ struct DetailRow<Content: View>: View {
 }
 
 struct ProjectName: View {
+    @EnvironmentObject var store: Store
     let project: Project?
     var body: some View {
         HStack(spacing: 6) {
-            if let project {
+            if let project, project.isList {
+                let progress = store.progress(for: project)
+                ListProgressIcon(done: progress.done, total: progress.total, color: Color(hex: project.color))
+                Text(project.name).foregroundStyle(Clean.text)
+            } else if let project {
                 Text("#").foregroundStyle(Color(hex: project.color))
                 Text(project.name).foregroundStyle(Clean.text)
             } else {

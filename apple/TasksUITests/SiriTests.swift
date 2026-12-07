@@ -104,10 +104,22 @@ extension WorkspaceTests {
         let projects = try await request("/api/v1/projects") as! [[String: Any]]
         let project = try XCTUnwrap(projects.first { $0["name"] as? String == listName }, "Create List did not create the project")
         let projectID = try XCTUnwrap(project["id"] as? String)
+        XCTAssertEqual(project["kind"] as? String, "list", "Create List should make a list, not a project")
         let milk = "\(taskTitle) buy milk"
         try await intents.intents["CreateReminderIntent"].makeIntent(title: milk, list: lists.makeReference(identifier: projectID)).run()
         let inList = try await task(titled: milk)
         XCTAssertEqual(try XCTUnwrap(inList)["project_id"] as? String, projectID)
+
+        // "Remind me to buy bread in the Bakery section": a section is a heading of the list.
+        let heading = try await request("/api/v1/projects/\(projectID)/headings", method: "POST", body: ["name": "Bakery"]) as! [String: Any]
+        let headingID = try XCTUnwrap(heading["id"] as? String)
+        let bread = "\(taskTitle) buy bread"
+        try await intents.intents["CreateReminderIntent"].makeIntent(
+            title: bread, section: intents.entities["SectionEntity"].makeReference(identifier: headingID)).run()
+        let filed = try await task(titled: bread)
+        let underHeading = try XCTUnwrap(filed, "Create Reminder did not file the task under the section")
+        XCTAssertEqual(underHeading["project_id"] as? String, projectID)
+        XCTAssertEqual(underHeading["heading_id"] as? String, headingID)
 
         // "Rename it to take the bins out, move it to Personal and mark it done."
         let renamed = "\(taskTitle) take the bins out"

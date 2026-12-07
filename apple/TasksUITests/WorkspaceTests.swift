@@ -288,6 +288,76 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["1 selected"].waitForNonExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(app.buttons["Complete \(taskTitle) C"].exists, app.debugDescription)
     }
+    /// A list from the Lists section, with a heading and an item that stays in view when checked until Uncheck all.
+    @MainActor func testListKeepsCheckedItemsUntilUncheckAll() async throws {
+        let app = try await signedInApp()
+        let listName = "\(taskTitle) packing"
+        let item = "\(taskTitle) socks"
+        // On iPhone the sidebar is the Browse tab.
+        if app.tabBars.buttons["Browse"].exists { app.tabBars.buttons["Browse"].tap() }
+        let addList = app.buttons["Add list"]
+        if !addList.waitForExistence(timeout: 5) { app.swipeUp() }
+        XCTAssertTrue(addList.waitForExistence(timeout: 5), app.debugDescription)
+        addList.tap()
+        let name = app.textFields["List name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5), app.debugDescription)
+        name.tap(); name.typeText(listName)
+        app.buttons["Save list"].tap()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 10), app.debugDescription)
+        let projects = try await request("/api/v1/projects") as! [[String: Any]]
+        let list = try XCTUnwrap(projects.first { $0["name"] as? String == listName }, "The list was not created")
+        let listID = try XCTUnwrap(list["id"] as? String)
+        XCTAssertEqual(list["kind"] as? String, "list")
+
+        // Open it from the Lists section. The row's pie adds its progress to the label.
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", listName)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
+        row.tap()
+        let addHeading = app.buttons["Add heading"].firstMatch
+        XCTAssertTrue(addHeading.waitForExistence(timeout: 5), app.debugDescription)
+        addHeading.tap()
+        let headingField = app.alerts.textFields.firstMatch
+        XCTAssertTrue(headingField.waitForExistence(timeout: 5), app.debugDescription)
+        headingField.tap(); headingField.typeText("Clothes")
+        app.alerts.buttons["Add"].tap()
+        XCTAssertTrue(app.staticTexts["Clothes"].waitForExistence(timeout: 10), app.debugDescription)
+        let headings = ((try await request("/api/v1/projects") as! [[String: Any]]).first { $0["id"] as? String == listID }?["headings"] as? [[String: Any]]) ?? []
+        let headingID = try XCTUnwrap(headings.first { $0["name"] as? String == "Clothes" }?["id"] as? String)
+
+        // Each heading has its own add row, which files the item under it.
+        app.buttons["Add item to Clothes"].tap()
+        let title = app.textFields["Task title, e.g. Order pizza Friday afternoon"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription)
+        title.tap(); title.typeText(item)
+        let save = app.buttons["Save"]
+        // Save waits for the title to be read for dates.
+        for _ in 0..<20 where !save.isEnabled { try await Task.sleep(for: .milliseconds(250)) }
+        save.tap()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 10), app.debugDescription)
+        let saved = try await task(titled: item)
+        let created = try XCTUnwrap(saved, "The item was not saved")
+        let id = try XCTUnwrap(created["id"] as? String)
+        XCTAssertEqual(created["project_id"] as? String, listID)
+        XCTAssertEqual(created["heading_id"] as? String, headingID)
+
+        // Checked items stay in view in a list.
+        let complete = app.buttons["Complete \(item)"]
+        XCTAssertTrue(complete.waitForExistence(timeout: 10), app.debugDescription)
+        complete.tap()
+        try await waitForSaved(id) { $0["completed"] as? Bool == true }
+        XCTAssertTrue(app.buttons["Restore \(item)"].waitForExistence(timeout: 10), "A checked item should stay in the list: " + app.debugDescription)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "iOS list"; screenshot.lifetime = .keepAlways; add(screenshot)
+
+        // Uncheck all, from the page's menu.
+        app.buttons["More"].firstMatch.tap()
+        let uncheck = app.buttons["Uncheck all"]
+        XCTAssertTrue(uncheck.waitForExistence(timeout: 5), app.debugDescription)
+        uncheck.tap()
+        try await waitForSaved(id) { $0["completed"] as? Bool == false }
+        XCTAssertTrue(app.buttons["Complete \(item)"].waitForExistence(timeout: 10), app.debugDescription)
+        _ = try await request("/api/v1/projects/\(listID)", method: "DELETE")
+    }
     /// The stub stands in for the microphone, the speech model and the server's model key. Saving is real.
     @MainActor func testVoiceDraftsAreReviewedBeforeAdding() async throws {
         let app = try await signedInApp(arguments: ["-voice-stub"])

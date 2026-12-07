@@ -34,7 +34,8 @@ enum TaskActions {
     /// Creates a task. With only a title, reads dates, priority, labels and projects out of it, as quick add does;
     /// with a date or project given separately, takes the title as it is.
     static func add(title: String, due: DateComponents?, reminder: Int?, project: ProjectEntity?, space: Space?, note: String? = nil,
-                    labels: Set<String>? = nil, flagged: Bool? = nil, recurrence: String? = nil, urls: [URL] = []) async throws -> TodoTask {
+                    labels: Set<String>? = nil, flagged: Bool? = nil, recurrence: String? = nil, urls: [URL] = [],
+                    heading: String? = nil) async throws -> TodoTask {
         let api = try SavedSession.require()
         let zone = TimeZone.current.identifier
         var draft = TaskDraft(title: title.trimmingCharacters(in: .whitespacesAndNewlines), time_zone: zone)
@@ -61,6 +62,8 @@ enum TaskActions {
         if let due, due.hour != nil { draft.reminder_minutes = reminder ?? 0 }
         else if let reminder, draft.due_time != nil { draft.reminder_minutes = reminder }
         if let project { draft.project_id = project.projectID }
+        // A heading in that project, such as a section Siri was asked to file the reminder under.
+        if draft.project_id != nil { draft.heading_id = heading }
         // A project decides the space; the server enforces it. An Inbox is a space's.
         if draft.project_id == nil { draft.space = (project.flatMap { $0.isInbox ? $0.space : nil } ?? space ?? Space.current).rawValue }
         if let note, !note.isEmpty { draft.description = note }

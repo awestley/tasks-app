@@ -12,6 +12,15 @@ import Combine
     }
     var tasks: [TodoTask] { allTasks.filter { $0.inSpace == space } }
     var projects: [Project] { allProjects.filter { $0.inSpace == space } }
+    /// This space's projects, without its lists.
+    var plainProjects: [Project] { projects.filter { !$0.isList } }
+    /// This space's lists, such as packing or gift lists.
+    var lists: [Project] { projects.filter(\.isList) }
+    /// Checked and all items of a project or list, for its pie.
+    func progress(for project: Project) -> (done: Int, total: Int) {
+        let items = allTasks.filter { $0.project_id == project.id }
+        return (items.filter(\.completed).count, items.count)
+    }
     @Published var profile: Profile?
     @Published var error: String?
     /// Set while the server cannot be reached, such as "Can't reach localhost:8004." Cleared by the next successful refresh.
@@ -154,6 +163,41 @@ import Combine
             try await self.refresh()
         }
     }
+    /// Reopens every checked item of a list, up to 100 per request.
+    func uncheckAll(in project: Project) async {
+        let checked = allTasks.filter { $0.project_id == project.id && $0.completed }
+        guard !checked.isEmpty else { return }
+        await perform {
+            var failed = 0
+            for start in stride(from: 0, to: checked.count, by: 100) {
+                let chunk = checked[start..<min(start + 100, checked.count)]
+                let body = try API.body(["tasks": chunk.map { ["task_id": $0.id, "version": $0.version] as [String: Any] }, "changes": ["completed": false]])
+                let outcome: BulkOutcome = try await self.api.request("/api/v1/tasks", method: "PATCH", body: body)
+                failed += outcome.failed
+            }
+            try await self.refresh()
+            if failed > 0 { throw APIError(message: failed == 1 ? "1 item changed on another device. Try again." : "\(failed) items changed on another device. Try again.") }
+        }
+    }
+    func createHeading(in project: Project, name: String) async {
+        await perform {
+            let _: Heading = try await self.api.request("/api/v1/projects/\(project.id)/headings", method: "POST", body: API.body(["name": name, "id": UUID().uuidString.lowercased()]))
+            try await self.refresh()
+        }
+    }
+    func renameHeading(_ heading: Heading, to name: String) async {
+        await perform {
+            let _: Heading = try await self.api.request("/api/v1/headings/\(heading.id)", method: "PATCH", body: API.body(["name": name]))
+            try await self.refresh()
+        }
+    }
+    /// Its tasks stay in the project, without a heading.
+    func deleteHeading(_ heading: Heading) async {
+        await perform {
+            try await self.api.send("/api/v1/headings/\(heading.id)", method: "DELETE")
+            try await self.refresh()
+        }
+    }
     func deleteMany(_ targets: [TodoTask]) async {
         await perform {
             do {
@@ -181,7 +225,7 @@ import Combine
     }
     func duplicate(_ task: TodoTask) async {
         await perform {
-            let copy = TaskDraft(title: task.title, description: task.description, project_id: task.project_id, due_date: task.due_date, due_time: task.due_time, time_zone: task.time_zone, reminder_minutes: task.reminder_minutes, priority: task.priority, labels: task.labels, checklist: task.checklist.map { ChecklistItem(title: $0.title, completed: $0.completed) }, recurrence: task.recurrence, alert_style: task.alert_style ?? "notification", space: task.inSpace.rawValue)
+            let copy = TaskDraft(title: task.title, description: task.description, project_id: task.project_id, heading_id: task.heading_id, due_date: task.due_date, due_time: task.due_time, time_zone: task.time_zone, reminder_minutes: task.reminder_minutes, priority: task.priority, labels: task.labels, checklist: task.checklist.map { ChecklistItem(title: $0.title, completed: $0.completed) }, recurrence: task.recurrence, alert_style: task.alert_style ?? "notification", space: task.inSpace.rawValue)
             try await self.save(copy, id: nil)
         }
     }

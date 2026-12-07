@@ -4,7 +4,8 @@ import UniformTypeIdentifiers
 
 // Apple's reminder schema intents. Siri offers the app for requests that name no app, such as
 // "Remind me to take out the trash", and changes or deletes tasks the way it does reminders.
-// The app keeps no images, sections or location reminders, so those are refused rather than dropped.
+// The app keeps no images or location reminders, so those are refused rather than dropped.
+// A list's sections are the headings of a project or list.
 
 @AppIntent(schema: .reminders.createReminder)
 struct CreateReminderIntent {
@@ -24,10 +25,12 @@ struct CreateReminderIntent {
     func perform() async throws -> some ReturnsValue<TaskEntity> {
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { throw $title.needsValueError("What's the reminder?") }
-        try Unsupported.check(images: images, location: locationTrigger, section: section)
-        let task = try await TaskActions.add(title: name, due: dueDate, reminder: nil, project: list, space: nil,
+        try Unsupported.check(images: images, location: locationTrigger)
+        // A section belongs to one list, which the task joins.
+        if let section, let list, list.id != section.list.id { throw APIError(message: "\(section.name) is in \(section.list.name), not \(list.name).") }
+        let task = try await TaskActions.add(title: name, due: dueDate, reminder: nil, project: section?.list ?? list, space: nil,
                                              note: note.map { String($0.characters) }, labels: tags, flagged: isFlagged,
-                                             recurrence: try recurrence.map(Recurrence.value), urls: urls)
+                                             recurrence: try recurrence.map(Recurrence.value), urls: urls, heading: section?.id)
         return .result(value: await TaskEntity.load([task], api: try SavedSession.require())[0])
     }
 }
@@ -104,7 +107,7 @@ struct DeleteRemindersIntent: DeleteIntent {
     }
 }
 
-/// "Create a list called groceries" makes a project in the space this device shows.
+/// "Create a list called groceries" makes a list in the space this device shows.
 @AppIntent(schema: .reminders.createList)
 struct CreateListIntent {
     static let supportedModes: IntentModes = .background
@@ -114,32 +117,49 @@ struct CreateListIntent {
     func perform() async throws -> some ReturnsValue<ProjectEntity> {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw $name.needsValueError("What should the list be called?") }
-        let body = try API.body(["id": UUID().uuidString.lowercased(), "name": trimmed, "space": Space.current.rawValue])
+        let body = try API.body(["id": UUID().uuidString.lowercased(), "name": trimmed, "space": Space.current.rawValue, "kind": "list"])
         let project: Project = try await SavedSession.require().request("/api/v1/projects", method: "POST", body: body)
         await TaskActions.refreshApp()
         return .result(value: ProjectEntity(project))
     }
 }
 
-/// The schema's list sections. The app has none, so the query finds nothing and a request with one is refused.
+/// The schema's list sections: a heading in a project or list, such as Clothes in a packing list.
 @AppEntity(schema: .reminders.section)
 struct SectionEntity {
     static let defaultQuery = SectionQuery()
+    /// The heading's ID.
     let id: String
     var name: String
     var list: ProjectEntity
-    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)", subtitle: "\(list.name)") }
+    init(id: String, name: String, list: ProjectEntity) {
+        self.id = id
+        self.name = name
+        self.list = list
+    }
 }
 
 struct SectionQuery: EntityStringQuery {
-    func entities(for identifiers: [String]) async throws -> [SectionEntity] { [] }
-    func entities(matching string: String) async throws -> [SectionEntity] { [] }
+    /// Every heading, in its project's order.
+    func all() async throws -> [SectionEntity] {
+        let projects: [Project] = try await SavedSession.require().request("/api/v1/projects")
+        return projects.flatMap { project in
+            project.sortedHeadings.map { SectionEntity(id: $0.id, name: $0.name, list: ProjectEntity(project)) }
+        }
+    }
+    func entities(for identifiers: [String]) async throws -> [SectionEntity] {
+        try await all().filter { identifiers.contains($0.id) }
+    }
+    func entities(matching string: String) async throws -> [SectionEntity] {
+        try await all().filter { $0.name.localizedStandardContains(string) }
+    }
+    func suggestedEntities() async throws -> [SectionEntity] { try await all() }
 }
 
 enum Unsupported {
-    static func check(images: [IntentFile] = [], location: LocationTriggerEntity? = nil, section: SectionEntity? = nil) throws {
+    static func check(images: [IntentFile] = [], location: LocationTriggerEntity? = nil) throws {
         if !images.isEmpty { throw APIError(message: "Tasks can't hold images.") }
         if location != nil { throw APIError(message: "Tasks can't remind you at a place.") }
-        if section != nil { throw APIError(message: "Projects don't have sections.") }
     }
 }
