@@ -232,3 +232,13 @@ A microphone button next to Add task on web, Mac and iPhone. Speech becomes a tr
 - Apple: macOS (`CODE_SIGNING_ALLOWED=NO`) and iOS Simulator builds succeed on a Mac with Xcode 27. The UI test `testVoiceDraftsAreReviewedBeforeAdding` passes through `scripts/test-ios.sh` on a throwaway simulator, using the `-voice-stub` launch argument for a fake transcript and parse.
 
 Not verified: a real microphone in any client, on-device transcription accuracy and the speech model download, the permission prompts on a real iPhone or Mac, real ElevenLabs or OpenAI transcription, parsing with a real Anthropic key (prompt quality on long rambles is untested), Safari's `audio/mp4` recording, recordings over a minute, and the Mac review sheet by eye. Xcode warns that the microphone permission call is deprecated; the replacement is not yet usable from Swift.
+
+## Lists and headings, December 7, 2026
+
+Lists (packing, meeting prep, gifts) are projects with `kind: "list"`, shown in their own Lists section on web, Mac and iPhone, each with a pie that fills as items are checked. List pages keep checked items in view, and Uncheck all resets them. Headings group tasks in any project or list, with a "..." menu to rename or delete and an add per heading. Migration `0010` adds `projects.kind`, the `headings` table and `tasks.heading_id`. MCP has `add_heading`, `update_heading` and `delete_heading`, and task and project tools take `heading_id` and `kind`. Siri's Create List makes a list, and reminder sections map to headings.
+
+- API: `tests/test_lists.py` (heading rules, bulk moves, deletes, privacy, a heading deleted on another device) and a new MCP test pass with the full suite, ruff and the OpenAPI snapshot. The migration upgrades, downgrades to 0009 and upgrades again on SQLite.
+- Web: build and unit tests (61, including `tests/unit/headings.test.ts`) pass. The full Playwright suite (40, including `tests/lists.spec.ts`) passes against a temporary backend.
+- A fresh review of the diff found no serious problems. Its findings (a task saved under a heading deleted elsewhere was refused, Undo after a move lost the heading, the web replica ordered the space and heading rules differently from the server) were fixed.
+
+Not verified: Apple builds and UI tests at the time of writing (see the PR for results), the pie and heading rows on Mac and iPhone by eye, Siri sections on a device, offline replay of heading changes, and reordering headings (the API takes `position`; no app offers it yet). A checked recurring item in a list stays visible next to its next occurrence, so that list's pie does not fill.

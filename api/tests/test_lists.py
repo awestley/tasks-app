@@ -104,7 +104,19 @@ def test_headings_are_private(workspace, client):
         ).status_code
         == 404
     )
+    # Another account's heading is treated as gone: the task is created without it.
     stranger = other_client.post(
         "/api/v1/tasks", json={"title": "T", "heading_id": clothes["id"]}, headers=other_headers
-    )
-    assert stranger.status_code == 404
+    ).json()
+    assert (stranger["heading_id"], stranger["project_id"]) == (None, None)
+
+
+def test_a_heading_deleted_elsewhere_does_not_lose_the_task(client):
+    packing = create(client, "projects", name="Packing", kind="list")
+    clothes = create(client, f"projects/{packing['id']}/headings", name="Clothes")
+    task = create(client, "tasks", title="Socks", project_id=packing["id"])
+    client.delete(f"/api/v1/headings/{clothes['id']}")
+    queued = create(client, "tasks", title="Hat", project_id=packing["id"], heading_id=clothes["id"])
+    assert (queued["project_id"], queued["heading_id"]) == (packing["id"], None)
+    edited = patch(client, task, heading_id=clothes["id"], title="Wool socks")
+    assert (edited["project_id"], edited["heading_id"], edited["title"]) == (packing["id"], None, "Wool socks")

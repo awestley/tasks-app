@@ -45,8 +45,8 @@ The Apple apps require iOS 27 and macOS 27.
   - Tasks are reminder entities (`.reminders.reminder`): labels are tags, priority 1 is flagged, and the project or the space's Inbox is the list. Projects and both Inboxes are list entities (`.reminders.list`, IDs `inbox-personal` and `inbox-work` for the Inboxes).
   - **Create Reminder** takes a title, list, note, tags, web addresses (saved as links), due date, repeat and flag. A due time reminds at that time. With only a title it reads dates and the rest out of it, as Add Task does.
   - **Update Reminder** changes the title, note, tags, due date, repeat, flag, list or done state, and adds links. Moving to a list in the other space moves the task there.
-  - **Delete Reminders** deletes tasks. **Create List** ("Create a list called groceries") makes a project in the space the device shows.
-  - Repeats are daily, weekly or monthly; any other rule is refused. The app keeps no images, sections or location reminders, so a request with one is refused rather than saved without it.
+  - **Delete Reminders** deletes tasks. **Create List** ("Create a list called groceries") makes a list in the space the device shows. Headings are section entities (`.reminders.section`), so Create Reminder can file a task under a heading of its list.
+  - Repeats are daily, weekly or monthly; any other rule is refused. The app keeps no images or location reminders, so a request with one is refused rather than saved without it.
   - Schema entities keep Apple's type names, so Shortcuts shows tasks as reminders and projects as lists.
 - Tasks are indexed in Spotlight as App Intents entities (`IndexedEntity`) with their notes, due date, project, space, labels, priority and done state, so Siri can find a task by what it says. Open tasks appear in Spotlight search; done ones stay in the index for Siri only. The app writes only tasks that changed since the last refresh, and clears the index when signing out or when the session ends.
 - Task rows and the open task are annotated with their entity (`appEntityIdentifier`), so Siri can act on the task on screen ("snooze this until tonight").

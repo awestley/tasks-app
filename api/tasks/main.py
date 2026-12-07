@@ -481,8 +481,10 @@ def create_task(data: TaskCreate, response: Response, user=Depends(authenticate)
 
 def insert_task(db, user, data):
     fields = data.model_dump(exclude={"id"})
-    if data.heading_id is not None:
-        heading = owned(db, Heading, data.heading_id, user)
+    # A heading deleted on another device before this task synced: keep the task, without the heading.
+    heading = found_heading(db, user, data.heading_id)
+    fields["heading_id"] = heading.id if heading else None
+    if heading:
         if data.project_id is not None and data.project_id != heading.project_id:
             raise HTTPException(422, "The heading is in another project")
         fields["project_id"] = heading.project_id
@@ -508,6 +510,12 @@ def next_date(value, recurrence, anchor_day=None):
     return date(year, month, min(anchor_day or value.day, calendar.monthrange(year, month)[1]))
 
 
+def found_heading(db, user, heading_id):
+    if heading_id is None:
+        return None
+    return db.scalar(select(Heading).where(Heading.id == heading_id, Heading.user_id == user.id))
+
+
 def place_under_heading(db, user, task, changes, validated):
     """A task's heading is always one of its project's. Giving only a heading moves the task to that project;
     moving it to another project, Inbox or the other space without a heading takes it out of its heading."""
@@ -515,9 +523,11 @@ def place_under_heading(db, user, task, changes, validated):
         if validated.project_id != task.project_id:
             validated.heading_id = None
         return
-    if validated.heading_id is None:
+    heading = found_heading(db, user, validated.heading_id)
+    if heading is None:
+        # Null, or a heading deleted on another device: the task keeps its project, without a heading.
+        validated.heading_id = None
         return
-    heading = owned(db, Heading, validated.heading_id, user)
     if "project_id" in changes and validated.project_id != heading.project_id:
         raise HTTPException(422, "The heading is in another project")
     if validated.project_id != heading.project_id:

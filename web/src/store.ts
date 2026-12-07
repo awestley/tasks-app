@@ -230,17 +230,20 @@ function overlay() {
         ...changes,
         updated_at: new Date(op.at).toISOString().replace("Z", ""),
       };
-      // As the server does: a heading alone moves the task into the heading's project.
-      if (changes.heading_id && changes.project_id === undefined) {
-        const owner = headingOwner(projects.values(), changes.heading_id);
-        if (owner) next.project_id = owner.id;
-      }
       // A project decides the space, and a new space alone leaves the project.
       const project = next.project_id ? projects.get(next.project_id) : null;
       if (project && spaceOf(project) !== spaceOf(next)) {
         if (changes.space && changes.project_id === undefined)
           next.project_id = null;
         else next.space = spaceOf(project);
+      }
+      // Then, as the server does: a heading alone moves the task into the heading's project and space.
+      if (changes.heading_id && changes.project_id === undefined) {
+        const owner = headingOwner(projects.values(), changes.heading_id);
+        if (owner) {
+          next.project_id = owner.id;
+          next.space = spaceOf(owner);
+        }
       }
       // Leaving the project without a new heading leaves the heading too.
       if (changes.heading_id === undefined && next.project_id !== t.project_id)

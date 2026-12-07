@@ -110,6 +110,16 @@ import {
 
 const COMPACT_BELOW = 480;
 
+/** The values an undo puts back. A move also clears the heading, so undoing it restores that too. */
+function undoValues(task: Task, changes: S.TaskChanges): S.TaskChanges {
+  const before = Object.fromEntries(
+    Object.keys(changes).map((k) => [k, task[k as keyof Task]]),
+  ) as S.TaskChanges;
+  if ("project_id" in changes || "space" in changes)
+    before.heading_id = task.heading_id ?? null;
+  return before;
+}
+
 export function App({ companion = false }: { companion?: boolean }) {
   const pc = usePc();
   const hosted = useHosted();
@@ -531,9 +541,7 @@ function Workspace({
     );
   }
   function patch(task: Task, changes: S.TaskChanges, message?: string) {
-    const before = Object.fromEntries(
-      Object.keys(changes).map((k) => [k, task[k as keyof Task]]),
-    ) as S.TaskChanges;
+    const before = undoValues(task, changes);
     S.patchTask(task.id, changes);
     if (message) notify(message, () => S.patchTask(task.id, before));
   }
@@ -629,9 +637,7 @@ function Workspace({
   ) {
     const steps = list.map((task) => {
       const after = changes(task);
-      const before = Object.fromEntries(
-        Object.keys(after).map((k) => [k, task[k as keyof Task]]),
-      ) as S.TaskChanges;
+      const before = undoValues(task, after);
       return { id: task.id, before, after };
     });
     for (const step of steps) S.patchTask(step.id, step.after);
