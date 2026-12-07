@@ -5,6 +5,7 @@ from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from datetime import date, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -255,6 +256,12 @@ def owned(db, model, resource_id, user):
     return result
 
 
+def record_moved(db, user_id, task_id, project_id, space, source, changes):
+    """An "edited" event for a task changed by a project or heading change rather than by its own PATCH."""
+    task = SimpleNamespace(id=task_id, project_id=project_id, space=space)
+    record(db, user_id, task, "edited", source, {"changes": changes})
+
+
 @api.get("/me", response_model=Profile)
 def me(user=Depends(authenticate)):
     return user
@@ -300,12 +307,44 @@ def existing(db, model, resource_id, user, response):
     return None
 
 
+GOAL_TASKS = {"final_task_id": "final task", "next_task_id": "next step"}
+
+
+def shape_goal(db, user, project, changes):
+    """Check a goal's final task and next step, and make a plain project an active goal when it gets an outcome
+    or a final task. An explicit state, null included, always wins."""
+    for name, label in GOAL_TASKS.items():
+        task_id = changes.get(name)
+        if task_id is not None and not db.scalar(
+            select(Task.id).where(Task.id == task_id, Task.user_id == user.id, Task.project_id == project.id)
+        ):
+            raise HTTPException(422, f"The {label} must be a task in this project")
+    becomes_goal = changes.get("outcome") or changes.get("final_task_id")
+    if becomes_goal and "state" not in changes and project.state is None:
+        project.state = "active"
+
+
+def release_goal_task(db, user_id, project_id, task_id):
+    """A task that is deleted or leaves its project stops being that goal's final task or next step. Returns
+    whether the project changed, so the caller can announce it after committing."""
+    if project_id is None:
+        return False
+    project = db.scalar(select(Project).where(Project.id == project_id, Project.user_id == user_id))
+    changed = False
+    for name in GOAL_TASKS:
+        if project is not None and getattr(project, name) == task_id:
+            setattr(project, name, None)
+            changed = True
+    return changed
+
+
 @api.post("/projects", response_model=ProjectOut, status_code=201)
 def create_project(data: ProjectCreate, response: Response, user=Depends(authenticate), db: Session = Depends(get_db)):
     fields = data.model_dump(exclude={"id"})
     if data.id and (found := existing(db, Project, str(data.id), user, response)):
         return found
     project = Project(user_id=user.id, **fields, **({"id": str(data.id)} if data.id else {}))
+    shape_goal(db, user, project, data.model_dump(exclude_unset=True))
     db.add(project)
     db.commit()
     events.publish(user.id, project_ref(project.id), "updated")
@@ -313,11 +352,27 @@ def create_project(data: ProjectCreate, response: Response, user=Depends(authent
 
 
 @api.patch("/projects/{project_id}", response_model=ProjectOut)
-def edit_project(project_id: str, data: ProjectPatch, user=Depends(authenticate), db: Session = Depends(get_db)):
+def edit_project(
+    project_id: str,
+    data: ProjectPatch,
+    user=Depends(authenticate),
+    source=Depends(event_source),
+    db: Session = Depends(get_db),
+):
     project = owned(db, Project, project_id, user)
-    for name, value in data.model_dump(exclude_unset=True).items():
+    changes = data.model_dump(exclude_unset=True)
+    for name, value in changes.items():
         setattr(project, name, value)
-    # A project's tasks are always in its space, so they move with it.
+    shape_goal(db, user, project, changes)
+    # A project's tasks are always in its space, so they move with it. RETURNING gives new values, so the old
+    # ones for the history are read first.
+    before = dict(
+        db.execute(
+            select(Task.id, Task.space).where(
+                Task.project_id == project.id, Task.user_id == user.id, Task.space != project.space
+            )
+        ).all()
+    )
     moved = db.execute(
         update(Task)
         .where(Task.project_id == project.id, Task.user_id == user.id, Task.space != project.space)
@@ -325,6 +380,9 @@ def edit_project(project_id: str, data: ProjectPatch, user=Depends(authenticate)
         .returning(Task.id, Task.version)
         .execution_options(synchronize_session=False)
     ).all()
+    for task_id, _ in moved:
+        changes = {"space": {"from": before.get(task_id), "to": project.space}}
+        record_moved(db, user.id, task_id, project.id, project.space, source, changes)
     db.commit()
     events.publish(user.id, project_ref(project.id), "updated")
     for task_id, version in moved:
@@ -333,14 +391,24 @@ def edit_project(project_id: str, data: ProjectPatch, user=Depends(authenticate)
 
 
 @api.delete("/projects/{project_id}", status_code=204)
-def delete_project(project_id: str, user=Depends(authenticate), db: Session = Depends(get_db)):
+def delete_project(
+    project_id: str, user=Depends(authenticate), source=Depends(event_source), db: Session = Depends(get_db)
+):
     project = owned(db, Project, project_id, user)
+    headings = dict(
+        db.execute(select(Task.id, Task.heading_id).where(Task.project_id == project.id, Task.user_id == user.id)).all()
+    )
     moved = db.execute(
         update(Task)
         .where(Task.project_id == project.id, Task.user_id == user.id)
         .values(project_id=None, heading_id=None, version=Task.version + 1, updated_at=now())
         .returning(Task.id, Task.version)
     ).all()
+    for task_id, _ in moved:
+        changes = {"project_id": {"from": project.id, "to": None}}
+        if headings.get(task_id):
+            changes["heading_id"] = {"from": headings[task_id], "to": None}
+        record_moved(db, user.id, task_id, None, project.space, source, changes)
     remove_links(db, "project", project.id)
     db.delete(project)
     db.commit()
@@ -408,7 +476,9 @@ def edit_heading(heading_id: str, data: HeadingPatch, user=Depends(authenticate)
 
 
 @api.delete("/headings/{heading_id}", status_code=204)
-def delete_heading(heading_id: str, user=Depends(authenticate), db: Session = Depends(get_db)):
+def delete_heading(
+    heading_id: str, user=Depends(authenticate), source=Depends(event_source), db: Session = Depends(get_db)
+):
     """Remove a heading. Its tasks stay in the project, without a heading."""
     heading = owned(db, Heading, heading_id, user)
     project_id = heading.project_id
@@ -416,9 +486,13 @@ def delete_heading(heading_id: str, user=Depends(authenticate), db: Session = De
         update(Task)
         .where(Task.heading_id == heading.id, Task.user_id == user.id)
         .values(heading_id=None, version=Task.version + 1, updated_at=now())
-        .returning(Task.id, Task.version)
+        .returning(Task.id, Task.version, Task.space)
         .execution_options(synchronize_session=False)
     ).all()
+    for task_id, _, space in moved:
+        changes = {"heading_id": {"from": heading.id, "to": None}}
+        record_moved(db, user.id, task_id, project_id, space, source, changes)
+    moved = [(task_id, version) for task_id, version, _ in moved]
     db.delete(heading)
     db.commit()
     events.publish(user.id, project_ref(project_id), "updated")
@@ -525,6 +599,8 @@ def insert_task(db, user, data, source="api"):
     task = Task(id=str(data.id) if data.id else uid(), user_id=user.id, **fields)
     db.add(task)
     record(db, user.id, task, "created", source, {"due_date": task.due_date and task.due_date.isoformat()})
+    if task.completed:
+        record(db, user.id, task, "completed", source, {"at": task.completed_at.isoformat()})
     if task.alert_style == "alarm":
         queue_sync(db, user.id, task.id, alarm=True)
     db.commit()
@@ -574,6 +650,9 @@ def mutate(db, user, task_id, data, source="api"):
     changes = data.model_dump(exclude_unset=True)
     version = changes.pop("version")
     undo = changes.pop("undo", None)
+    if task.version != version:
+        # Checked here as well as in the update, because the history and push count are built from this copy.
+        raise HTTPException(409, "This task changed on another device. Refresh and try again.")
     # Read the stored values without validating them, so a task that no longer passes can still be corrected.
     snapshot = {name: getattr(task, name) for name in TaskIn.model_fields}
     snapshot.update({k: v for k, v in changes.items() if k != "completed"})
@@ -659,14 +738,18 @@ def mutate(db, user, task_id, data, source="api"):
         record(db, user.id, successor, "created", source, {"recurring_from": task.id, "due_date": upcoming.isoformat()})
     if needs_sync:
         queue_sync(db, user.id, task.id, alarm=alarm)
+    left = validated.project_id != task.project_id and release_goal_task(db, user.id, task.project_id, task.id)
     if discard:
         queue_sync(db, user.id, discard.id, alarm=discard.alert_style == "alarm")
         remove_links(db, "task", discard.id)
         record(db, user.id, discard, "deleted", source, {"title": discard.title, "undo": True})
         db.delete(discard)
+    old_project = task.project_id
     db.commit()
     db.refresh(task)
     events.publish(user.id, task_ref(task.id), "updated", task.version)
+    if left:
+        events.publish(user.id, project_ref(old_project), "updated")
     if discard:
         events.publish(user.id, task_ref(discard.id), "deleted")
     if successor:
@@ -774,8 +857,11 @@ def remove_task(db, user, task_id, version, source="api"):
         raise HTTPException(409, "This task changed on another device. Refresh and try again.")
     remove_links(db, "task", task_id)
     record(db, user.id, task, "deleted", source, {"title": task.title, "completed": task.completed})
+    released = release_goal_task(db, user.id, task.project_id, task_id)
     db.commit()
     events.publish(user.id, task_ref(task_id), "deleted")
+    if released:
+        events.publish(user.id, project_ref(task.project_id), "updated")
 
 
 @api.delete("/tasks/{task_id}", status_code=204)

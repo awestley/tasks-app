@@ -17,9 +17,12 @@ def test_upgrade_fresh_database_and_repeated_start(tmp_path):
     assert "kind" in {c["name"] for c in inspect(engine).get_columns("projects")}
     assert "heading_id" in {c["name"] for c in inspect(engine).get_columns("tasks")}
     assert "push_count" in {c["name"] for c in inspect(engine).get_columns("tasks")}
-    assert {"task_events", "planning_settings"} <= set(inspect(engine).get_table_names())
+    assert {"task_events", "planning_settings", "plan_drafts", "followups"} <= set(inspect(engine).get_table_names())
+    assert {"outcome", "state", "next_task_id"} <= {c["name"] for c in inspect(engine).get_columns("projects")}
+    assert {"cue", "effort_minutes", "origin"} <= {c["name"] for c in inspect(engine).get_columns("tasks")}
+    assert {"mode", "proposal"} <= {c["name"] for c in inspect(engine).get_columns("agent_runs")}
     with engine.connect() as connection:
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0011"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0013"
     engine.dispose()
 
 
@@ -171,3 +174,74 @@ def test_0011_adds_history_without_touching_tasks_or_deliveries(tmp_path):
         assert connection.execute(text("SELECT id FROM reminder_deliveries")).scalars().all() == ["d"]
         command.upgrade(config, "head")
     engine.dispose()
+
+
+def test_0012_and_0013_keep_existing_data_and_downgrade(tmp_path):
+    engine = create_engine("sqlite:///" + str(tmp_path / "goals.db"))
+    event.listen(engine, "connect", lambda connection, _: connection.execute("PRAGMA foreign_keys=ON"))
+    config = migration_config()
+    with engine.begin() as connection:
+        config.attributes["connection"] = connection
+        command.upgrade(config, "0011")
+        connection.execute(
+            text("INSERT INTO users (id,apple_sub,email,name,created_at) VALUES ('u','a','e','n','2026-10-26')")
+        )
+        connection.execute(
+            text("INSERT INTO projects (id,user_id,name,color,created_at) VALUES ('p','u','P','#000000','2026-10-26')")
+        )
+        connection.execute(
+            text(
+                "INSERT INTO tasks (id,user_id,project_id,title,description,priority,labels,checklist,completed,"
+                "created_at,updated_at,version,time_zone) "
+                "VALUES ('t','u','p','T','',4,'[]','[]',0,'2026-10-26','2026-10-26',3,'UTC')"
+            )
+        )
+        connection.execute(text("INSERT INTO push_subscriptions VALUES ('s','u','i','apns','n','{}','2026-10-26')"))
+        connection.execute(
+            text(
+                "INSERT INTO reminder_deliveries (id,task_id,subscription_id,kind,key,scheduled_for,status,attempts,"
+                "next_attempt) VALUES ('d','t','s','reminder','reminder:t:1','2099-10-30 18:45:00','sent',1,'2026-10-26')"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO notification_settings (user_id,summary_zone,time_sensitive_priority,updated_at) "
+                "VALUES ('u','UTC',1,'2026-10-26')"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO agent_runs (id,user_id,task_id,instruction,status,summary,actions,created_at) "
+                "VALUES ('r','u','t','','done','','[]','2026-10-26')"
+            )
+        )
+        command.upgrade(config, "head")
+        assert connection.execute(text("SELECT state, next_task_id FROM projects")).one() == (None, None)
+        assert connection.execute(text("SELECT version, cue, effort_minutes FROM tasks")).one() == (3, None, None)
+        assert connection.execute(text("SELECT followups FROM notification_settings")).scalar() == "{}"
+        assert connection.execute(text("SELECT mode FROM agent_runs")).scalar() == "flesh_out"
+        assert connection.execute(text("SELECT id FROM reminder_deliveries")).scalars().all() == ["d"]
+        command.downgrade(config, "0011")
+        assert "cue" not in {c["name"] for c in inspect(connection).get_columns("tasks")}
+        assert "outcome" not in {c["name"] for c in inspect(connection).get_columns("projects")}
+        assert not {"plan_drafts", "followups"} & set(inspect(connection).get_table_names())
+        assert connection.execute(text("SELECT id FROM reminder_deliveries")).scalars().all() == ["d"]
+        command.upgrade(config, "head")
+    engine.dispose()
+
+
+def test_migrations_match_the_models(tmp_path):
+    from alembic.autogenerate import compare_metadata
+    from alembic.migration import MigrationContext
+
+    from tasks.db import Base
+
+    engine = create_engine("sqlite:///" + str(tmp_path / "models.db"))
+    upgrade_local_database(engine)
+    with engine.connect() as connection:
+        differences = compare_metadata(MigrationContext.configure(connection), Base.metadata)
+    engine.dispose()
+    # SQLite reflects 0010's in-place heading_id foreign key without its ON DELETE, so it shows as changed.
+    heading_key = [d for d in differences if d[0] in {"add_fk", "remove_fk"} and d[1].table.name == "tasks"]
+    assert len(heading_key) <= 2
+    assert [d for d in differences if d not in heading_key] == []

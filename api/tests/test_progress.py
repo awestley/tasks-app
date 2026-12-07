@@ -175,3 +175,41 @@ def test_agent_credential_is_recorded_as_agent(client, workspace):
     headers = {"Authorization": "Bearer " + token, "X-Tasks-Client": "mcp"}
     patch(client, task, headers=headers, priority=2)
     assert history(client, task["id"])[0]["source"] == "agent"
+
+
+def test_project_and_heading_changes_record_moved_tasks(client):
+    project = client.post("/api/v1/projects", json={"name": "Clients", "space": "work"}).json()
+    heading = client.post(f"/api/v1/projects/{project['id']}/headings", json={"name": "Contracts"}).json()
+    task = add(client, "Send the NDA", heading_id=heading["id"])
+    client.patch(f"/api/v1/projects/{project['id']}", json={"space": "personal"}, headers=WEB)
+    moved = history(client, task["id"])[0]
+    assert (moved["kind"], moved["space"], moved["source"]) == ("edited", "personal", "web")
+    assert moved["data"]["changes"] == {"space": {"from": "work", "to": "personal"}}
+    other = add(client, "Countersign", heading_id=heading["id"])
+    assert client.delete(f"/api/v1/headings/{heading['id']}").status_code == 204
+    assert history(client, task["id"])[0]["data"]["changes"] == {"heading_id": {"from": heading["id"], "to": None}}
+    second = client.post(f"/api/v1/projects/{project['id']}/headings", json={"name": "Signed"}).json()
+    patch(client, client.get(f"/api/v1/tasks/{other['id']}").json(), heading_id=second["id"])
+    assert client.delete(f"/api/v1/projects/{project['id']}").status_code == 204
+    dropped = history(client, task["id"])[0]
+    assert dropped["project_id"] is None
+    assert dropped["data"]["changes"] == {"project_id": {"from": project["id"], "to": None}}
+    assert history(client, other["id"])[0]["data"]["changes"] == {
+        "project_id": {"from": project["id"], "to": None},
+        "heading_id": {"from": second["id"], "to": None},
+    }
+    assert client.get(f"/api/v1/tasks/{task['id']}").json()["version"] == 4
+
+
+def test_restoring_a_completed_task_records_its_completion(client):
+    task = add(client, "Restored", completed=True, completed_at="2026-12-01T10:00:00Z")
+    assert [e["kind"] for e in reversed(history(client, task["id"]))] == ["created", "completed"]
+
+
+def test_a_stale_version_records_nothing(client):
+    task = add(client, "Pay rent", due_date="2026-12-07")
+    patch(client, task, due_date="2026-12-08")
+    stale = client.patch(f"/api/v1/tasks/{task['id']}", json={"version": task["version"], "due_date": "2026-12-09"})
+    assert stale.status_code == 409
+    assert [e["kind"] for e in history(client, task["id"])] == ["rescheduled", "created"]
+    assert client.get(f"/api/v1/tasks/{task['id']}").json()["push_count"] == 1
