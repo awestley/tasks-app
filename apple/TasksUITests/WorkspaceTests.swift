@@ -481,14 +481,17 @@ final class WorkspaceTests: XCTestCase {
         _ = try await request("/auth/dev", method: "POST")
         let before = (try? await request("/api/v1/planning/settings") as? [String: Any])?["phase"] as? Int ?? 0
         _ = try await request("/api/v1/planning/settings", method: "PUT", body: ["phase": 2])
+        // Put the phase back even when an assertion stops the test. tearDown deletes the test's tasks.
+        addTeardownBlock { _ = try? await self.request("/api/v1/planning/settings", method: "PUT", body: ["phase": before]) }
         let goalName = "\(taskTitle) goal"
         let project = try await request("/api/v1/projects", method: "POST", body: ["name": goalName, "color": "#2563eb", "space": "personal"]) as! [String: Any]
         let projectID = try XCTUnwrap(project["id"] as? String)
+        addTeardownBlock { _ = try? await self.request("/api/v1/projects/\(projectID)", method: "DELETE") }
         let step = try await request("/api/v1/tasks", method: "POST", body: ["title": "\(taskTitle) draft the outline", "project_id": projectID]) as! [String: Any]
         let final = try await request("/api/v1/tasks", method: "POST", body: ["title": "\(taskTitle) send the report", "project_id": projectID]) as! [String: Any]
         _ = try await request("/api/v1/tasks", method: "POST", body: ["title": "\(taskTitle) hear back", "due_date": today, "labels": ["waiting"], "space": "personal"])
         _ = try await request("/api/v1/projects/\(projectID)", method: "PATCH", body: [
-            "outcome": "The report is sent", "why": "So the client can decide", "final_task_id": final["id"] as! String, "next_task_id": step["id"] as! String])
+            "state": "active", "outcome": "The report is sent", "why": "So the client can decide", "final_task_id": final["id"] as! String, "next_task_id": step["id"] as! String])
         // The app signs in with a session of its own.
         _ = try await request("/auth/logout", method: "POST")
         let app = try await signedInApp()
@@ -509,7 +512,5 @@ final class WorkspaceTests: XCTestCase {
         // The final task is now the next step.
         XCTAssertTrue(app.buttons["Complete \(taskTitle) send the report"].waitForExistence(timeout: 10), app.debugDescription)
 
-        _ = try await request("/api/v1/projects/\(projectID)", method: "DELETE")
-        _ = try await request("/api/v1/planning/settings", method: "PUT", body: ["phase": before])
     }
 }

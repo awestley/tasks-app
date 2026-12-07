@@ -31,8 +31,11 @@ struct Project: Codable, Identifiable, Hashable {
     var sortedHeadings: [Heading] { headings ?? [] }
     /// "list" or "project", for interface copy.
     var noun: String { isList ? "list" : "project" }
-    /// An active goal, planned with deep think. Plain projects have no state; someday and dropped goals show nowhere new.
-    var isGoal: Bool { !isList && state == "active" }
+    /// A goal has a state; plain projects have none. The server sets active when an outcome or final task is set.
+    var isGoal: Bool { !isList && state != nil }
+    /// Only active goals put a next step in Today. Someday and dropped goals show only on their own page.
+    var isActiveGoal: Bool { isGoal && state == "active" }
+    var outcomeLine: String? { outcome.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } }
     var whyLine: String? { why.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } }
 }
 /// Groups the tasks of a project or list, such as Clothes in a packing list.

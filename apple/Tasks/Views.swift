@@ -799,9 +799,12 @@ struct WorkspaceView: View {
                             Section {
                                 ForEach(steps, id: \.task.id) { step in taskRow(step.task, goalLine: step.goal) }
                             } header: { listSectionHeader("Next steps") }
-                            Section {
-                                ForEach(filtered.filter { !stepIDs.contains($0.id) }) { task in taskRow(task) }
-                            } header: { listSectionHeader("Today") }
+                            let rest = filtered.filter { !stepIDs.contains($0.id) }
+                            if !rest.isEmpty {
+                                Section {
+                                    ForEach(rest) { task in taskRow(task) }
+                                } header: { listSectionHeader("Today") }
+                            }
                         } else {
                             ForEach(filtered) { task in taskRow(task) }
                         }
@@ -1031,12 +1034,12 @@ struct SpacePicker: View {
         }
     }
 }
-/// Title, description and details of a task row.
 /// What a task row adds once the plan shows: the goal line for a next step in Today, and the final task's mark.
 struct PlanMarks {
     var goalLine: Project?
     var isFinal = false
 }
+/// Title, description and details of a task row.
 struct TaskSummary: View {
     let task: TodoTask
     let today: String
@@ -1102,6 +1105,7 @@ struct TaskMenu: View {
         // Opens the task, whose Stuck section offers the three choices.
         if store.showsPlan && task.isStuck { Button(action: edit) { Label("Stuck...", systemImage: "lifepreserver") } }
         Button(action: goToProject) { Label("Go to project", systemImage: "list.bullet.indent") }
+        GoalStepItems(task: task)
         Button { Task { await store.toggle(task) } } label: {
             Label(task.completed ? "Restore" : "Complete", systemImage: task.completed ? "arrow.uturn.backward.circle" : "checkmark.circle")
         }
@@ -1397,9 +1401,28 @@ struct ProjectEditorView: View {
     @State private var color = "#2563eb"
     @State private var space = Space.personal
     @State private var kind = "project"
+    /// Deep think: "" for a plain project, or active, someday or dropped.
+    @State private var goalState = ""
+    @State private var outcome = ""
+    @State private var why = ""
     @State private var confirmDelete = false
     /// "list" or "project", for the copy.
     var noun: String { kind == "list" ? "list" : "project" }
+    /// Only the goal fields that changed, so another client's edit is not overwritten.
+    var goalChanges: [String: Any] {
+        guard kind == "project" && store.showsPlan else { return [:] }
+        var fields: [String: Any] = [:]
+        func text(_ value: String) -> Any {
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? NSNull() : trimmed
+        }
+        if goalState != (project?.state ?? "") { fields["state"] = goalState.isEmpty ? NSNull() : goalState }
+        if !goalState.isEmpty {
+            if outcome.trimmingCharacters(in: .whitespacesAndNewlines) != (project?.outcome ?? "") { fields["outcome"] = text(outcome) }
+            if why.trimmingCharacters(in: .whitespacesAndNewlines) != (project?.why ?? "") { fields["why"] = text(why) }
+        }
+        return fields
+    }
     var body: some View {
         NavigationStack {
             Form {
@@ -1411,6 +1434,20 @@ struct ProjectEditorView: View {
                 Picker("Color", selection: $color) {
                     ForEach(["#2563eb", "#9eafa0", "#ceae7b", "#c98277", "#7babc1"], id: \.self) { value in
                         Label(value, systemImage: "circle.fill").foregroundStyle(Color(hex: value)).tag(value)
+                    }
+                }
+                if kind == "project" && store.showsPlan {
+                    Section("Goal") {
+                        Picker("Goal", selection: $goalState) {
+                            Text("Not a goal").tag("")
+                            Text("Active").tag("active")
+                            Text("Someday").tag("someday")
+                            Text("Dropped").tag("dropped")
+                        }
+                        if !goalState.isEmpty {
+                            TextField("Done when", text: $outcome, axis: .vertical)
+                            TextField("Why", text: $why, axis: .vertical)
+                        }
                     }
                 }
                 Section {
@@ -1425,7 +1462,9 @@ struct ProjectEditorView: View {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Save \(noun)") { Task { await store.perform {
-                            let _: Project = try await store.api.request(project.map { "/api/v1/projects/\($0.id)" } ?? "/api/v1/projects", method: project == nil ? "POST" : "PATCH", body: API.body(["name": name, "color": color, "space": space.rawValue, "kind": kind]))
+                            var fields: [String: Any] = ["name": name, "color": color, "space": space.rawValue, "kind": kind]
+                            fields.merge(goalChanges) { $1 }
+                            let _: Project = try await store.api.request(project.map { "/api/v1/projects/\($0.id)" } ?? "/api/v1/projects", method: project == nil ? "POST" : "PATCH", body: API.body(fields))
                             try await store.refresh(); dismiss()
                         } } }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || store.busy)
                     }
@@ -1435,6 +1474,7 @@ struct ProjectEditorView: View {
             .onAppear {
                 name = project?.name ?? ""; color = project?.color ?? "#2563eb"; space = project?.inSpace ?? store.space
                 kind = project.map { $0.isList ? "list" : "project" } ?? newKind
+                goalState = project?.state ?? ""; outcome = project?.outcome ?? ""; why = project?.why ?? ""
             }
             .confirmationDialog(kind == "list" ? "Delete this list? Its items will move to Inbox." : "Delete this project? Its tasks will move to Inbox.", isPresented: $confirmDelete) {
                 Button("Delete \(noun)", role: .destructive) { if let project { Task { await store.perform {
@@ -1488,6 +1528,18 @@ struct SettingsView: View {
                     Picker("Appearance", selection: $appearance) {
                         ForEach(Appearance.allCases) { Text($0.label).tag($0) }
                     }
+                }
+                Section {
+                    Picker("Planning", selection: Binding(get: { store.planningPhase }, set: { value in Task { await store.setPlanningPhase(value) } })) {
+                        Text("History only").tag(0)
+                        Text("Goals in Claude").tag(1)
+                        Text("Plans in the app").tag(2)
+                        Text("Follow-ups").tag(3)
+                    }
+                } header: {
+                    Text("Planning")
+                } footer: {
+                    Text("Plans in the app shows each goal's next step in Today, its progress, and Stuck on tasks pushed back 3 times.")
                 }
                 Section("Reminders & notifications") {
                     Text("Set a due time and reminder on a task, then enable notifications on each device.").font(.caption)
@@ -1635,7 +1687,8 @@ struct AgentSection: View {
     func load() async {
         guard let value: AgentAvailability = try? await store.api.request("/api/v1/agent"), value.available else { return }
         let runs: [AgentRun] = (try? await store.api.request("/api/v1/tasks/\(taskID)/agent-runs")) ?? []
-        run = runs.first
+        // Stuck runs show in their own section.
+        run = runs.first { ($0.mode ?? "flesh_out") == "flesh_out" }
         availability = value
         if run?.active == true { await follow() }
     }

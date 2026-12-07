@@ -67,6 +67,8 @@ import Combine
         profile = nil
         allTasks = []
         allProjects = []
+        planningPhase = 0
+        completionLine = nil
         unreachable = nil
         error = nil
     }
@@ -77,6 +79,8 @@ import Combine
         profile = nil
         allTasks = []
         allProjects = []
+        planningPhase = 0
+        completionLine = nil
         unreachable = nil
         error = "Your session has ended. Sign in again."
     }
@@ -91,7 +95,7 @@ import Combine
               url.path.isEmpty, url.user == nil, url.password == nil,
               url.scheme == "https" || (url.scheme == "http" && ["localhost", "127.0.0.1"].contains(host))
         else { throw APIError(message: "Enter an HTTPS origin without a path, such as https://tasks.example.com.") }
-        if self.server != value { profile = nil; allTasks = []; allProjects = []; unreachable = nil }
+        if self.server != value { profile = nil; allTasks = []; allProjects = []; planningPhase = 0; completionLine = nil; unreachable = nil }
         self.server = value
         UserDefaults.standard.set(value, forKey: "serverURL")
     }
@@ -253,6 +257,8 @@ import Combine
         profile = nil
         allTasks = []
         allProjects = []
+        planningPhase = 0
+        completionLine = nil
         unreachable = nil
     }
     func deleteAccount() async throws {
