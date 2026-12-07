@@ -1289,7 +1289,7 @@
           "Progress"
         ],
         "summary": "Progress",
-        "description": "Deep think's baseline figures for the last `days` days, for each space (or one): how long completed\ntasks took from creation (median, and the share done within 1 and 3 days), by project; how many open tasks\nwere pushed to a later day 3 or more times; the 10 most-pushed open tasks; and completions per day in\n`time_zone`. Recurring tasks are left out of the completion times. `recording_since` is when the event log\nstarted; push counts only cover changes since then.",
+        "description": "Deep think's baseline figures for the last `days` days, for each space (or one): how long completed\ntasks took from creation (median, and the share done within 1 and 3 days), by project; how many open tasks\nwere pushed to a later day 3 or more times; the 10 most-pushed open tasks; and completions per day in\n`time_zone`, over whole days in `time_zone`. Recurring tasks are left out of the completion figures. `recording_since` is when the event log\nstarted; push counts only cover changes since then.",
         "operationId": "progress_api_v1_progress_get",
         "security": [
           {

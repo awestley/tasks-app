@@ -5,6 +5,7 @@ from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from datetime import date, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -255,6 +256,12 @@ def owned(db, model, resource_id, user):
     return result
 
 
+def record_moved(db, user_id, task_id, project_id, space, source, changes):
+    """An "edited" event for a task changed by a project or heading change rather than by its own PATCH."""
+    task = SimpleNamespace(id=task_id, project_id=project_id, space=space)
+    record(db, user_id, task, "edited", source, {"changes": changes})
+
+
 @api.get("/me", response_model=Profile)
 def me(user=Depends(authenticate)):
     return user
@@ -313,11 +320,25 @@ def create_project(data: ProjectCreate, response: Response, user=Depends(authent
 
 
 @api.patch("/projects/{project_id}", response_model=ProjectOut)
-def edit_project(project_id: str, data: ProjectPatch, user=Depends(authenticate), db: Session = Depends(get_db)):
+def edit_project(
+    project_id: str,
+    data: ProjectPatch,
+    user=Depends(authenticate),
+    source=Depends(event_source),
+    db: Session = Depends(get_db),
+):
     project = owned(db, Project, project_id, user)
     for name, value in data.model_dump(exclude_unset=True).items():
         setattr(project, name, value)
-    # A project's tasks are always in its space, so they move with it.
+    # A project's tasks are always in its space, so they move with it. RETURNING gives new values, so the old
+    # ones for the history are read first.
+    before = dict(
+        db.execute(
+            select(Task.id, Task.space).where(
+                Task.project_id == project.id, Task.user_id == user.id, Task.space != project.space
+            )
+        ).all()
+    )
     moved = db.execute(
         update(Task)
         .where(Task.project_id == project.id, Task.user_id == user.id, Task.space != project.space)
@@ -325,6 +346,9 @@ def edit_project(project_id: str, data: ProjectPatch, user=Depends(authenticate)
         .returning(Task.id, Task.version)
         .execution_options(synchronize_session=False)
     ).all()
+    for task_id, _ in moved:
+        changes = {"space": {"from": before.get(task_id), "to": project.space}}
+        record_moved(db, user.id, task_id, project.id, project.space, source, changes)
     db.commit()
     events.publish(user.id, project_ref(project.id), "updated")
     for task_id, version in moved:
@@ -333,14 +357,24 @@ def edit_project(project_id: str, data: ProjectPatch, user=Depends(authenticate)
 
 
 @api.delete("/projects/{project_id}", status_code=204)
-def delete_project(project_id: str, user=Depends(authenticate), db: Session = Depends(get_db)):
+def delete_project(
+    project_id: str, user=Depends(authenticate), source=Depends(event_source), db: Session = Depends(get_db)
+):
     project = owned(db, Project, project_id, user)
+    headings = dict(
+        db.execute(select(Task.id, Task.heading_id).where(Task.project_id == project.id, Task.user_id == user.id)).all()
+    )
     moved = db.execute(
         update(Task)
         .where(Task.project_id == project.id, Task.user_id == user.id)
         .values(project_id=None, heading_id=None, version=Task.version + 1, updated_at=now())
         .returning(Task.id, Task.version)
     ).all()
+    for task_id, _ in moved:
+        changes = {"project_id": {"from": project.id, "to": None}}
+        if headings.get(task_id):
+            changes["heading_id"] = {"from": headings[task_id], "to": None}
+        record_moved(db, user.id, task_id, None, project.space, source, changes)
     remove_links(db, "project", project.id)
     db.delete(project)
     db.commit()
@@ -408,7 +442,9 @@ def edit_heading(heading_id: str, data: HeadingPatch, user=Depends(authenticate)
 
 
 @api.delete("/headings/{heading_id}", status_code=204)
-def delete_heading(heading_id: str, user=Depends(authenticate), db: Session = Depends(get_db)):
+def delete_heading(
+    heading_id: str, user=Depends(authenticate), source=Depends(event_source), db: Session = Depends(get_db)
+):
     """Remove a heading. Its tasks stay in the project, without a heading."""
     heading = owned(db, Heading, heading_id, user)
     project_id = heading.project_id
@@ -416,9 +452,13 @@ def delete_heading(heading_id: str, user=Depends(authenticate), db: Session = De
         update(Task)
         .where(Task.heading_id == heading.id, Task.user_id == user.id)
         .values(heading_id=None, version=Task.version + 1, updated_at=now())
-        .returning(Task.id, Task.version)
+        .returning(Task.id, Task.version, Task.space)
         .execution_options(synchronize_session=False)
     ).all()
+    for task_id, _, space in moved:
+        changes = {"heading_id": {"from": heading.id, "to": None}}
+        record_moved(db, user.id, task_id, project_id, space, source, changes)
+    moved = [(task_id, version) for task_id, version, _ in moved]
     db.delete(heading)
     db.commit()
     events.publish(user.id, project_ref(project_id), "updated")
@@ -525,6 +565,8 @@ def insert_task(db, user, data, source="api"):
     task = Task(id=str(data.id) if data.id else uid(), user_id=user.id, **fields)
     db.add(task)
     record(db, user.id, task, "created", source, {"due_date": task.due_date and task.due_date.isoformat()})
+    if task.completed:
+        record(db, user.id, task, "completed", source, {"at": task.completed_at.isoformat()})
     if task.alert_style == "alarm":
         queue_sync(db, user.id, task.id, alarm=True)
     db.commit()
@@ -574,6 +616,9 @@ def mutate(db, user, task_id, data, source="api"):
     changes = data.model_dump(exclude_unset=True)
     version = changes.pop("version")
     undo = changes.pop("undo", None)
+    if task.version != version:
+        # Checked here as well as in the update, because the history and push count are built from this copy.
+        raise HTTPException(409, "This task changed on another device. Refresh and try again.")
     # Read the stored values without validating them, so a task that no longer passes can still be corrected.
     snapshot = {name: getattr(task, name) for name in TaskIn.model_fields}
     snapshot.update({k: v for k, v in changes.items() if k != "completed"})
