@@ -307,3 +307,13 @@ Verified in the cloud:
 
 Not verified: PostgreSQL, and the migrations on the owner's real `api/tasks.db` (back it up first).
 
+## Deep think follow-ups, December 7, 2026
+
+Added Phase 3 follow-ups: start checks, stuck, almost done and a daily check-in, with notification answers on Apple and web, back-off after 3 unanswered in a row, and check-in time and per-kind settings. Built on the schema branch (migration 0013 holds the `followups` table and settings columns).
+
+- API: 19 new tests in `api/tests/test_followups.py` with the in-process APNs fake: each kind's timing and text, phase gating, a follow-up replacing the reminder at the same moment (including ticks up to a day later), stuck at 09:00 for date-only tasks and once per 3 pushes, almost done only after a step is done and dropped when no longer true, check-in counts per space, answers (done, not_today, started, opened, ownership, refused answers, first answer stands), pause after 3 ignored, the one-time paused note on every device, resume, and settings that keep follow-up fields when an older client saves. Full API suite: 348 passed, 1 skipped. OpenAPI snapshot regenerated.
+- Web: production build, and 71 unit tests including new service worker tests for follow-up buttons, answers, the failure fallback and opening Today for a check-in.
+- A separate review of the diff found and fixed: a replaced reminder going out 2 hours later, an earlier stuck follow-up suppressing a start check, the paused note reaching only one device, almost done firing on a freshly planned goal, resume alone turning a kind on, and later answers overwriting the first.
+
+Not verified: the Apple changes were not compiled (written in a Linux container without Xcode), the iOS settings UI test was not run, live Web Push and APNs delivery of the new categories and actions (APNs credentials are not set up), how many buttons each browser shows, the web settings layout in a browser, and Playwright tests. The Apple settings screen saves `checkin_time` and every kind's on/off from its loaded copy, so a stale screen can undo a change made on another device, as it already can for the summary settings. Several follow-ups of one kind sent at the same moment count separately toward the pause.
+
