@@ -587,7 +587,7 @@ struct WorkspaceView: View {
         headingName = heading?.name ?? ""
         headingPrompt = HeadingPrompt(project: project, heading: heading)
     }
-    func saveHeading(_ prompt: HeadingPrompt) {
+    fileprivate func saveHeading(_ prompt: HeadingPrompt) {
         let name = headingName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
         if let heading = prompt.heading {
