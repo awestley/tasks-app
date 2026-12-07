@@ -261,3 +261,11 @@ A second review found and fixed: the migration above; a queued move merged into 
 - The placeholder bundle ids were replaced with `com.westley.tasks` everywhere, Debug builds included. Existing dev installs had a different bundle id, so they start with no server URL or sign-in.
 
 Not verified: signing, the TestFlight upload and notarization. The Mac used had no account in Xcode and no App Store Connect API key, so archiving stopped at "No Accounts".
+
+## Old build cleanup, December 7, 2026
+
+`scripts/clean-builds.sh` removes older Tasks archives, stale DerivedData, build output in other worktrees, stray app copies and old start.sh logs, keeping the newest build. `scripts/start.sh` now runs it after building.
+
+Verified on the owner's Mac: a dry run, then a real run that removed three empty Xcode DerivedData folders and build output in two idle worktrees (355 MB). It kept the 0.3.0 (122) archives, the marked release worktree, the main checkout's builds and `~/Applications/Tasks.app`. Archive selection was also checked with a dry run against made-up archives under a temporary home folder: older build numbers were listed for removal per app, across the old and new bundle ids, and other apps' archives were left out.
+
+Not verified: removal of stray app copies (none existed), removal of real older archives (none existed), and `scripts/start.sh` calling the script end to end.
