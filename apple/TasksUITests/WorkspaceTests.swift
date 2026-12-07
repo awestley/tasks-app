@@ -469,8 +469,20 @@ final class WorkspaceTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(300))
         }
         XCTAssertEqual(saved["summary_time"] as? String, "08:00")
+        // The daily check-in starts at 17:00 when turned on.
+        let checkin = app.switches.matching(NSPredicate(format: "identifier == %@ OR label == %@", "followUpCheckin", "Daily check-in")).firstMatch
+        if !checkin.exists || !checkin.isHittable { app.swipeUp() }
+        XCTAssertTrue(checkin.waitForExistence(timeout: 5), app.debugDescription)
+        let checkinSwitch = checkin.switches.firstMatch
+        (checkinSwitch.exists ? checkinSwitch : checkin).tap()
+        for _ in 0..<10 {
+            saved = try await request("/api/v1/notifications/settings") as! [String: Any]
+            if saved["checkin_time"] as? String != nil { break }
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        XCTAssertEqual(saved["checkin_time"] as? String, "17:00")
         let remove = app.buttons["Remove local session"]
-        if !remove.exists || !remove.isHittable { app.swipeDown() }
+        for _ in 0..<3 where !remove.exists || !remove.isHittable { app.swipeDown() }
         remove.tap()
         XCTAssertTrue(app.textFields["Your server URL"].waitForExistence(timeout: 5))
     }

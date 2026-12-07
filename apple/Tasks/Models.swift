@@ -102,6 +102,47 @@ struct NotificationPreferences: Codable, Equatable {
     var summary_zone = TimeZone.current.identifier
     var overdue_minutes: Int?
     var time_sensitive_priority = 1
+    /// Daily check-in time in summary_zone; nil turns the check-in off.
+    var checkin_time: String?
+    /// Follow-up kinds (start, stuck, almost, checkin). nil from a server without follow-ups.
+    var followups: [String: FollowUpPreference]?
+    /// Read only: follow-ups are sent from planning phase 3.
+    var followups_active: Bool?
+    enum CodingKeys: String, CodingKey {
+        case summary_time, summary_zone, overdue_minutes, time_sensitive_priority, checkin_time, followups, followups_active
+    }
+    /// Sends only what the server accepts. nil values are sent as null, so turning something off reaches the server.
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(summary_time, forKey: .summary_time)
+        try container.encode(summary_zone, forKey: .summary_zone)
+        try container.encode(overdue_minutes, forKey: .overdue_minutes)
+        try container.encode(time_sensitive_priority, forKey: .time_sensitive_priority)
+        // A server without follow-ups rejects these fields.
+        guard let followups else { return }
+        try container.encode(checkin_time, forKey: .checkin_time)
+        try container.encode(followups, forKey: .followups)
+    }
+}
+/// One follow-up kind's setting. A kind pauses after 3 unanswered in a row.
+struct FollowUpPreference: Codable, Equatable {
+    var on = true
+    var paused = false
+    var paused_at: String?
+    enum CodingKeys: String, CodingKey { case on, paused, paused_at }
+    init() {}
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        on = try container.decodeIfPresent(Bool.self, forKey: .on) ?? true
+        paused = try container.decodeIfPresent(Bool.self, forKey: .paused) ?? false
+        paused_at = try container.decodeIfPresent(String.self, forKey: .paused_at)
+    }
+    /// The server accepts on, and paused: false to resume. Resuming clears paused but keeps paused_at until the server answers.
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(on, forKey: .on)
+        if !paused && paused_at != nil { try container.encode(false, forKey: .paused) }
+    }
 }
 struct Profile: Codable {
     let id: String
