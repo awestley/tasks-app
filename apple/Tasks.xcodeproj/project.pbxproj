@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		05F2DDD075A67602A3FFD569 /* TaskDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = B62A83A1D6E4DAD9268C36C7 /* TaskDetail.swift */; };
 		145F6351A0813F7D43801D20 /* Voice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74800E7CD916AF28BE141AFF /* Voice.swift */; };
+		6A1D0E3C5B2F4A7E9C8D1F02 /* Goals.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A1D0E3C5B2F4A7E9C8D1F01 /* Goals.swift */; };
 		17AFAABF1119E21A378491CE /* Spotlight.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9343962779344BF43B9F67EA /* Spotlight.swift */; };
 		1940E29CEDA263E39784D530 /* Intents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46131F91E1164552AF480C5B /* Intents.swift */; };
 		1F089BFC74BEC5FF87EB99F3 /* ReminderIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE8B2DD7BFC0A8857E18D1A4 /* ReminderIntents.swift */; };
@@ -39,6 +40,7 @@
 		A4C2DC1D6D34B7F402D508C3 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 81F74702E77712F84514440C /* AppIcon.icon */; };
 		A6E88AFE8D69689B5D70D3A2 /* Notifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E1A995FF9F96809FB8CDC60 /* Notifications.swift */; };
 		AA275C1EB32B8C7487D0EAAF /* Voice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74800E7CD916AF28BE141AFF /* Voice.swift */; };
+		6A1D0E3C5B2F4A7E9C8D1F03 /* Goals.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A1D0E3C5B2F4A7E9C8D1F01 /* Goals.swift */; };
 		AA71993C2D0E62AA06A3BBAD /* Store.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8931CE56D48D2D5BF8132AC8 /* Store.swift */; };
 		B006A1BAD57A479330A2D249 /* TaskEntity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 026AB11AA908686F0B19DB00 /* TaskEntity.swift */; };
 		B3267C082D308D4A47206775 /* Intents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46131F91E1164552AF480C5B /* Intents.swift */; };
@@ -113,6 +115,7 @@
 		5E1A995FF9F96809FB8CDC60 /* Notifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notifications.swift; sourceTree = "<group>"; };
 		6A5649D5E7531A3656441975 /* API.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = API.swift; sourceTree = "<group>"; };
 		74800E7CD916AF28BE141AFF /* Voice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Voice.swift; sourceTree = "<group>"; };
+		6A1D0E3C5B2F4A7E9C8D1F01 /* Goals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Goals.swift; sourceTree = "<group>"; };
 		7E071C3E36EAAAE726B270E6 /* Info-iOS.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = "Info-iOS.plist"; sourceTree = "<group>"; };
 		81F74702E77712F84514440C /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		8771DD3D91EAEBD9B4C0D6F1 /* TasksApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TasksApp.swift; sourceTree = "<group>"; };
@@ -149,6 +152,7 @@
 				8771DD3D91EAEBD9B4C0D6F1 /* TasksApp.swift */,
 				AA488F0183657898D2FBA4B1 /* Views.swift */,
 				74800E7CD916AF28BE141AFF /* Voice.swift */,
+				6A1D0E3C5B2F4A7E9C8D1F01 /* Goals.swift */,
 			);
 			path = Tasks;
 			sourceTree = "<group>";
@@ -414,6 +418,7 @@
 				428BBB1289D44B3A0DD33A56 /* TasksApp.swift in Sources */,
 				D878E31BFCC8048826D1A30D /* Views.swift in Sources */,
 				AA275C1EB32B8C7487D0EAAF /* Voice.swift in Sources */,
+				6A1D0E3C5B2F4A7E9C8D1F03 /* Goals.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -443,6 +448,7 @@
 				3476356596E2D483835FBB1F /* TasksApp.swift in Sources */,
 				E50854C22A70AB57992C6AC2 /* Views.swift in Sources */,
 				145F6351A0813F7D43801D20 /* Voice.swift in Sources */,
+				6A1D0E3C5B2F4A7E9C8D1F02 /* Goals.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

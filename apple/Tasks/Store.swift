@@ -21,6 +21,10 @@ import Combine
         let items = allTasks.filter { $0.project_id == project.id && !$0.isSuperseded }
         return (items.filter(\.completed).count, items.count)
     }
+    /// 0 log only, 1 goals over MCP, 2 the everyday app shows the plan, 3 follow-ups.
+    @Published var planningPhase = 0
+    /// What the last completed step of a goal moved, while it shows.
+    @Published var completionLine: CompletionLine?
     @Published var profile: Profile?
     @Published var error: String?
     /// Set while the server cannot be reached, such as "Can't reach localhost:8004." Cleared by the next successful refresh.
@@ -99,6 +103,7 @@ import Combine
         let client = api
         async let person: Profile = client.request("/api/v1/me")
         async let groups: [Project] = client.request("/api/v1/projects")
+        async let phase = Store.planningPhase(client)
         var all: [TodoTask] = []
         var offset = 0
         while true {
@@ -108,6 +113,7 @@ import Combine
             offset += 200
         }
         let (nextProfile, nextProjects) = try await (person, groups)
+        if let phase = await phase { planningPhase = phase }
         profile = nextProfile
         allProjects = nextProjects
         allTasks = all
@@ -139,6 +145,10 @@ import Combine
             // Tells Siri what was done by hand, so it can suggest it.
             if !task.completed { Self.donate(CompleteTaskIntent(task: TaskEntity(task))) }
             try await self.refresh()
+            // A step of a goal says what moved and what is next.
+            if !task.completed, self.showsPlan, let text = self.completionText(for: task.id) {
+                self.completionLine = CompletionLine(text: text, taskID: task.id)
+            }
         }
     }
     /// Changes a few fields of a task. Pass NSNull() to clear a field.

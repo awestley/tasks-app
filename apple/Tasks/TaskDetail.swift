@@ -221,8 +221,18 @@ struct TaskDetailView: View {
                         .accessibilityLabel("Description")
                 }
             }
+            if store.showsPlan, let cue = task.cueText {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Image(systemName: "arrow.turn.down.right").foregroundStyle(Clean.textMuted)
+                        .frame(width: Self.gutter).accessibilityHidden(true)
+                    Text(cue).foregroundStyle(Clean.textSecondary).accessibilityLabel("Cue: \(cue)")
+                }
+            }
             checklistSection(task).padding(.leading, Self.gutter + 12)
             DetailLinks(owner: "/api/v1/tasks/\(task.id)").padding(.leading, Self.gutter + 12)
+            if store.showsPlan && task.isStuck {
+                StuckSection(task: task).padding(.leading, Self.gutter + 12)
+            }
             AgentSection(taskID: task.id, changed: { Task { try? await store.refresh() } }, plain: true)
                 .padding(.leading, Self.gutter + 12)
         }
