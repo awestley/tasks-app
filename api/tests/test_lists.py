@@ -132,3 +132,51 @@ def test_uncheck_resets_a_list(client):
     tasks = client.get("/api/v1/tasks", params={"project_id": packing["id"]}).json()
     assert not any(t["completed"] for t in tasks) and len(tasks) == 3
     assert client.post(f"/api/v1/projects/{packing['id']}/uncheck").json()["changed"] == 0
+
+
+def test_a_heading_id_is_not_replayed_into_another_project(client):
+    packing = create(client, "projects", name="Packing", kind="list")
+    gifts = create(client, "projects", name="Gifts", kind="list")
+    chosen = str(uuid4())
+    create(client, f"projects/{packing['id']}/headings", id=chosen, name="Clothes")
+    again = client.post(f"/api/v1/projects/{gifts['id']}/headings", json={"id": chosen, "name": "Clothes"})
+    assert again.status_code == 409
+
+
+def test_a_heading_and_a_space_that_disagree_are_refused(client):
+    packing = create(client, "projects", name="Packing", kind="list")
+    clothes = create(client, f"projects/{packing['id']}/headings", name="Clothes")
+    task = create(client, "tasks", title="Socks")
+    response = client.patch(
+        f"/api/v1/tasks/{task['id']}", json={"version": task["version"], "space": "work", "heading_id": clothes["id"]}
+    )
+    assert response.status_code == 422
+
+
+def test_checked_recurring_items_say_their_next_occurrence_exists(client):
+    packing = create(client, "projects", name="Packing", kind="list")
+    item = create(
+        client, "tasks", title="Water plants", project_id=packing["id"], due_date="2026-12-01", recurrence="weekly"
+    )
+    done = patch(client, item, completed=True)
+    assert done["successor_id"]
+    # Unchecking the list leaves it, so the list doesn't end up with two open copies.
+    assert client.post(f"/api/v1/projects/{packing['id']}/uncheck").json()["changed"] == 0
+    open_items = [
+        t for t in client.get("/api/v1/tasks", params={"project_id": packing["id"]}).json() if not t["completed"]
+    ]
+    assert len(open_items) == 1 and open_items[0]["successor_id"] is None
+
+
+def test_lists_count_items_in_summaries(client):
+    packing = create(client, "projects", name="Packing", kind="list")
+    create(client, "tasks", title="Socks", project_id=packing["id"])
+    summary = client.get("/api/v1/resolve", params={"ref": packing["ref"]}).json()
+    assert summary["subtitle"] == "1 open item"
+
+
+def test_flesh_out_never_gets_list_wide_tools():
+    from tasks.config import Settings
+
+    blocked = set(Settings.model_fields["agent_blocked_tools"].default.split(","))
+    assert {"add_heading", "update_heading", "uncheck_list"} <= blocked

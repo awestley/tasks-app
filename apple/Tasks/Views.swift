@@ -335,7 +335,7 @@ struct WorkspaceView: View {
         let sorted = store.tasks.filter { task in
             if !search.isEmpty { return (task.title + " " + task.description + " " + task.labels.joined(separator: " ")).localizedCaseInsensitiveContains(search) }
             if selection == "completed" { return task.completed }
-            guard !task.completed || keepsCompleted else { return false }
+            guard !task.completed || (keepsCompleted && !task.isSuperseded) else { return false }
             switch selection {
             case "today": return task.due_date.map { $0 <= today } ?? false
             case "upcoming": return task.due_date.map { $0 > today } ?? false

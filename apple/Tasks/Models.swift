@@ -58,6 +58,8 @@ struct TodoTask: Codable, Identifiable, Hashable {
     var labels: [String]
     var checklist: [ChecklistItem]
     var recurrence: String?
+    /// Set on a completed recurring task once its next occurrence exists.
+    var successor_id: String?
     var alert_style: String? = "notification"
     var snoozed_until: String?
     var completed: Bool
@@ -65,6 +67,8 @@ struct TodoTask: Codable, Identifiable, Hashable {
     var created_at: String?
     var completed_at: String?
     var isAlarm: Bool { alert_style == "alarm" }
+    /// A checked recurring item whose next occurrence exists: lists show only the next one.
+    var isSuperseded: Bool { completed && successor_id != nil }
     var inSpace: Space { Space(rawValue: space ?? "") ?? .personal }
     /// The due time as an instant, read in the task's own time zone.
     var dueInstant: Date? {

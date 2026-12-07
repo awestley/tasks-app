@@ -56,3 +56,12 @@ test("the wedge is empty at none, a half at half and a circle when all are done"
   assert.equal(wedgePath(0.75, 4, 8), "M8 8L8 4A4 4 0 1 1 4 8Z");
   assert.match(wedgePath(1, 4, 8), /^M8 4A4 4 0 1 1 8 12A4 4 0 1 1 8 4Z$/);
 });
+
+test("a checked recurring item whose next occurrence exists is left out of progress", () => {
+  const tasks = [
+    { project_id: "p", completed: true, successor_id: "next" },
+    { project_id: "p", completed: false, successor_id: null },
+    { project_id: "p", completed: true },
+  ];
+  assert.deepEqual(progressOf(tasks, "p"), { done: 1, total: 2 });
+});

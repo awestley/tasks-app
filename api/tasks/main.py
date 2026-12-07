@@ -372,6 +372,8 @@ def create_heading(
     """Add a heading to a project or list. Without a position it goes after the last one."""
     project = owned(db, Project, project_id, user)
     if data.id and (found := existing(db, Heading, str(data.id), user, response)):
+        if found.project_id != project.id:
+            raise HTTPException(409, "This id is already in use")
         return found
     position = data.position
     if position is None:
@@ -549,9 +551,11 @@ def place_under_heading(db, user, task, changes, validated):
         return
     if "project_id" in changes and validated.project_id != heading.project_id:
         raise HTTPException(422, "The heading is in another project")
-    if validated.project_id != heading.project_id:
-        validated.project_id = heading.project_id
-        validated.space = owned(db, Project, heading.project_id, user).space
+    project = owned(db, Project, heading.project_id, user)
+    if "space" in changes and changes["space"] != project.space:
+        raise HTTPException(422, "The heading is in the other space")
+    validated.project_id = heading.project_id
+    validated.space = project.space
 
 
 def mutate(db, user, task_id, data):

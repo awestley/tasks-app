@@ -586,6 +586,13 @@ function enqueue(op: Op) {
 function coalesce() {
   const last = queue[queue.length - 1];
   if (last?.kind !== "patch" || "completed" in last.changes) return;
+  // A move without a heading leaves the heading, as on the server. Merged into an earlier change that set a
+  // heading, it must say so, or the server would refuse the pair or put the task back under the heading.
+  const later: TaskChanges =
+    ("project_id" in last.changes || "space" in last.changes) &&
+    !("heading_id" in last.changes)
+      ? { ...last.changes, heading_id: null }
+      : last.changes;
   // Never into the first operation: some view may be sending it right now.
   for (let i = queue.length - 2; i >= 1; i--) {
     const op = queue[i];
@@ -593,14 +600,14 @@ function coalesce() {
       if ("completed" in op.changes) break;
       queue[i] = {
         ...op,
-        changes: { ...op.changes, ...last.changes },
+        changes: { ...op.changes, ...later },
         base: op.base ?? last.base,
       };
       queue.pop();
       return;
     }
     if (op.kind === "create" && op.task.id === last.id) {
-      queue[i] = { ...op, task: { ...op.task, ...last.changes } };
+      queue[i] = { ...op, task: { ...op.task, ...later } };
       queue.pop();
       return;
     }

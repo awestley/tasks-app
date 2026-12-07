@@ -329,6 +329,8 @@ class TaskOut(Model):
     labels: list[str]
     checklist: list[ChecklistItemOut]
     recurrence: str | None
+    # Set on a completed recurring task once its next occurrence exists. Lists hide such items.
+    successor_id: str | None = None
     alert_style: str = "notification"
     snoozed_until: datetime | None = None
     completed: bool

@@ -154,7 +154,12 @@ struct SectionQuery: EntityStringQuery {
     func entities(matching string: String) async throws -> [SectionEntity] {
         try await all().filter { $0.name.localizedStandardContains(string) }
     }
-    func suggestedEntities() async throws -> [SectionEntity] { try await all() }
+    /// The current space's headings first, as for lists.
+    func suggestedEntities() async throws -> [SectionEntity] {
+        let sections = try await all()
+        let current = Space.current
+        return sections.filter { $0.list.space == current } + sections.filter { $0.list.space != current }
+    }
 }
 
 enum Unsupported {

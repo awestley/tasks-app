@@ -90,6 +90,7 @@ import {
   ShortcutsDialog,
 } from "./dialogs";
 import { autoReminder, scheduleReminders, usePermission } from "./reminders";
+import { superseded } from "./headings";
 import * as S from "./store";
 import {
   holdKeyboard,
@@ -780,7 +781,9 @@ function Workspace({
   ];
   /** Reopen every checked item in a list; one undo checks them again. */
   const checkedIn = (project: Project) =>
-    tasks.filter((t) => t.project_id === project.id && t.completed);
+    tasks.filter(
+      (t) => t.project_id === project.id && t.completed && !superseded(t),
+    );
   const uncheckAll = (project: Project) => {
     const done = checkedIn(project);
     for (const t of done) S.patchTask(t.id, { completed: false });
@@ -1181,7 +1184,7 @@ function Workspace({
             </section>
           );
         })}
-        {selectedProject && !search && (
+        {selectedProject && !search && !companion && (
           <AddHeading
             adding={addingHeading}
             setAdding={setAddingHeading}

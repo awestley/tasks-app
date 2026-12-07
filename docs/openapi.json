@@ -4732,6 +4732,17 @@
             ],
             "title": "Recurrence"
           },
+          "successor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Successor Id"
+          },
           "alert_style": {
             "type": "string",
             "title": "Alert Style",
@@ -5057,6 +5068,17 @@
               }
             ],
             "title": "Recurrence"
+          },
+          "successor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Successor Id"
           },
           "alert_style": {
             "type": "string",

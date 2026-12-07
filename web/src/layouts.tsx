@@ -338,7 +338,11 @@ export function MainColumn({ w, parts }: { w: W; parts: LayoutParts }) {
                   ? `${shown.length} completed`
                   : (() => {
                       const n = shown.filter((t) => !t.completed).length;
-                      return `${n} ${n === 1 ? "task" : "tasks"}`;
+                      const noun =
+                        selectedProject && kindOf(selectedProject) === "list"
+                          ? "item"
+                          : "task";
+                      return `${n} ${noun}${n === 1 ? "" : "s"}`;
                     })()}
               </span>
               <div>

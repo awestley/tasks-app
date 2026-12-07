@@ -344,7 +344,7 @@ export function BrowseScreen({
           <Plus size={20} />
         </button>
       </div>
-      <div className="phone-group" aria-label="My projects">
+      <div className="phone-group" role="group" aria-label="My projects">
         {own.map(cell)}
         {!own.length && (
           <p className="phone-group-hint">
@@ -358,7 +358,7 @@ export function BrowseScreen({
           <Plus size={20} />
         </button>
       </div>
-      <div className="phone-group" aria-label="Lists">
+      <div className="phone-group" role="group" aria-label="Lists">
         {lists.map(cell)}
         {!lists.length && <p className="phone-group-hint">Tap + to add one.</p>}
       </div>

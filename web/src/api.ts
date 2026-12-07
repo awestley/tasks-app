@@ -38,6 +38,8 @@ export type Task = {
   project_id: string | null;
   /** One of the project's headings, or none. Missing in copies saved before headings existed. */
   heading_id?: string | null;
+  /** Set on a completed recurring task once its next occurrence exists. */
+  successor_id?: string | null;
   /** Always the project's space when the task is in a project. */
   space: Space;
   due_date: string | null;

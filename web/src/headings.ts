@@ -1,15 +1,19 @@
 // Headings and list progress, kept free of React so the rules can be tested on their own.
 import type { Heading, Task } from "./api";
 
+/** A checked recurring item whose next occurrence exists: lists show only the next one. */
+export const superseded = (t: Pick<Task, "completed" | "successor_id">) =>
+  t.completed && !!t.successor_id;
+
 /** Done and total items in a project or list, for its pie. */
 export function progressOf(
-  tasks: Pick<Task, "project_id" | "completed">[],
+  tasks: Pick<Task, "project_id" | "completed" | "successor_id">[],
   projectId: string,
 ) {
   let done = 0,
     total = 0;
   for (const t of tasks)
-    if (t.project_id === projectId) {
+    if (t.project_id === projectId && !superseded(t)) {
       total++;
       if (t.completed) done++;
     }

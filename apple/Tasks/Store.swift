@@ -18,7 +18,7 @@ import Combine
     var lists: [Project] { projects.filter(\.isList) }
     /// Checked and all items of a project or list, for its pie.
     func progress(for project: Project) -> (done: Int, total: Int) {
-        let items = allTasks.filter { $0.project_id == project.id }
+        let items = allTasks.filter { $0.project_id == project.id && !$0.isSuperseded }
         return (items.filter(\.completed).count, items.count)
     }
     @Published var profile: Profile?
@@ -163,18 +163,12 @@ import Combine
             try await self.refresh()
         }
     }
-    /// Reopens every checked item of a list, up to 100 per request.
+    /// Reopens every checked item of a list. The server leaves recurring items whose next occurrence exists.
     func uncheckAll(in project: Project) async {
-        let checked = allTasks.filter { $0.project_id == project.id && $0.completed }
-        guard !checked.isEmpty else { return }
+        guard progress(for: project).done > 0 else { return }
         await perform {
-            var failed = 0
-            for start in stride(from: 0, to: checked.count, by: 100) {
-                let chunk = checked[start..<min(start + 100, checked.count)]
-                let body = try API.body(["tasks": chunk.map { ["task_id": $0.id, "version": $0.version] as [String: Any] }, "changes": ["completed": false]])
-                let outcome: BulkOutcome = try await self.api.request("/api/v1/tasks", method: "PATCH", body: body)
-                failed += outcome.failed
-            }
+            let outcome: BulkOutcome = try await self.api.request("/api/v1/projects/\(project.id)/uncheck", method: "POST")
+            let failed = outcome.failed
             try await self.refresh()
             if failed > 0 { throw APIError(message: failed == 1 ? "1 item changed on another device. Try again." : "\(failed) items changed on another device. Try again.") }
         }

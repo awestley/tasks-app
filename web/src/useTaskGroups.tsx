@@ -8,7 +8,7 @@ import {
   type Project,
   type Task,
 } from "./api";
-import { byHeading } from "./headings";
+import { byHeading, superseded } from "./headings";
 import type { QuickDefaults } from "./QuickAdd";
 import type { View } from "./routes";
 import { daysFromNow, dueLabel, isOverdue, shortDate, weekday } from "./ui";
@@ -52,7 +52,7 @@ export function useTaskGroups({
   const visible = (t: Task) =>
     !t.completed ||
     finishing.has(t.id) ||
-    (!!openList && t.project_id === openList);
+    (!!openList && t.project_id === openList && !superseded(t));
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = tasks.filter((t) => {
