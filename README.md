@@ -156,6 +156,7 @@ Keep actual tokens in your client's secret store or private configuration. Never
 - Changing several tasks, like selecting them in the apps: `update_tasks` (complete or reopen, date, priority, move to a project or space, labels) and `delete_tasks`. Each task is changed on its own with its own version, and the result lists any that failed.
 - Projects and lists: `create_project` (`kind: "list"` for a list), `update_project`, `delete_project` (its tasks move to Inbox). `uncheck_list` resets a list. Headings: `add_heading`, `update_heading`, `delete_heading` (its tasks stay, without a heading); task tools take `heading_id`.
 - Links: `link_item`, `unlink_item`, `find_linked` (stored links and `[[note:<id>]]` mentions in descriptions).
+- Progress: `get_progress` returns the baseline figures from the task history, for each space: days from creation to completion, tasks pushed to a later day 3 or more times, the most-pushed tasks and completions per day.
 
 Prompts: `flesh_out_task`, `plan_project`, `capture_in_notebook`. Read a task's version before modifying it. A stale update returns 409 rather than silently overwriting another device's change. Errors carry the API's own message.
 

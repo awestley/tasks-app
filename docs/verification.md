@@ -273,3 +273,37 @@ Verified in the cloud:
 - Screenshots of Today and the task detail in dark mode reviewed.
 
 Not verified: the macOS and iOS builds (no Xcode in the cloud; CI builds both), how the picker looks in native Settings, and dark mode on a physical iPhone.
+
+## Task history and progress figures, December 7, 2026
+
+Phase 0 of the deep think plan: the app now records how tasks change, so a baseline exists before any planning feature ships. Nothing in the interface changes.
+
+- Migration 0011 adds `task_events` (one row per created, completed, reopened, rescheduled, snoozed, edited or deleted task, with old and new values, the task's project and space, and the client), `tasks.push_count`, and `planning_settings.phase` (0 to 3).
+- Events are written in the same transaction as the change, in the API's task routes, so web, Apple, Siri, MCP and the agent are all covered. The client comes from the credential (an agent run is always `agent`) or an `X-Tasks-Client` header (`web`, `apple`, `siri`, `voice`, `mcp`); the MCP server sends `mcp`.
+- Tasks moved by a project's space change, a project delete or a heading delete get an "edited" event too.
+- A push is a due date moved to a later day. Adding, removing or bringing a date forward is recorded but not counted. Descriptions are recorded only as changed, and checklist ticks are not recorded.
+- New endpoints: `GET /api/v1/progress`, `GET /api/v1/tasks/{id}/events`, `GET` and `PUT /api/v1/planning/settings`. New MCP tool: `get_progress`.
+
+Verified in the cloud:
+
+- API suite on SQLite (ruff, format check, pytest), including new tests for push counting, every event kind and source, bulk edits, recurring successors and undo, progress figures by space, the phase setting, stale versions recording nothing, and privacy between accounts.
+- Migration 0011 upgrade and downgrade on SQLite with foreign keys on: existing tasks keep their versions and reminder deliveries survive.
+- MCP over HTTP in process: `get_progress`, and changes made through MCP recorded as `mcp`.
+
+Not verified: PostgreSQL, the migration on the owner's real `api/tasks.db` (back it up to `api/.backups/` first), `scripts/check_mcp.py` against a running backend, and the web and Apple clients sending `X-Tasks-Client` (they do not yet; their changes are recorded as `web` and `apple` from the credential, Siri as `apple`).
+
+## Goal fields, plan drafts and follow-up tables, December 7, 2026
+
+Schema for phases 1 to 3 of the deep think plan. Routes and interfaces come from their own branches.
+
+- Migration 0012: projects get `outcome`, `why`, `state` (active, someday, dropped; null for a plain project), `final_task_id` and `next_task_id`; tasks get `cue`, `effort_minutes` and `origin`; new `plan_drafts` table. Setting an outcome or final task on a plain project makes it an active goal, unless the same request sets the state. The final task and next step must be tasks of that project, and are cleared when the task is deleted or moves out. Empty planning text clears a field.
+- Migration 0013: `notification_settings.checkin_time` and `followups`, a `followups` table, and `agent_runs.mode`, `proposal` and `proposal_status`.
+- All new columns are plain and nullable (or have a server default), added in place on SQLite without rebuilding `tasks` or `projects`.
+
+Verified in the cloud:
+
+- API suite on SQLite, with new `tests/test_goals.py` (goal state rules in both spaces, task membership checks, clearing on move and delete, task planning fields and their history, recurring successors keeping the cue).
+- 0012 and 0013 upgrade and downgrade on SQLite with foreign keys on and existing rows in every touched table; reminder deliveries survive. A new test compares the migrated schema with the models.
+
+Not verified: PostgreSQL, and the migrations on the owner's real `api/tasks.db` (back it up first).
+
