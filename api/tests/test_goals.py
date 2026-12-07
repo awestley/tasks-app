@@ -100,3 +100,18 @@ def test_recurring_successor_keeps_its_cue(client):
     routine = task(client, title="Weekly review", due_date="2026-12-07", recurrence="weekly", cue="Friday at 4pm")
     done = client.post(f"/api/v1/tasks/{routine['id']}/complete", json={"version": routine["version"]}).json()
     assert client.get(f"/api/v1/tasks/{done['successor_id']}").json()["cue"] == "Friday at 4pm"
+
+
+def test_a_new_project_cannot_take_an_inbox_task(client):
+    inbox = task(client, title="Unfiled")
+    refused = client.post("/api/v1/projects", json={"name": "Goal", "final_task_id": inbox["id"]})
+    assert refused.status_code == 422
+
+
+def test_a_recurring_next_step_moves_to_its_next_occurrence(client):
+    goal = project(client)
+    routine = task(client, project_id=goal["id"], due_date="2026-12-07", recurrence="weekly", origin="draft-1")
+    client.patch(f"/api/v1/projects/{goal['id']}", json={"next_task_id": routine["id"]})
+    done = client.post(f"/api/v1/tasks/{routine['id']}/complete", json={"version": routine["version"]}).json()
+    assert client.get(f"/api/v1/projects/{goal['id']}").json()["next_task_id"] == done["successor_id"]
+    assert client.get(f"/api/v1/tasks/{done['successor_id']}").json()["origin"] is None
