@@ -20,60 +20,23 @@
   ],
   "groups": [
     {
-      "name": "Front",
+      "name": "Stack",
       "layers": [
         {
-          "name": "check",
-          "image-name": "check.svg",
-          "glass": false,
-          "fill-specializations": [
-            {
-              "value": {
-                "solid": "srgb:1.00000,1.00000,1.00000,1.00000"
-              }
-            },
-            {
-              "appearance": "dark",
-              "value": {
-                "solid": "srgb:0.03922,0.03922,0.04314,1.00000"
-              }
-            }
-          ]
-        },
-        {
-          "name": "box",
-          "image-name": "box.svg",
-          "glass": true,
-          "fill-specializations": [
-            {
-              "value": {
-                "linear-gradient": [
-                  "srgb:0.03922,0.51765,1.00000,1.00000",
-                  "srgb:0.00000,0.38431,0.87843,1.00000"
-                ]
-              }
-            },
-            {
-              "appearance": "dark",
-              "value": {
-                "linear-gradient": [
-                  "srgb:0.16863,0.58431,1.00000,1.00000",
-                  "srgb:0.03922,0.42353,0.94118,1.00000"
-                ]
-              }
-            }
-          ]
+          "name": "stack",
+          "image-name": "stack.svg",
+          "glass": false
         }
       ],
       "lighting": "individual",
-      "specular": true,
+      "specular": false,
       "shadow": {
         "kind": "layer-color",
         "opacity": 0.5
       },
       "translucency": {
-        "enabled": true,
-        "value": 0.4
+        "enabled": false,
+        "value": 0
       }
     }
   ],

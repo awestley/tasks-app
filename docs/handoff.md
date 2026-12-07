@@ -42,7 +42,7 @@ Read `docs/architecture.md` and `docs/authentication.md` first; they are accurat
 - **Siri.** App Intents for add, complete, snooze, move and open, Spotlight indexing, on-screen annotations and donations. "Remind me in Tasks" phrases alone could not make "Remind me to take out the trash" use this app, because every App Shortcut phrase must contain the app name, so the app adopted Apple's reminders schema domain. See section 5.
 - **Platform floor.** The Apple apps require iOS 27 and macOS 27. CI's `apple` job runs on an `xcode-27` runner because `macos-latest` only has Xcode 26.
 - **Deployment.** DigitalOcean App Platform and Droplet (Docker Compose behind Caddy) configs exist with placeholders, but no cloud resources were ever created. "Deploy" currently means the local Mac setup (section 7 and the `local-deploy` skill).
-- **No in-app logo.** The checkmark appears only as the app icon and favicon. The app icon is the Icon Composer bundle `AppIcon.icon` in both Apple targets; the old image set and icon scripts were removed.
+- **No in-app logo.** The stacked checkmark appears only as the app icon and favicon. Its source is `design/app-icon/task-stack.svg`; `node design/app-icon/task-stack.mjs` writes the Icon Composer bundle `AppIcon.icon` (used by both Apple targets) and the web icons from it.
 
 ### Tried and rejected
 
