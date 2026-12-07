@@ -1,12 +1,15 @@
 // One task, edited in place. Changes save as you go (text after a short pause), like Todoist's task
 // view. Beside the list on a wide screen, over it on a narrow one or in the companion.
 import React, { useEffect, useRef, useState } from "react";
+import { ProjectIcon } from "./ProjectIcon";
 import {
   ArrowLeft,
   AlarmClock,
   Bell,
   CalendarDays,
   Check,
+  ChevronDown,
+  ChevronUp,
   ExternalLink,
   Globe,
   Inbox,
@@ -16,7 +19,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import type { Project, Task } from "./api";
+import { headingsOf, type Project, type Task } from "./api";
 import { AgentPanel } from "./AgentPanel";
 import { ChecklistEditor } from "./ChecklistEditor";
 import type { MenuEntry } from "./ContextMenu";
@@ -39,6 +42,9 @@ export function TaskDetail({
   projects,
   allLabels,
   overlay,
+  modal = false,
+  step,
+  position,
   toggle,
   patch,
   remove,
@@ -54,6 +60,11 @@ export function TaskDetail({
   allLabels: string[];
   /** Shown over the list (narrow screens, the companion) rather than beside it. */
   overlay: boolean;
+  /** Shown as a large view over the list, with the details in a column on the right. */
+  modal?: boolean;
+  /** Opens the previous (-1) or next (1) task in the list. */
+  step?: (by: 1 | -1) => void;
+  position?: { first: boolean; last: boolean };
   toggle: () => void;
   patch: (changes: TaskChanges) => void;
   remove: () => void;
@@ -140,6 +151,20 @@ export function TaskDetail({
   );
 
   const project = projects.find((p) => p.id === task.project_id);
+  const headings = headingsOf(project);
+  const heading = headings.find((h) => h.id === task.heading_id);
+  const headingMenu = (): MenuEntry[] => [
+    {
+      label: "None",
+      checked: !heading,
+      action: () => patch({ heading_id: null }),
+    },
+    ...headings.map((h) => ({
+      label: h.name,
+      checked: heading?.id === h.id,
+      action: () => patch({ heading_id: h.id }),
+    })),
+  ];
   const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [showZone, setShowZone] = useState(task.time_zone !== deviceZone);
   const addLabel = (raw: string) => {
@@ -155,31 +180,49 @@ export function TaskDetail({
     label: string,
   ) => openMenu(e, entries, label);
 
-  return (
+  const footer = (
+  <footer className="detail-foot">
+    <small>
+      Added{" "}
+      {new Date(
+        task.created_at + (task.created_at.endsWith("Z") ? "" : "Z"),
+      ).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+      {task.completed && task.completed_at
+        ? ` · Completed ${new Date(task.completed_at + (task.completed_at.endsWith("Z") ? "" : "Z")).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
+        : ""}
+    </small>
+    <button
+      className={`danger-button ${confirm ? "mod-cta" : ""}`}
+      onClick={() => (confirm ? remove() : setConfirm(true))}
+    >
+      <Trash2 size={14} />
+      {confirm ? "Confirm delete" : "Delete"}
+    </button>
+  </footer>
+  );
+
+  const view = (
     <aside
-      className={`detail${overlay ? " is-overlay" : ""}${task.completed ? " is-complete" : ""}`}
+      className={`detail${modal ? " is-modal" : overlay ? " is-overlay" : ""}${task.completed ? " is-complete" : ""}`}
       aria-label="Task details"
+      {...(modal && { role: "dialog", "aria-modal": true })}
     >
       <header className="detail-head">
-        <button
-          className="icon-button"
-          aria-label={overlay ? "Back to list" : "Close task"}
-          onClick={close}
-        >
-          {overlay ? <ArrowLeft size={18} /> : <X size={18} />}
-        </button>
+        {!modal && (
+          <button
+            className="icon-button"
+            aria-label={overlay ? "Back to list" : "Close task"}
+            onClick={close}
+          >
+            {overlay ? <ArrowLeft size={18} /> : <X size={18} />}
+          </button>
+        )}
         <button
           className="detail-crumb"
           onClick={(e) => menuButton(e, projectMenu(), "Move to")}
           aria-label="Project"
         >
-          {project ? (
-            <span className="project-hash" style={{ color: project.color }}>
-              #
-            </span>
-          ) : (
-            <Inbox size={14} />
-          )}
+          {project ? <ProjectIcon project={project} /> : <Inbox size={14} />}
           {project?.name || "Inbox"}
         </button>
         <span className="spacer" />
@@ -193,6 +236,28 @@ export function TaskDetail({
             <ExternalLink size={16} />
           </button>
         )}
+        {modal && step && (
+          <>
+            <button
+              className="icon-button"
+              aria-label="Previous task"
+              title="Previous task (K)"
+              disabled={position?.first}
+              onClick={() => step(-1)}
+            >
+              <ChevronUp size={18} />
+            </button>
+            <button
+              className="icon-button"
+              aria-label="Next task"
+              title="Next task (J)"
+              disabled={position?.last}
+              onClick={() => step(1)}
+            >
+              <ChevronDown size={18} />
+            </button>
+          </>
+        )}
         <button
           className="icon-button"
           aria-label="More task actions"
@@ -200,6 +265,16 @@ export function TaskDetail({
         >
           <MoreHorizontal size={18} />
         </button>
+        {modal && (
+          <button
+            className="icon-button"
+            aria-label="Close task"
+            title="Close (Esc)"
+            onClick={close}
+          >
+            <X size={18} />
+          </button>
+        )}
       </header>
       <div className="detail-body">
         <div className="detail-main">
@@ -295,15 +370,24 @@ export function TaskDetail({
             <span>Project</span>
             <button onClick={(e) => menuButton(e, projectMenu(), "Move to")}>
               {project ? (
-                <span className="project-hash" style={{ color: project.color }}>
-                  #
-                </span>
+                <ProjectIcon project={project} />
               ) : (
                 <Inbox size={15} />
               )}
               {project?.name || "Inbox"}
             </button>
           </div>
+          {headings.length > 0 && (
+            <div className="detail-field">
+              <span>Heading</span>
+              <button
+                aria-label="Heading"
+                onClick={(e) => menuButton(e, headingMenu(), "Heading")}
+              >
+                {heading?.name || "None"}
+              </button>
+            </div>
+          )}
           <div className="detail-field">
             <span>Date</span>
             <button
@@ -464,26 +548,10 @@ export function TaskDetail({
               <Globe size={13} /> Time zone: {task.time_zone}
             </button>
           )}
+          {modal && footer}
         </div>
       </div>
-      <footer className="detail-foot">
-        <small>
-          Added{" "}
-          {new Date(
-            task.created_at + (task.created_at.endsWith("Z") ? "" : "Z"),
-          ).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
-          {task.completed && task.completed_at
-            ? ` · Completed ${new Date(task.completed_at + (task.completed_at.endsWith("Z") ? "" : "Z")).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
-            : ""}
-        </small>
-        <button
-          className={`danger-button ${confirm ? "mod-cta" : ""}`}
-          onClick={() => (confirm ? remove() : setConfirm(true))}
-        >
-          <Trash2 size={14} />
-          {confirm ? "Confirm delete" : "Delete"}
-        </button>
-      </footer>
+      {!modal && footer}
       {picker && (
         <DatePicker
           anchor={picker}
@@ -508,5 +576,16 @@ export function TaskDetail({
         />
       )}
     </aside>
+  );
+  if (!modal) return view;
+  return (
+    <div
+      className="detail-backdrop"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) close();
+      }}
+    >
+      {view}
+    </div>
   );
 }

@@ -14,7 +14,7 @@ from sqlalchemy import (
     create_engine,
     event,
 )
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
 from .config import settings
 
@@ -101,6 +101,26 @@ class Project(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(100))
     color: Mapped[str] = mapped_column(String(7), default="#2563eb")
+    # "personal" or "work". The apps show one space at a time, and a project's tasks are in its space.
+    space: Mapped[str] = mapped_column(String(10), default="personal", server_default="personal", index=True)
+    # "project" or "list". Lists (packing, meeting prep, gifts) are shown in their own section, keep checked
+    # items in view and show progress.
+    kind: Mapped[str] = mapped_column(String(10), default="project", server_default="project", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    headings: Mapped[list["Heading"]] = relationship(
+        order_by="Heading.position, Heading.created_at", lazy="selectin", cascade="all, delete-orphan"
+    )
+
+
+class Heading(Base):
+    """A named group of tasks inside a project or list."""
+
+    __tablename__ = "headings"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    position: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
@@ -109,6 +129,10 @@ class Task(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), index=True)
+    # Always a heading of the task's project.
+    heading_id: Mapped[str | None] = mapped_column(ForeignKey("headings.id", ondelete="SET NULL"), index=True)
+    # "personal" or "work". Always the project's space when the task is in a project.
+    space: Mapped[str] = mapped_column(String(10), default="personal", server_default="personal", index=True)
     title: Mapped[str] = mapped_column(String(500))
     description: Mapped[str] = mapped_column(Text, default="")
     due_date: Mapped[datetime | None] = mapped_column(Date, index=True)

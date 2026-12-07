@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1248 1248">
+  <title>Task stack icon, transparent background</title>
+  <desc>Editable vector recreation of the generated stacked checkmark icon.</desc>
+  <defs>
+    <linearGradient id="top" gradientUnits="userSpaceOnUse" x1="330" y1="330" x2="953" y2="650"><stop stop-color="#F7072B"/><stop offset="1" stop-color="#FF552F"/></linearGradient>
+    <linearGradient id="middle" gradientUnits="userSpaceOnUse" x1="270" y1="650" x2="990" y2="870"><stop stop-color="#FF3B49"/><stop offset="1" stop-color="#FF654C"/></linearGradient>
+    <linearGradient id="bottom" gradientUnits="userSpaceOnUse" x1="260" y1="820" x2="990" y2="1040"><stop stop-color="#FF715E"/><stop offset="1" stop-color="#FF9476"/></linearGradient>
+  </defs>
+  <g id="task-stack">
+    <path id="bottom-layer" fill="url(#bottom)" d="M 282,786 C 287,783 290,786 296,790 L 527,929 C 579,960 633,966 688,934 L 948,782 C 954,778 958,779 964,785 C 1000,818 998,871 960,902 L 692,1060 C 645,1087 580,1087 532,1060 L 281,913 C 232,883 231,817 276,788 Z"/>
+    <path id="middle-layer" fill="url(#middle)" d="M 282,612 C 287,608 290,612 296,616 L 527,751 C 578,781 633,792 688,760 L 949,603 C 955,599 959,601 965,607 C 1003,643 1003,703 959,735 L 691,891 C 643,921 583,920 534,891 L 281,743 C 235,716 230,650 273,617 Z"/>
+    <path id="top-layer" fill="url(#top)" d="M 561,250 C 603,226 650,225 697,252 L 943,393 C 1006,429 1005,518 945,555 L 690,711 C 639,743 583,741 535,713 L 295,574 C 234,539 233,447 293,412 Z"/>
+    <path id="checkmark" d="M 512,488 L 589,566 L 763,393" fill="none" stroke="#fff" stroke-width="77" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

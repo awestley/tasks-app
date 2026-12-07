@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import ValidationError
 from sqlalchemy import delete, func, select, text, update
-from sqlalchemy.exc import DataError
+from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -33,7 +33,7 @@ from .config import settings
 from .contract import api as contract_api
 from .contract import project_ref, task_ref
 from .contract import router as contract_router
-from .db import Credential, NotificationSettings, Project, SessionLocal, Task, get_db, now, uid
+from .db import Credential, Heading, NotificationSettings, Project, SessionLocal, Task, get_db, now, uid
 from .links import copy_links, links_of, remove_links
 from .links import router as links_router
 from .mcp_server import http_app, mcp
@@ -44,24 +44,38 @@ from .reminders import queue_sync
 from .reminders import run as background_work
 from .scheduling import recurrence_clock
 from .schemas import (
+    BulkCreateOut,
+    BulkOut,
+    HeadingCreate,
+    HeadingOut,
+    HeadingPatch,
+    Kind,
+    LabelOut,
     NotificationSettingsIn,
     NotificationSettingsOut,
     Profile,
     ProjectCreate,
     ProjectOut,
     ProjectPatch,
+    Reopen,
     SessionOut,
     SnoozeIn,
+    Space,
+    TaskBulkCreate,
+    TaskBulkDelete,
+    TaskBulkUpdate,
     TaskCreate,
     TaskDetailOut,
     TaskIn,
     TaskOut,
     TaskPatch,
     TaskRevision,
+    TaskVersionIn,
     TokenIn,
     TokenOut,
     Version,
 )
+from .voice import router as voice_router
 
 
 @asynccontextmanager
@@ -81,7 +95,7 @@ async def lifespan(app):
 
 app = FastAPI(
     title="Tasks API",
-    version="0.2.0",
+    version="0.3.0",
     lifespan=lifespan,
     description="Private task management. Authenticate with a revocable personal access token or a session.",
     # The web build serves the reference page at /docs with a bundled Swagger UI, so FastAPI's
@@ -256,8 +270,16 @@ def delete_me(request: Request, user=Depends(authenticate), db: Session = Depend
 
 
 @api.get("/projects", response_model=list[ProjectOut])
-def projects(user=Depends(authenticate), db: Session = Depends(get_db)):
-    return db.scalars(select(Project).where(Project.user_id == user.id).order_by(Project.created_at)).all()
+def projects(
+    space: Space | None = None, kind: Kind | None = None, user=Depends(authenticate), db: Session = Depends(get_db)
+):
+    """Projects and lists, each with its headings. Filter with kind=project or kind=list."""
+    query = select(Project).where(Project.user_id == user.id)
+    if space:
+        query = query.where(Project.space == space)
+    if kind:
+        query = query.where(Project.kind == kind)
+    return db.scalars(query.order_by(Project.created_at)).all()
 
 
 @api.get("/projects/{project_id}", response_model=ProjectOut)
@@ -293,8 +315,18 @@ def edit_project(project_id: str, data: ProjectPatch, user=Depends(authenticate)
     project = owned(db, Project, project_id, user)
     for name, value in data.model_dump(exclude_unset=True).items():
         setattr(project, name, value)
+    # A project's tasks are always in its space, so they move with it.
+    moved = db.execute(
+        update(Task)
+        .where(Task.project_id == project.id, Task.user_id == user.id, Task.space != project.space)
+        .values(space=project.space, version=Task.version + 1, updated_at=now())
+        .returning(Task.id, Task.version)
+        .execution_options(synchronize_session=False)
+    ).all()
     db.commit()
     events.publish(user.id, project_ref(project.id), "updated")
+    for task_id, version in moved:
+        events.publish(user.id, task_ref(task_id), "updated", version)
     return project
 
 
@@ -304,13 +336,88 @@ def delete_project(project_id: str, user=Depends(authenticate), db: Session = De
     moved = db.execute(
         update(Task)
         .where(Task.project_id == project.id, Task.user_id == user.id)
-        .values(project_id=None, version=Task.version + 1, updated_at=now())
+        .values(project_id=None, heading_id=None, version=Task.version + 1, updated_at=now())
         .returning(Task.id, Task.version)
     ).all()
     remove_links(db, "project", project.id)
     db.delete(project)
     db.commit()
     events.publish(user.id, project_ref(project_id), "deleted")
+    for task_id, version in moved:
+        events.publish(user.id, task_ref(task_id), "updated", version)
+
+
+@api.post("/projects/{project_id}/uncheck", response_model=BulkOut)
+def uncheck_project(project_id: str, user=Depends(authenticate), db: Session = Depends(get_db)):
+    """Uncheck every checked item in a list (or project), for example to reuse a packing list. No versions are
+    needed: each item is reopened at its current version, and the response lists each outcome like PATCH /tasks.
+    A checked recurring item whose next occurrence already exists is left as it is."""
+    project = owned(db, Project, project_id, user)
+    checked = db.execute(
+        select(Task.id, Task.version)
+        .where(Task.project_id == project.id, Task.user_id == user.id, Task.completed, Task.successor_id.is_(None))
+        .order_by(Task.created_at, Task.id)
+    ).all()
+    return each_task(
+        db,
+        [TaskVersionIn(task_id=task_id, version=version) for task_id, version in checked],
+        lambda item: mutate(db, user, item.task_id, TaskPatch(version=item.version, completed=False)),
+    )
+
+
+@api.post("/projects/{project_id}/headings", response_model=HeadingOut, status_code=201)
+def create_heading(
+    project_id: str, data: HeadingCreate, response: Response, user=Depends(authenticate), db: Session = Depends(get_db)
+):
+    """Add a heading to a project or list. Without a position it goes after the last one."""
+    project = owned(db, Project, project_id, user)
+    if data.id and (found := existing(db, Heading, str(data.id), user, response)):
+        if found.project_id != project.id:
+            raise HTTPException(409, "This id is already in use")
+        return found
+    position = data.position
+    if position is None:
+        last = db.scalar(select(func.max(Heading.position)).where(Heading.project_id == project.id))
+        position = 0 if last is None else last + 1
+    heading = Heading(
+        user_id=user.id,
+        project_id=project.id,
+        name=data.name,
+        position=position,
+        **({"id": str(data.id)} if data.id else {}),
+    )
+    db.add(heading)
+    db.commit()
+    events.publish(user.id, project_ref(project.id), "updated")
+    return heading
+
+
+@api.patch("/headings/{heading_id}", response_model=HeadingOut)
+def edit_heading(heading_id: str, data: HeadingPatch, user=Depends(authenticate), db: Session = Depends(get_db)):
+    """Rename or reorder a heading."""
+    heading = owned(db, Heading, heading_id, user)
+    for name, value in data.model_dump(exclude_unset=True).items():
+        setattr(heading, name, value)
+    db.commit()
+    events.publish(user.id, project_ref(heading.project_id), "updated")
+    return heading
+
+
+@api.delete("/headings/{heading_id}", status_code=204)
+def delete_heading(heading_id: str, user=Depends(authenticate), db: Session = Depends(get_db)):
+    """Remove a heading. Its tasks stay in the project, without a heading."""
+    heading = owned(db, Heading, heading_id, user)
+    project_id = heading.project_id
+    moved = db.execute(
+        update(Task)
+        .where(Task.heading_id == heading.id, Task.user_id == user.id)
+        .values(heading_id=None, version=Task.version + 1, updated_at=now())
+        .returning(Task.id, Task.version)
+        .execution_options(synchronize_session=False)
+    ).all()
+    db.delete(heading)
+    db.commit()
+    events.publish(user.id, project_ref(project_id), "updated")
     for task_id, version in moved:
         events.publish(user.id, task_ref(task_id), "updated", version)
 
@@ -328,9 +435,12 @@ def task_revision(user=Depends(authenticate), db: Session = Depends(get_db)):
 def tasks(
     q: str = Query("", max_length=500),
     project_id: str | None = None,
+    heading_id: str | None = None,
+    space: Space | None = None,
     completed: bool | None = None,
     label: str | None = None,
     due_before: date | None = None,
+    due_after: date | None = None,
     offset: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=200),
     user=Depends(authenticate),
@@ -341,10 +451,16 @@ def tasks(
         query = query.where(Task.title.icontains(q, autoescape=True) | Task.description.icontains(q, autoescape=True))
     if project_id:
         query = query.where(Task.project_id.is_(None) if project_id == "inbox" else Task.project_id == project_id)
+    if heading_id:
+        query = query.where(Task.heading_id == heading_id)
+    if space:
+        query = query.where(Task.space == space)
     if completed is not None:
         query = query.where(Task.completed == completed)
     if due_before:
         query = query.where(Task.due_date <= due_before)
+    if due_after:
+        query = query.where(Task.due_date >= due_after)
     query = query.order_by(Task.created_at, Task.id)
     if label:
         # Portable across SQLite development and PostgreSQL production. Labels are stored in lowercase.
@@ -361,13 +477,40 @@ def get_task(task_id: str, user=Depends(authenticate), db: Session = Depends(get
     return TaskDetailOut.model_validate(task).model_copy(update={"links": links_of(db, "task", task.id)})
 
 
+@api.get("/labels", response_model=list[LabelOut])
+def labels(space: Space | None = None, user=Depends(authenticate), db: Session = Depends(get_db)):
+    """Every label in use, by name, with how many open and how many tasks in all carry it."""
+    query = select(Task.labels, Task.completed).where(Task.user_id == user.id)
+    if space:
+        query = query.where(Task.space == space)
+    counts = defaultdict(lambda: [0, 0])
+    for names, completed in db.execute(query):
+        for name in names or []:
+            counts[name][1] += 1
+            counts[name][0] += not completed
+    return [
+        {"name": name, "open_tasks": open_, "total_tasks": total} for name, (open_, total) in sorted(counts.items())
+    ]
+
+
 @api.post("/tasks", response_model=TaskOut, status_code=201)
 def create_task(data: TaskCreate, response: Response, user=Depends(authenticate), db: Session = Depends(get_db)):
     if data.id and (found := existing(db, Task, str(data.id), user, response)):
         return found
-    if data.project_id is not None:
-        owned(db, Project, data.project_id, user)
+    return insert_task(db, user, data)
+
+
+def insert_task(db, user, data):
     fields = data.model_dump(exclude={"id"})
+    # A heading deleted on another device before this task synced: keep the task, without the heading.
+    heading = found_heading(db, user, data.heading_id)
+    fields["heading_id"] = heading.id if heading else None
+    if heading:
+        if data.project_id is not None and data.project_id != heading.project_id:
+            raise HTTPException(422, "The heading is in another project")
+        fields["project_id"] = heading.project_id
+    if fields["project_id"] is not None:
+        fields["space"] = owned(db, Project, fields["project_id"], user).space
     fields["completed_at"] = (fields["completed_at"] or now()) if fields["completed"] else None
     task = Task(id=str(data.id) if data.id else uid(), user_id=user.id, **fields)
     db.add(task)
@@ -388,6 +531,33 @@ def next_date(value, recurrence, anchor_day=None):
     return date(year, month, min(anchor_day or value.day, calendar.monthrange(year, month)[1]))
 
 
+def found_heading(db, user, heading_id):
+    if heading_id is None:
+        return None
+    return db.scalar(select(Heading).where(Heading.id == heading_id, Heading.user_id == user.id))
+
+
+def place_under_heading(db, user, task, changes, validated):
+    """A task's heading is always one of its project's. Giving only a heading moves the task to that project;
+    moving it to another project, Inbox or the other space without a heading takes it out of its heading."""
+    if "heading_id" not in changes:
+        if validated.project_id != task.project_id:
+            validated.heading_id = None
+        return
+    heading = found_heading(db, user, validated.heading_id)
+    if heading is None:
+        # Null, or a heading deleted on another device: the task keeps its project, without a heading.
+        validated.heading_id = None
+        return
+    if "project_id" in changes and validated.project_id != heading.project_id:
+        raise HTTPException(422, "The heading is in another project")
+    project = owned(db, Project, heading.project_id, user)
+    if "space" in changes and changes["space"] != project.space:
+        raise HTTPException(422, "The heading is in the other space")
+    validated.project_id = heading.project_id
+    validated.space = project.space
+
+
 def mutate(db, user, task_id, data):
     task = owned(db, Task, task_id, user)
     changes = data.model_dump(exclude_unset=True)
@@ -401,7 +571,14 @@ def mutate(db, user, task_id, data):
     except ValidationError as error:
         raise HTTPException(422, "Invalid task: " + str(error.errors()[0]["msg"])) from error
     if validated.project_id is not None:
-        owned(db, Project, validated.project_id, user)
+        project = owned(db, Project, validated.project_id, user)
+        if project.space != validated.space:
+            # Sending only a new space moves the task out of its project; otherwise the project decides.
+            if "space" in changes and "project_id" not in changes:
+                validated.project_id = None
+            else:
+                validated.space = project.space
+    place_under_heading(db, user, task, changes, validated)
     changes.update(validated.model_dump())
     complete = changes.get("completed", task.completed)
     if complete is None:
@@ -477,6 +654,35 @@ def mutate(db, user, task_id, data):
     return task
 
 
+@api.post("/tasks/create", response_model=BulkCreateOut)
+def create_tasks(data: TaskBulkCreate, user=Depends(authenticate), db: Session = Depends(get_db)):
+    """Create up to 100 tasks, for example one per checkbox in a note. Each is created on its own, exactly like
+    POST /tasks: a task whose id already exists in your account is returned as it is, so a retried request
+    creates nothing twice, and a missing project fails only that task. Results follow the order of the request;
+    `existing` marks a task that was already there. `created` counts only new tasks."""
+    results = []
+    for index, item in enumerate(data.tasks):
+        try:
+            found = existing(db, Task, str(item.id), user, Response()) if item.id else None
+            if not found:
+                try:
+                    task = insert_task(db, user, item)
+                except IntegrityError:
+                    # Another request inserted the same chosen id first.
+                    db.rollback()
+                    found = existing(db, Task, str(item.id), user, Response()) if item.id else None
+                    if not found:
+                        raise HTTPException(409, "This task could not be saved. Try again.") from None
+            task = found or task
+            results.append({"index": index, "ok": True, "existing": bool(found), "task": TaskOut.model_validate(task)})
+        except HTTPException as error:
+            db.rollback()
+            results.append({"index": index, "ok": False, "status": error.status_code, "error": error.detail})
+    done = sum(1 for result in results if result["ok"] and not result["existing"])
+    failed = sum(1 for result in results if not result["ok"])
+    return {"created": done, "existing": len(results) - done - failed, "failed": failed, "results": results}
+
+
 @api.patch("/tasks/{task_id}", response_model=TaskOut)
 def edit_task(task_id: str, data: TaskPatch, user=Depends(authenticate), db: Session = Depends(get_db)):
     return mutate(db, user, task_id, data)
@@ -485,6 +691,13 @@ def edit_task(task_id: str, data: TaskPatch, user=Depends(authenticate), db: Ses
 @api.post("/tasks/{task_id}/complete", response_model=TaskOut)
 def complete_task(task_id: str, data: Version, user=Depends(authenticate), db: Session = Depends(get_db)):
     return mutate(db, user, task_id, TaskPatch(version=data.version, completed=True))
+
+
+@api.post("/tasks/{task_id}/reopen", response_model=TaskOut)
+def reopen_task(task_id: str, data: Reopen, user=Depends(authenticate), db: Session = Depends(get_db)):
+    """Mark a completed task as not done. With undo, right after completing, also remove the next occurrence
+    that completing a recurring task created, if it hasn't been changed."""
+    return mutate(db, user, task_id, TaskPatch(version=data.version, completed=False, undo=data.undo or None))
 
 
 @api.post("/tasks/{task_id}/snooze", response_model=TaskOut)
@@ -513,8 +726,7 @@ def snooze_task(task_id: str, data: SnoozeIn, user=Depends(authenticate), db: Se
     return task
 
 
-@api.delete("/tasks/{task_id}", status_code=204)
-def delete_task(task_id: str, version: int = Query(ge=1), user=Depends(authenticate), db: Session = Depends(get_db)):
+def remove_task(db, user, task_id, version):
     task = owned(db, Task, task_id, user)
     # Queued first: deleting the task removes the deliveries that show it was notified.
     queue_sync(db, user.id, task.id, alarm=task.alert_style == "alarm")
@@ -524,6 +736,44 @@ def delete_task(task_id: str, version: int = Query(ge=1), user=Depends(authentic
     remove_links(db, "task", task_id)
     db.commit()
     events.publish(user.id, task_ref(task_id), "deleted")
+
+
+@api.delete("/tasks/{task_id}", status_code=204)
+def delete_task(task_id: str, version: int = Query(ge=1), user=Depends(authenticate), db: Session = Depends(get_db)):
+    remove_task(db, user, task_id, version)
+
+
+def each_task(db, items, action):
+    """Run an action per task. Each commits on its own, so one stale version or missing task doesn't stop the rest."""
+    results = []
+    for item in items:
+        try:
+            changed = action(item)
+            results.append({"task_id": item.task_id, "ok": True, "version": getattr(changed, "version", None)})
+        except HTTPException as error:
+            db.rollback()
+            results.append({"task_id": item.task_id, "ok": False, "status": error.status_code, "error": error.detail})
+    done = sum(1 for result in results if result["ok"])
+    return {"changed": done, "failed": len(results) - done, "results": results}
+
+
+@api.patch("/tasks", response_model=BulkOut)
+def edit_tasks(data: TaskBulkUpdate, user=Depends(authenticate), db: Session = Depends(get_db)):
+    """Apply one change to up to 100 tasks, as selecting several tasks in the apps does: complete or reopen,
+    date, priority, project, space or labels. Each task needs the version from your last read and is changed on
+    its own, exactly like PATCH /tasks/{id}. The response lists each outcome; a 409 for one task leaves the
+    others changed."""
+    changes = data.changes.model_dump(exclude_unset=True)
+    return each_task(
+        db, data.tasks, lambda item: mutate(db, user, item.task_id, TaskPatch(version=item.version, **changes))
+    )
+
+
+@api.post("/tasks/delete", response_model=BulkOut)
+def delete_tasks(data: TaskBulkDelete, user=Depends(authenticate), db: Session = Depends(get_db)):
+    """Permanently delete up to 100 tasks, each with the version from your last read. Each is deleted on its own,
+    exactly like DELETE /tasks/{id}, and the response lists each outcome."""
+    return each_task(db, data.tasks, lambda item: remove_task(db, user, item.task_id, item.version))
 
 
 def notification_preferences(db, user):
@@ -607,6 +857,7 @@ app.include_router(push_router)
 app.include_router(quick_router)
 app.include_router(links_router)
 app.include_router(agent_router)
+app.include_router(voice_router)
 app.include_router(api)
 app.include_router(contract_api)
 app.include_router(contract_router)

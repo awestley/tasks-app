@@ -149,3 +149,117 @@ Both branches numbered migrations 0004 and 0005 differently. The chain is now 00
 - Testing found that posting open tasks to the service worker on every change crashed headless Chromium once the rebuilt app installs its worker at startup. The message is now sent only with notification permission, and only when the list or badge changes.
 
 Not verified: iOS UI tests on a simulator, live push and alarms, sign-in through a real Personal Command shell, and the GitHub Actions run.
+
+## Task view and the Clean design on dev, November 19, 2026
+
+The local `claude/code-review-fixes` branch had the Clean design, and dev had links, Flesh out, the rebuilt web app (with the Glassive look) and, since version 0.2.0, multi-select. This branch starts from dev and brings Clean back:
+
+- Web: `clean.css` and `clean-bridge.css` give the Glassive variable names Clean values, so the rebuilt app draws in Clean. Medium priority, the open row and multi-selected rows use Clean's blue.
+- Apple: `Clean.swift` replaces `Glassive.swift`, and the views use the Clean colors again, including dev's unreachable-server banner.
+- The task view is now a large view with the task's content on the left (title, description, checklist, links, Flesh out) and its details on the right (project, date, priority, labels, reminder). It saves as you edit. On the web it opens over the list on screens 700px and wider and moves between tasks with J/K or its arrows. On macOS and iPad it is a large sheet with two columns, and on iPhone the details follow the content. Adding a task still uses the add form.
+- Multi-select is dev's own. An earlier port of it on this branch was replaced by dev's when merging.
+
+Results after merging dev at ca79875:
+- Web: typecheck clean, 49 unit tests passed, and 31 browser tests passed. The integrations and scheduling specs were updated because the task view is now a dialog.
+- iOS UI tests on iPhone 17 (iOS 27.2): 8 of 8 passed. Two were rewritten for the new view: edits save as you type and keep another device's change, and the time zone shows in the details.
+- iPad Pro 13-inch, before the merge: the task view test passed in two columns. `testQuickEntryAndPersistence` failed at "Use details and edit" in the add form, which this change does not touch; it passes on iPhone.
+- macOS Debug build passed. The Mac app was not run, because a test build shares the installed app's settings and sign-in.
+- `scripts/test-ios.sh` takes `TASKS_TEST_PORT` when another worktree's run holds port 8002.
+
+## Siri, Spotlight and on-screen tasks, November 19, 2026
+
+Added the Add Task and Move Task to Space intents, Snooze Task until a time, a project entity, Spotlight indexing of tasks as App Intents entities, on-screen task annotations, and Siri donations for completing and snoozing in the app. See [reminders](reminders.md).
+
+- iOS Simulator and macOS Debug builds passed with the iOS 27.2 SDK (Xcode 27.2).
+- `testSiriAddsFindsAndMovesATask` (AppIntentsTesting) passed on its own in 30 seconds. It ran Add Task with "tomorrow at 3pm" in the title and got the right date, time and space. A Spotlight query for "dentist forms" found the task, the Upcoming row was reported as an on-screen entity, Move Task sent it to Work, and a second Add Task joined the Work space.
+- In the full UI suite, five tests passed. Three tests, including the Siri test on a second run, finished their steps without an assertion failure and then went over the 3-minute limit in `tearDown`, which cleans up through the test backend. The Mac's load average was between 14 and 79 at the time, with XProtect and the Spotlight indexer using most of the CPU.
+- Rerun an hour later, those three passed: quick entry in 66 seconds, select several in 55, and the Siri test in 30, each with `tearDown` under a second. All eight UI tests have now passed.
+
+Not verified: all eight UI tests in a single run, Siri AI's natural language requests (they need the iOS 27.3 Developer Preview and an Apple Intelligence device), Spotlight search results on a device, and donations showing up as Siri suggestions.
+
+## Reminders schema for Siri, November 19, 2026
+
+Tasks now follow Apple's reminders schema domain, so Siri can offer the app for requests that name no app, such as "Remind me to take out the trash". Tasks are reminder entities, projects and both Inboxes are list entities, and the app has Create Reminder, Update Reminder, Delete Reminders and Create List intents. Add Task also gained "Remind me in Tasks" phrases. See [reminders](reminders.md).
+
+- iOS Simulator and macOS Debug builds passed with the iOS 27.2 SDK, with no warnings. The built metadata lists every schema intent and entity under the `reminders` domain.
+- `testReminderSchemaCreatesChangesAndDeletesTasks` (AppIntentsTesting) passed in 24 seconds. Create Reminder saved the title, Work Inbox, note, tag, flag (priority 1), link, due time with a reminder at that time, and a weekly repeat. Create List made a project, and a reminder created in it landed there. Update Reminder renamed the task, cleared the flag, moved it to the Personal Inbox and completed it. Delete Reminders deleted a task.
+- `testSiriAddsFindsAndMovesATask` also passed, now including a task added with a separate due time that reminds at that time.
+- The full iOS UI suite passed in a single run: all ten tests.
+
+Not verified: Siri offering the app in its list for "Remind me to..." (it needs a device with Siri AI), Siri filling the schema parameters from speech, and the Shortcuts app showing the schema intents.
+
+## Completing the API and MCP tools, December 2, 2026
+
+Added what integrations such as Notebook's checkbox-to-task flow were missing, on both REST and MCP: creating up to 100 tasks in one request (`POST /tasks/create`, MCP `create_tasks`), reopening a task (`POST /tasks/{id}/reopen`, MCP `reopen_task`), listing labels with counts (`GET /labels`, MCP `list_labels`), and a `due_after` filter (`GET /tasks`, MCP `list_tasks`). MCP tools that take a task or project id now also accept its `pc://tasks/...` ref.
+
+- `pytest`: 275 passed, 1 skipped. New tests cover per-task results, retries with chosen ids, another account's id, request validation, reopen with and without undo, label counts by space, and date bounds, over REST and MCP.
+- `ruff check` and `ruff format --check` clean. `docs/openapi.json` regenerated.
+- `scripts/check_mcp.py`, extended for the new tools, passed over stdio and HTTP against a test backend on port 8011 with a temporary SQLite database.
+
+Not verified: PostgreSQL (tests ran on SQLite), and the apps, which do not use the new endpoints yet.
+
+## Centered empty state on Mac and iPad, December 2, 2026
+
+The "No tasks", "Nothing found" and "Search tasks" placeholders sat left of center in the task column on macOS, because the column stacks from the top left and the placeholder took only its own width. They now take the column's width and sit centered near the top, as on the web.
+
+- macOS Debug build and the app on marvin-01, checked against the Inbox with no tasks (see the PR for the result).
+
+Not verified: iPad, and the iOS UI tests.
+
+## Narrow Mac window shows the tasks, December 2, 2026
+
+On the Mac, a window narrower than 720 points now hides the sidebar and shows the task list across the window, as Todoist does. The sidebar button still opens the sidebar, and picking a list there closes it again. Widening the window brings the sidebar back. The task column also has a minimum width, so the sidebar can no longer squeeze it out. iPad and iPhone are unchanged: iPad already shows the tasks first, and iPhone uses tabs. The web app switches to its phone layout at narrow widths.
+
+- macOS build in CI and on marvin-01 (see the PR for results).
+
+Not verified: UI tests for the Mac app (there are none), and window widths near the 720-point boundary while the sidebar is open.
+
+## Mac sidebar and empty list polish, December 4, 2026
+
+The Personal and Work switch in the Apple apps is now drawn to match the web's: a quiet track with a raised segment instead of the system segmented control. On Mac it is pinned above the sidebar lists. Add project is a plain sidebar row, project icons use the `number` symbol, an empty Labels section is hidden, and the task list's background runs under the Mac toolbar. An empty list says what it means ("Nothing due today.") and on Mac offers an Add task button.
+
+- macOS Debug build (Xcode 27, `CODE_SIGNING_ALLOWED=NO`) succeeded on a Mac, and the app ran against a local backend. Screenshots showed the switch spanning exactly the width of the selected sidebar row, the toolbar and task list as one surface, and the Add task button.
+- A fresh review of the diff found no compile problems. Its findings (an ambiguous Add task button in an iOS UI test, the whole workspace animating on a space change, VoiceOver semantics) were fixed.
+
+Not verified: clicking between Personal and Work and the Space switch in the project editor, because screen control was not available; the final Add task button color (system accent) after the last change; light mode; iOS and iPad builds, layout and UI tests.
+
+## Voice task creation, December 4, 2026
+
+A microphone button next to Add task on web, Mac and iPhone. Speech becomes a transcript (on device with SpeechAnalyzer in the Apple apps; ElevenLabs Scribe v3 or OpenAI through `POST /voice/transcribe` on the web), the server turns the transcript into draft tasks with Claude (`POST /voice/parse`, MCP `parse_tasks`), and a review sheet lets the user edit titles and drop drafts before they are created.
+
+- API: `tests/test_voice.py` (11 tests) with a fake model and a mocked transcription service: drafts are cleaned of fields the API would refuse, projects are limited to the caller's, the drafts go straight into `POST /tasks/create`, refusals and service errors map to short messages. The full API suite, ruff and the OpenAPI snapshot pass.
+- Web: build and unit tests pass, including `tests/unit/voice.test.ts`. Five Playwright tests in `tests/voice.spec.ts` replace the microphone and the voice endpoints and pass against a temporary backend: record, review, untick and rename, add; a 503 falls back to typed text; Esc cancels without uploading; a denied microphone; no button without a transcription service.
+- Apple: macOS (`CODE_SIGNING_ALLOWED=NO`) and iOS Simulator builds succeed on a Mac with Xcode 27. The UI test `testVoiceDraftsAreReviewedBeforeAdding` passes through `scripts/test-ios.sh` on a throwaway simulator, using the `-voice-stub` launch argument for a fake transcript and parse.
+
+Not verified: a real microphone in any client, on-device transcription accuracy and the speech model download, the permission prompts on a real iPhone or Mac, real ElevenLabs or OpenAI transcription, parsing with a real Anthropic key (prompt quality on long rambles is untested), Safari's `audio/mp4` recording, recordings over a minute, and the Mac review sheet by eye. Xcode warns that the microphone permission call is deprecated; the replacement is not yet usable from Swift.
+
+## Stacked checkmark app icon, December 7, 2026
+
+Replaced the blue checkbox app icon with the red-orange stacked checkmark from `design/app-icon/task-stack.svg`, the same art in light and dark (only the ground behind it changes). `design/app-icon/task-stack.mjs` writes the Icon Composer bundle, flattened SVGs, 1024 PNGs, `web/public/favicon.svg` and the 192 and 512 web icons. The favicon is the art alone on a transparent background.
+
+- Checked: the generator runs; the light and dark grid renders, tiles and favicon (on light and dark tab colours) were inspected as PNGs; web production build.
+- Not verified: the Xcode build and the system's Liquid Glass render of `AppIcon.icon` in Icon Composer, the Home Screen, Dock and Clear and Tinted appearances. Those need a Mac.
+
+## Lists and headings, December 7, 2026
+
+Lists (packing, meeting prep, gifts) are projects with `kind: "list"`, shown in their own Lists section on web, Mac and iPhone, each with a pie that fills as items are checked. List pages keep checked items in view, and Uncheck all resets them. Headings group tasks in any project or list, with a "..." menu to rename or delete and an add per heading. Migration `0010` adds `projects.kind`, the `headings` table and `tasks.heading_id`. MCP has `add_heading`, `update_heading` and `delete_heading`, and task and project tools take `heading_id` and `kind`. Siri's Create List makes a list, and reminder sections map to headings.
+
+- API: `tests/test_lists.py` (heading rules, bulk moves, deletes, privacy, a heading deleted on another device) and a new MCP test pass with the full suite, ruff and the OpenAPI snapshot. The migration upgrades, downgrades to 0009 and upgrades again on SQLite with foreign keys on and a sent reminder in the database, and keeps that reminder's record (`test_0010_keeps_reminder_deliveries_with_foreign_keys_on`). A first version rebuilt the tasks table, which deleted those records and would have resent recent reminders.
+- Web: build and unit tests (62, including `tests/unit/headings.test.ts`) pass. The full Playwright suite (40, including `tests/lists.spec.ts`) passes against a temporary backend.
+- A fresh review of the diff found no serious problems. Its findings (a task saved under a heading deleted elsewhere was refused, Undo after a move lost the heading, the web replica ordered the space and heading rules differently from the server) were fixed.
+- Apple: macOS (`CODE_SIGNING_ALLOWED=NO`) and iOS Simulator builds succeed in CI and on a Mac with Xcode 27. On a throwaway simulator, the full iOS UI suite passes (12 of 12), including the new `testListKeepsCheckedItemsUntilUncheckAll` and the Siri schema test, which now creates a list and files a reminder under a heading. Screenshots showed the pie one third full in Browse and a checked item crossed out under its heading.
+
+Not verified: the Mac app by eye or by UI test, iPad, Siri sections on a device, offline replay of heading changes, and reordering headings (the API takes `position`; no app offers it yet). A checked recurring item whose next occurrence exists is hidden in lists, left out of the pie and skipped by Uncheck all (tasks now return `successor_id`).
+
+A second review found and fixed: the migration above; a queued move merged into an earlier change still carrying the old heading (the server refused it, and a new task could be lost); Uncheck all reopening recurring items and leaving two open copies; Flesh out being offered `add_heading`, `update_heading` and `uncheck_list`; a heading id replayed into another project; a heading and a space that disagree; "open tasks" wording for lists in summaries, embeds and the list toolbar; Siri suggesting headings from the other space first.
+
+## Release builds for TestFlight and the Mac, December 7, 2026
+
+`scripts/apple-release.sh` archives the iPhone app for TestFlight and the Mac app for Developer ID, with the `com.westley.tasks` bundle ids.
+
+- A Release macOS build with signing disabled produced `com.westley.tasks.macos`, version 0.3.0.
+- The placeholder bundle ids were replaced with `com.westley.tasks` everywhere, Debug builds included. Existing dev installs had a different bundle id, so they start with no server URL or sign-in.
+
+- With the owner signed in to Xcode on marvin-01, both apps archived and signed with team 56G4XNC8NZ, version 0.3.0 (122).
+
+Not verified: the upload from the script failed with "App Store Connect access for 56G4XNC8NZ is required", and the Developer ID export found no Developer ID profile. xcodebuild run from a shell could not use the Xcode account for App Store Connect. An App Store Connect API key in `~/.appstoreconnect/` should cover both; until then the archives are distributed from Xcode, Window, Organizer. Notarization was not run.

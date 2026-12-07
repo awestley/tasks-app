@@ -28,6 +28,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   Trash2,
 } from "lucide-react";
 
@@ -38,8 +39,19 @@ import {
   usePc,
   useSurface,
 } from "@awestley/pc-runtime/react";
-import { api, localDate, type Project, type Task } from "./api";
+import {
+  api,
+  headingsOf,
+  kindOf,
+  localDate,
+  spaceNames,
+  spaceOf,
+  type Project,
+  type Space,
+  type Task,
+} from "./api";
 import { ContextMenu, type MenuEntry, type MenuRequest } from "./ContextMenu";
+import { AddHeading, HeadingRow } from "./HeadingRow";
 import { clearStaleNotifications, disableBrowserPush } from "./PushSettings";
 import { MainColumn, PhonePage } from "./layouts";
 import { BellPanel, Linked, ToastView, type Toast } from "./pieces";
@@ -67,6 +79,8 @@ import { SelectionBar } from "./SelectionBar";
 import { TaskRow } from "./TaskRow";
 import { usePressMenu } from "./usePressMenu";
 import { useTaskGroups } from "./useTaskGroups";
+import { VoiceCapture, type VoiceFields } from "./VoiceCapture";
+import { voiceAvailable } from "./voice";
 import type { W } from "./workspaceContext";
 import { TaskDetail } from "./TaskDetail";
 import {
@@ -76,6 +90,7 @@ import {
   ShortcutsDialog,
 } from "./dialogs";
 import { autoReminder, scheduleReminders, usePermission } from "./reminders";
+import { superseded } from "./headings";
 import * as S from "./store";
 import {
   holdKeyboard,
@@ -95,6 +110,16 @@ import {
 } from "./ui";
 
 const COMPACT_BELOW = 480;
+
+/** The values an undo puts back. A move also clears the heading, so undoing it restores that too. */
+function undoValues(task: Task, changes: S.TaskChanges): S.TaskChanges {
+  const before = Object.fromEntries(
+    Object.keys(changes).map((k) => [k, task[k as keyof Task]]),
+  ) as S.TaskChanges;
+  if ("project_id" in changes || "space" in changes)
+    before.heading_id = task.heading_id ?? null;
+  return before;
+}
 
 export function App({ companion = false }: { companion?: boolean }) {
   const pc = usePc();
@@ -157,8 +182,18 @@ function Workspace({
 }) {
   const user = S.useStore((s) => s.user)!;
   const config = S.useStore((s) => s.config);
-  const tasks = S.useStore((s) => s.tasks);
-  const projects = S.useStore((s) => s.projects);
+  const allTasks = S.useStore((s) => s.tasks);
+  const allProjects = S.useStore((s) => s.projects);
+  // Work and personal are never shown together: everything below sees only the current space.
+  const space = S.useStore((s) => s.space);
+  const tasks = useMemo(
+    () => allTasks.filter((t) => spaceOf(t) === space),
+    [allTasks, space],
+  );
+  const projects = useMemo(
+    () => allProjects.filter((p) => spaceOf(p) === space),
+    [allProjects, space],
+  );
   const online = S.useStore((s) => s.online);
   const pending = S.useStore((s) => s.pending);
   const retrying = S.useStore((s) => s.retrying);
@@ -181,6 +216,12 @@ function Workspace({
   );
   const [drawer, setDrawer] = useState(false);
   const [quick, setQuick] = useState<QuickDefaults | null>(null);
+  const [voice, setVoice] = useState(false);
+  const voiceConfig = S.useStore((s) => s.voice);
+  const canVoice = voiceAvailable(voiceConfig, {
+    mediaDevices: !!navigator.mediaDevices?.getUserMedia,
+    mediaRecorder: typeof MediaRecorder !== "undefined",
+  });
   const [inlineAdd, setInlineAdd] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuRequest | null>(null);
@@ -195,9 +236,11 @@ function Workspace({
   const [bell, setBell] = useState<DOMRect | null>(null);
   const [settings, setSettings] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
-  const [projectEditor, setProjectEditor] = useState<Project | "new" | null>(
-    null,
-  );
+  const [projectEditor, setProjectEditor] = useState<
+    Project | "new" | "new-list" | null
+  >(null);
+  const [addingHeading, setAddingHeading] = useState(false);
+  const [renamingHeading, setRenamingHeading] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [finishing, setFinishing] = useState<Set<string>>(new Set());
   const [focusKey, setFocusKey] = useState(0);
@@ -211,9 +254,9 @@ function Workspace({
   const today = localDate();
   const wide = !companion && width >= 900;
   const sidebarDocked = wide && sidebarPref;
-  const mainWidth = width - (sidebarDocked ? 260 : 0);
-  const detailBeside = !companion && mainWidth >= 900;
   const narrow = !companion && width < 700;
+  // Wider than a phone, a task opens in a large view over the list, with its details on the right.
+  const detailModal = !companion && !narrow;
   // A phone, or a phone-sized browser window: the native layout. A narrow column on a desktop
   // keeps the drawer layout.
   const coarse = useMedia("(pointer: coarse)");
@@ -277,10 +320,41 @@ function Workspace({
     window.addEventListener("hashchange", follow);
     return () => window.removeEventListener("hashchange", follow);
   }, []);
+  // A link to a task or project in the other space opens that space.
+  useEffect(() => {
+    const t = openId && allTasks.find((x) => x.id === openId);
+    const p =
+      view.startsWith("project:") &&
+      allProjects.find((x) => x.id === view.slice(8));
+    const target = t || p;
+    if (target && spaceOf(target) !== S.getState().space)
+      S.setSpace(spaceOf(target));
+    // Only when the route changes, so another tab switching space is not undone here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, openId, allTasks.length > 0]);
+  // Another view switched space: leave a project of the other space.
+  useEffect(() => {
+    if (
+      view.startsWith("project:") &&
+      allProjects.some((p) => p.id === view.slice(8) && spaceOf(p) !== space)
+    )
+      navigate("today");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [space]);
+  function switchSpace(next: Space) {
+    if (next === space) return;
+    S.setSpace(next);
+    const screen = phoneScreen;
+    navigate(
+      view.startsWith("project:") || view.startsWith("label:") ? "today" : view,
+    );
+    // Switching from the phone's Browse screen stays there.
+    if (screen === "browse") setPhoneScreen("browse");
+  }
   // #/task/<id> on its own: show the task's list behind it.
   useEffect(() => {
     if (initial.view || !initial.taskId) return;
-    const t = tasks.find((x) => x.id === initial.taskId);
+    const t = allTasks.find((x) => x.id === initial.taskId);
     if (t)
       setView(
         t.completed
@@ -306,6 +380,8 @@ function Workspace({
     setOpenId(null);
     setSelected(null);
     setInlineAdd(null);
+    setAddingHeading(false);
+    setRenamingHeading(null);
     clearPicks();
     if (next !== view) {
       setView(next);
@@ -340,7 +416,7 @@ function Workspace({
     }
   }, [view, selectedProject]);
   usePaneTitle(
-    openTask && !detailBeside ? openTask.title : companion ? null : title,
+    openTask && !detailModal ? openTask.title : companion ? null : title,
   );
 
   const { shown, overdue, groups, flat } = useTaskGroups({
@@ -423,6 +499,23 @@ function Workspace({
     }
     return task;
   }
+  function addVoiceTasks(list: VoiceFields[]) {
+    const created = list.map((fields) => S.createTask(fields));
+    notify(
+      created.length === 1
+        ? `Added to ${allProjects.find((p) => p.id === created[0].project_id)?.name || "Inbox"}`
+        : `${created.length} tasks added`,
+      () => created.forEach((t) => S.deleteTask(t.id)),
+    );
+  }
+  /** Leave quick add for the voice dialog, which starts recording at once. */
+  const openVoice = canVoice
+    ? () => {
+        setQuick(null);
+        setInlineAdd(null);
+        setVoice(true);
+      }
+    : undefined;
   function toggle(task: Task) {
     if (task.completed) {
       S.patchTask(task.id, { completed: false });
@@ -440,7 +533,7 @@ function Workspace({
         }),
       900,
     );
-    if (openId === task.id && !detailBeside) setOpenId(null);
+    if (openId === task.id && !detailModal) setOpenId(null);
     notify(
       task.recurrence
         ? `Completed. Next: ${recurrenceLabel[task.recurrence].toLowerCase()}`
@@ -449,9 +542,7 @@ function Workspace({
     );
   }
   function patch(task: Task, changes: S.TaskChanges, message?: string) {
-    const before = Object.fromEntries(
-      Object.keys(changes).map((k) => [k, task[k as keyof Task]]),
-    ) as S.TaskChanges;
+    const before = undoValues(task, changes);
     S.patchTask(task.id, changes);
     if (message) notify(message, () => S.patchTask(task.id, before));
   }
@@ -479,6 +570,8 @@ function Workspace({
       title: task.title,
       description: task.description,
       project_id: task.project_id,
+      heading_id: task.heading_id ?? null,
+      space: spaceOf(task),
       due_date: task.due_date,
       due_time: task.due_time,
       time_zone: task.time_zone,
@@ -500,6 +593,8 @@ function Workspace({
       title: task.title,
       description: task.description,
       project_id: task.project_id,
+      heading_id: task.heading_id ?? null,
+      space: spaceOf(task),
       due_date: task.due_date,
       due_time: task.due_time,
       time_zone: task.time_zone,
@@ -543,9 +638,7 @@ function Workspace({
   ) {
     const steps = list.map((task) => {
       const after = changes(task);
-      const before = Object.fromEntries(
-        Object.keys(after).map((k) => [k, task[k as keyof Task]]),
-      ) as S.TaskChanges;
+      const before = undoValues(task, after);
       return { id: task.id, before, after };
     });
     for (const step of steps) S.patchTask(step.id, step.after);
@@ -610,6 +703,12 @@ function Workspace({
         chosen,
         () => ({ project_id }),
         `${taskCount(chosen.length)} moved to ${name}`,
+      ),
+    space: (space: Space) =>
+      patchMany(
+        chosen,
+        () => ({ space, project_id: null }),
+        `${taskCount(chosen.length)} moved to ${spaceNames[space]}`,
       ),
     remove: () => {
       const list = chosen;
@@ -680,23 +779,72 @@ function Workspace({
       },
     },
   ];
-  const projectMenu = (project: Project): MenuEntry[] => [
-    ...addTaskIn(`project:${project.id}`),
+  /** Reopen every checked item in a list; one undo checks them again. */
+  const checkedIn = (project: Project) =>
+    tasks.filter(
+      (t) => t.project_id === project.id && t.completed && !superseded(t),
+    );
+  const uncheckAll = (project: Project) => {
+    const done = checkedIn(project);
+    for (const t of done) S.patchTask(t.id, { completed: false });
+    notify(
+      `${done.length} ${done.length === 1 ? "item" : "items"} unchecked`,
+      () => done.forEach((t) => S.patchTask(t.id, { completed: true })),
+    );
+  };
+  const uncheckEntry = (project: Project | null | undefined): MenuEntry[] =>
+    project && kindOf(project) === "list" && checkedIn(project).length
+      ? [
+          {
+            label: "Uncheck all",
+            icon: <RotateCcw size={16} />,
+            action: () => uncheckAll(project),
+          },
+        ]
+      : [];
+  const projectMenu = (project: Project): MenuEntry[] => {
+    const list = kindOf(project) === "list";
+    return [
+      ...addTaskIn(`project:${project.id}`),
+      ...uncheckEntry(project),
+      {
+        label: list ? "Edit list" : "Edit project",
+        icon: <Pencil size={16} />,
+        action: () => setProjectEditor(project),
+      },
+      "separator",
+      {
+        label: list ? "Delete list" : "Delete project",
+        icon: <Trash2 size={16} />,
+        danger: true,
+        confirm: "Confirm delete",
+        action: () => {
+          S.deleteProject(project.id);
+          if (view === `project:${project.id}`) navigate("inbox");
+          notify(
+            list
+              ? "List deleted. Its items moved to Inbox."
+              : "Project deleted. Its tasks moved to Inbox.",
+          );
+        },
+      },
+    ];
+  };
+  const headingMenu = (headingId: string): MenuEntry[] => [
     {
-      label: "Edit project",
+      label: "Rename",
       icon: <Pencil size={16} />,
-      action: () => setProjectEditor(project),
+      action: () => setRenamingHeading(headingId),
     },
     "separator",
     {
-      label: "Delete project",
+      label: "Delete heading",
       icon: <Trash2 size={16} />,
       danger: true,
       confirm: "Confirm delete",
       action: () => {
-        S.deleteProject(project.id);
-        if (view === `project:${project.id}`) navigate("inbox");
-        notify("Project deleted. Its tasks moved to Inbox.");
+        S.deleteHeading(headingId);
+        notify("Heading deleted");
       },
     },
   ];
@@ -740,6 +888,16 @@ function Workspace({
           },
         ]
       : []),
+    ...(selectedProject
+      ? [
+          {
+            label: "Add heading",
+            icon: <Plus size={16} />,
+            action: () => setAddingHeading(true),
+          },
+        ]
+      : []),
+    ...uncheckEntry(selectedProject),
     "separator",
     {
       label: "Refresh",
@@ -788,6 +946,7 @@ function Workspace({
     flat.find((t) => t.id === (selected || hovered.current)) || null;
   const modalOpen = !!(
     quick ||
+    voice ||
     settings ||
     shortcuts ||
     projectEditor ||
@@ -851,11 +1010,13 @@ function Workspace({
     phone,
     wide,
     narrow,
-    detailBeside,
+    detailModal,
     sidebarDocked,
     coarse,
     pc,
     user,
+    space,
+    switchSpace,
     projects,
     active,
     labels,
@@ -942,6 +1103,7 @@ function Workspace({
           if (
             !g.tasks.length &&
             !isUpcomingDay &&
+            !g.heading &&
             g.key !== "main" &&
             g.key !== "search"
           )
@@ -952,21 +1114,36 @@ function Workspace({
               key={g.key}
               data-group={g.key}
             >
-              {g.title && (
-                <h3 className={g.overdue ? "overdue" : ""}>
-                  <span className="group-title">{g.title}</span>
-                  {g.key !== "main" && g.key !== "search" && (
-                    <span className="group-count">{g.tasks.length || ""}</span>
-                  )}
-                  {g.overdue && (
-                    <button
-                      onClick={rescheduleOverdue}
-                      title="Move all to today"
-                    >
-                      Reschedule
-                    </button>
-                  )}
-                </h3>
+              {g.heading ? (
+                <HeadingRow
+                  heading={g.heading}
+                  color={selectedProject?.color || "var(--text-accent)"}
+                  renaming={renamingHeading === g.heading.id}
+                  rename={(name) => S.patchHeading(g.heading!.id, { name })}
+                  stopRenaming={() => setRenamingHeading(null)}
+                  openMenu={(e) =>
+                    openMenuAt(e, headingMenu(g.heading!.id), g.heading!.name)
+                  }
+                />
+              ) : (
+                g.title && (
+                  <h3 className={g.overdue ? "overdue" : ""}>
+                    <span className="group-title">{g.title}</span>
+                    {g.key !== "main" && g.key !== "search" && (
+                      <span className="group-count">
+                        {g.tasks.length || ""}
+                      </span>
+                    )}
+                    {g.overdue && (
+                      <button
+                        onClick={rescheduleOverdue}
+                        title="Move all to today"
+                      >
+                        Reschedule
+                      </button>
+                    )}
+                  </h3>
+                )
               )}
               {g.tasks.map((t) => (
                 <TaskRow key={t.id} task={t} inGroup={g.key} w={w} />
@@ -974,7 +1151,7 @@ function Workspace({
               {g.add &&
                 view !== "completed" &&
                 !search &&
-                (!phone || view === "upcoming") &&
+                (!phone || view === "upcoming" || !!g.heading) &&
                 (inlineAdd === g.key ? (
                   <QuickAdd
                     variant="inline"
@@ -984,6 +1161,7 @@ function Workspace({
                     add={addTask}
                     createProject={newProject}
                     close={() => setInlineAdd(null)}
+                    voice={openVoice}
                     autoFocus
                   />
                 ) : (
@@ -1006,7 +1184,14 @@ function Workspace({
             </section>
           );
         })}
-        {!shown.length && (
+        {selectedProject && !search && !companion && (
+          <AddHeading
+            adding={addingHeading}
+            setAdding={setAddingHeading}
+            add={(name) => S.createHeading(selectedProject.id, name)}
+          />
+        )}
+        {!shown.length && !headingsOf(selectedProject).length && (
           <div className="empty-state">
             <div>
               <CheckCheck size={30} />
@@ -1102,7 +1287,20 @@ function Workspace({
       task={openTask}
       projects={projects}
       allLabels={labels}
-      overlay={!detailBeside}
+      overlay={!detailModal}
+      modal={detailModal}
+      step={(by) => {
+        const i = flat.findIndex((t) => t.id === openTask.id);
+        const next = i < 0 ? null : flat[i + by];
+        if (next) {
+          setOpenId(next.id);
+          setSelected(next.id);
+        }
+      }}
+      position={(() => {
+        const i = flat.findIndex((t) => t.id === openTask.id);
+        return { first: i <= 0, last: i < 0 || i === flat.length - 1 };
+      })()}
       toggle={() => toggle(openTask)}
       patch={(changes) => S.patchTask(openTask.id, changes)}
       remove={() => removeTask(openTask)}
@@ -1118,7 +1316,7 @@ function Workspace({
       projectMenu={() => moveMenu(openTask, w)}
       priorityMenu={() => priorityMenu(openTask, w)}
       openInColumn={
-        hosted && (companion || detailBeside)
+        hosted && (companion || detailModal)
           ? () => openInColumn(openTask)
           : undefined
       }
@@ -1144,6 +1342,15 @@ function Workspace({
     ]),
   ];
 
+  const voiceDialog = voice && (
+    <VoiceCapture
+      projects={allProjects}
+      space={space}
+      close={() => setVoice(false)}
+      add={addVoiceTasks}
+      sheet={phone}
+    />
+  );
   // Menus, notices and dialogs, shared by the full and phone layouts.
   const overlays = (
     <>
@@ -1186,23 +1393,40 @@ function Workspace({
             createProject={newProject}
             close={() => setQuick(null)}
             sheet={phone}
+            voice={openVoice}
             autoFocus
           />
         </Modal>
       )}
+      {voiceDialog}
       {projectEditor && (
         <ProjectEditor
-          project={projectEditor === "new" ? null : projectEditor}
+          project={typeof projectEditor === "string" ? null : projectEditor}
+          kind={projectEditor === "new-list" ? "list" : "project"}
           close={() => setProjectEditor(null)}
-          save={(name, color) => {
-            if (projectEditor === "new") {
-              const p = S.createProject(name, color);
+          space={space}
+          save={(name, color, projectSpace, kind) => {
+            if (typeof projectEditor === "string") {
+              const p = S.createProject(name, color, projectSpace, kind);
+              if (projectSpace !== space) S.setSpace(projectSpace);
               navigate(`project:${p.id}`);
-            } else S.patchProject(projectEditor.id, { name, color });
+            } else {
+              S.patchProject(projectEditor.id, {
+                name,
+                color,
+                space: projectSpace,
+                kind,
+              });
+              // The project and its tasks left this space.
+              if (projectSpace !== spaceOf(projectEditor)) {
+                navigate("today");
+                notify(`Moved ${name} to ${spaceNames[projectSpace]}`);
+              }
+            }
             setProjectEditor(null);
           }}
           remove={
-            projectEditor === "new"
+            typeof projectEditor === "string"
               ? undefined
               : () => {
                   S.deleteProject(projectEditor.id);
@@ -1300,10 +1524,12 @@ function Workspace({
           add={addTask}
           createProject={newProject}
           focusKey={focusKey}
+          voice={openVoice}
           placeholder={
             view === "today" ? "Add a task for today" : `Add to ${title}`
           }
         />
+        {voiceDialog}
         {!peek && <div className="companion-list">{sections}</div>}
         {openTask && <div className="companion-detail">{detail}</div>}
         {toast && (
@@ -1443,7 +1669,7 @@ function Workspace({
 
   return (
     <div
-      className={`app-shell ${hosted ? "hosted" : ""} ${sidebarDocked ? "" : "no-sidebar"} ${narrow ? "is-narrow" : ""} ${openTask && detailBeside ? "with-detail" : ""}`}
+      className={`app-shell ${hosted ? "hosted" : ""} ${sidebarDocked ? "" : "no-sidebar"} ${narrow ? "is-narrow" : ""}`}
     >
       <React.Fragment key="full">
         {sidebar}

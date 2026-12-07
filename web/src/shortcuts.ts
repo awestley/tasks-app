@@ -9,7 +9,7 @@ export function handleShortcut(e: KeyboardEvent, w: W) {
     hosted,
     phone,
     wide,
-    detailBeside,
+    detailModal,
     pc,
     search,
     setSearch,
@@ -167,7 +167,11 @@ export function handleShortcut(e: KeyboardEvent, w: W) {
       ];
     if (next) {
       setSelected(next.id);
-      if (openId && detailBeside) setOpenId(next.id);
+      if (openId && detailModal) {
+        // The list sits behind the task view, so focus stays in the view.
+        setOpenId(next.id);
+        return;
+      }
       requestAnimationFrame(() =>
         (
           listRef.current?.querySelector(
@@ -193,7 +197,12 @@ export function handleShortcut(e: KeyboardEvent, w: W) {
       setMenu({
         x: box.left + 40,
         y: box.bottom,
-        entries: projectChoices(w, shared(chosen, "project_id"), bulk.move),
+        entries: projectChoices(
+          w,
+          shared(chosen, "project_id"),
+          bulk.move,
+          bulk.space,
+        ),
         title: "Move to",
         sheet: false,
       });

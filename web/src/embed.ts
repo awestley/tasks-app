@@ -18,7 +18,7 @@ type Task = {
   completed: boolean;
   version: number;
 };
-type Project = { id: string; name: string; color: string };
+type Project = { id: string; name: string; color: string; kind?: string };
 
 // The API sits next to this module (…/apps/tasks/embed.js → …/apps/tasks/api/v1/).
 const API = new URL(/* @vite-ignore */ "./api/v1/", import.meta.url).href;
@@ -304,7 +304,7 @@ class ProjectEmbed extends Embed {
     name.addEventListener("click", () => this.open());
     const count = el("div", {
       className: "meta",
-      textContent: `${open.length} open task${open.length === 1 ? "" : "s"}`,
+      textContent: `${open.length} open ${project.kind === "list" ? "item" : "task"}${open.length === 1 ? "" : "s"}`,
     });
     const main = el("div", { className: "main" }, name, count);
     if (this.getAttribute("size") === "card" && open.length) {

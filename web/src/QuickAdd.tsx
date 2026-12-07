@@ -16,6 +16,7 @@ import {
   CornerDownLeft,
   Hash,
   Inbox,
+  Mic,
   Plus,
   Repeat2,
   Tag,
@@ -30,6 +31,7 @@ import {
   type Token,
   type TokenKind,
 } from "./parse";
+import { ProjectIcon, projectEntries } from "./ProjectIcon";
 import { autoReminder } from "./reminders";
 import {
   DatePicker,
@@ -54,9 +56,12 @@ export type NewTask = Pick<
   | "priority"
   | "labels"
   | "recurrence"
+  | "heading_id"
 >;
 export type QuickDefaults = {
   project_id?: string | null;
+  /** Under this heading, while the task stays in the default project. */
+  heading_id?: string | null;
   due_date?: string | null;
   labels?: string[];
 };
@@ -87,6 +92,7 @@ export function QuickAdd({
   autoFocus = false,
   placeholder,
   sheet = false,
+  voice,
 }: {
   /** modal: the Q dialog. inline: in a list. bar: the companion's field at the top. */
   variant: "modal" | "inline" | "bar";
@@ -102,6 +108,8 @@ export function QuickAdd({
   placeholder?: string;
   /** On a phone: a sheet on the keyboard, with a round add button. */
   sheet?: boolean;
+  /** Add tasks by speaking instead. Only passed when the server and browser can. */
+  voice?: () => void;
 }) {
   const [text, setText] = useState("");
   const [description, setDescription] = useState("");
@@ -163,6 +171,10 @@ export function QuickAdd({
       title: title.trim(),
       description: description.trim(),
       project_id: projectId,
+      heading_id:
+        defaults.heading_id && projectId === defaults.project_id
+          ? defaults.heading_id
+          : null,
       due_date: due.due_date,
       due_time: due.due_date ? due.due_time : null,
       reminder_minutes: due.due_date && due.due_time ? reminder : null,
@@ -296,13 +308,9 @@ export function QuickAdd({
         setOver((o) => ({ ...o, project_id: null }));
       },
     },
-    ...projects.map((p) => ({
+    ...projectEntries(projects, (p) => ({
       label: p.name,
-      icon: (
-        <span className="project-hash" style={{ color: p.color }}>
-          #
-        </span>
-      ),
+      icon: <ProjectIcon project={p} />,
       checked: projectId === p.id,
       action: () => {
         replaceTokens(["project"]);
@@ -439,13 +447,7 @@ export function QuickAdd({
           onClick={(e) => menuAt(e, projectMenu(), "Project")}
           aria-label="Project"
         >
-          {project ? (
-            <span className="project-hash" style={{ color: project.color }}>
-              #
-            </span>
-          ) : (
-            <Inbox size={14} />
-          )}
+          {project ? <ProjectIcon project={project} /> : <Inbox size={14} />}
           {project?.name || "Inbox"}
         </button>
       )}
@@ -561,6 +563,18 @@ export function QuickAdd({
           <input ref={input} {...fieldProps} />
         )}
       </div>
+      {variant === "bar" && voice && !text.trim() && (
+        <button
+          type="button"
+          className="qa-enter qa-voice"
+          aria-label="Add by voice"
+          title="Add by voice"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={voice}
+        >
+          <Mic size={14} />
+        </button>
+      )}
       {variant === "bar" && text.trim() && (
         <button
           type="button"
@@ -686,15 +700,21 @@ export function QuickAdd({
           onClick={(e) => menuAt(e, projectMenu(), "Project")}
           aria-label="Project"
         >
-          {project ? (
-            <span className="project-hash" style={{ color: project.color }}>
-              #
-            </span>
-          ) : (
-            <Inbox size={15} />
-          )}
+          {project ? <ProjectIcon project={project} /> : <Inbox size={15} />}
           {project?.name || "Inbox"}
         </button>
+        {voice && (
+          <button
+            type="button"
+            className="qa-voice"
+            aria-label="Add by voice"
+            title="Add by voice"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={voice}
+          >
+            <Mic size={sheet ? 20 : 16} />
+          </button>
+        )}
         {sheet ? (
           <button
             className="qa-send"

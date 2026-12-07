@@ -7,11 +7,13 @@ A self-hosted task manager for the web, macOS, iPhone, and AI tools. Built for D
 ## Included
 
 - Responsive React web app with Inbox, Today, Upcoming, projects, labels, search, priorities, completed history, and keyboard shortcuts.
-- Create, edit, complete, restore, and delete tasks, with checklists inside each task. Select several tasks (Cmd/Ctrl-click, Shift-click or Cmd/Ctrl-A on the web and Mac, Select on iPhone) to complete, date, prioritise, move or delete them together. Daily, weekly, and monthly recurrence. Project deletion keeps tasks in Inbox.
+- Create, edit, complete, restore, and delete tasks, with checklists inside each task. Select several tasks (Cmd/Ctrl-click, Shift-click or Cmd/Ctrl-A on the web and Mac, Select tasks in the More menu on iPhone) to complete, date, prioritise, move or delete them together. Daily, weekly, and monthly recurrence. Project deletion keeps tasks in Inbox.
 - Native SwiftUI macOS and iOS applications using the same backend. Apple sign-in, Keychain sessions, projects, task editing, search, API tokens, and account deletion.
-- English quick task entry with a preview, due times and time zones, reminders, Web Push, and native Apple push integration. Notifications have Complete and Snooze actions, project grouping, Time Sensitive urgency, badges, an optional morning summary and overdue follow-up, Siri support, and alarm-style reminders on iPhone. Push delivery requires server configuration and device permission.
+- English quick task entry with a preview, due times and time zones, reminders, Web Push, and native Apple push integration. Notifications have Complete and Snooze actions, project grouping, Time Sensitive urgency, badges, an optional morning summary and overdue follow-up, and alarm-style reminders on iPhone. Siri and Shortcuts can add, complete, snooze, move and open tasks, find them through the Spotlight index, and act on the task on screen. Tasks follow Apple's reminders schema, so Siri offers the app for "Remind me to..." requests. Push delivery requires server configuration and device permission.
+- Lists, such as packing, meeting prep or gift lists, in their own section of the sidebar (Browse on a phone). A list works like a project, but its checked items stay in view and a pie beside its name fills as items are checked; Uncheck all resets it. Projects and lists can group tasks under headings. The project editor turns a project into a list or back.
+- Work and Personal spaces. Every task and project belongs to one, and each app shows one space at a time: the switch is at the top of the sidebar (Browse on a phone). Projects, lists, counts, labels, search and quick add stay inside the current space, and each device remembers its own. A task in a project is in the project's space; Move to sends a task to the other space's Inbox, and moving a project in its editor takes its tasks along. Existing tasks start in Personal. The API and MCP tools take `space` (`personal` or `work`).
 - Versioned REST API and generated OpenAPI contract.
-- MCP over stdio and authenticated Streamable HTTP, with nine task and project tools.
+- MCP over stdio and authenticated Streamable HTTP, with tools to find, add, change and link tasks and projects. See [API and MCP](#api-and-mcp).
 - Sign in with Apple code exchange, signature/audience/issuer/expiry/nonce validation, one-time challenges, browser binding, and revocable sessions.
 - PostgreSQL production storage, Alembic migrations, Docker image, DigitalOcean App Platform specification, and Droplet deployment with automatic HTTPS through Caddy.
 
@@ -26,11 +28,11 @@ Set `SHELL_URL` to turn this on. Then:
 - Sign in is the shell's. The API verifies the shell's ES256 access token (the `pc_session` cookie, or `Authorization: Bearer`) against `SHELL_URL/auth/.well-known/jwks.json` (or `SHELL_JWKS_URL`), and keys data by the token's `sub`. This app's own Apple and development sign in are turned off. Personal access tokens for MCP and scripts keep working.
 - The app is served under `BASE_PATH` (`/apps/tasks`) as well as at the root (health checks), and can be framed by the same origin only.
 - `GET /apps/tasks/manifest.json` describes it to the shell. Contract endpoints live in the API: `GET /api/v1/resolve`, `/search` (the shared search contract, ported in `api/tasks/search.py`), `/references`, `/events` (server-sent events), plus `GET /tasks/{id}` and `GET /projects/{id}`. Creates accept a client-chosen UUID `id`, and replaying one returns the existing item.
-- Pane routes: `#/today`, `#/inbox`, `#/upcoming`, `#/all`, `#/completed`, `#/project/<id>`, `#/label/<name>`, `#/task/<id>`. It is the same app at every size: in a wide column the sidebar (views, projects, labels) is docked and a task opens beside the list; in a narrow one the sidebar is a drawer (M toggles it) and a task opens over the list. The theme follows the shell.
+- Pane routes: `#/today`, `#/inbox`, `#/upcoming`, `#/all`, `#/completed`, `#/project/<id>`, `#/label/<name>`, `#/task/<id>`. It is the same app at every size: in a wide column the sidebar (views, projects, labels) is docked; in a narrow one it is a drawer (M toggles it). A task opens in a large view over the list, with its description, checklist, links and Flesh out on the left and its project, date, priority, labels and reminder on the right; J and K, or the arrows in its header, move to the next and previous task. On a phone-sized screen the task fills the screen. The theme follows the shell.
 - On a phone (a touch screen under 700px wide, or a browser window under 560px) it switches to a native layout (`web/src/phone.tsx`, `phone.css`): tabs at the bottom (Inbox, Today, Upcoming, Search, Browse), a + button, large titles, quick add as a sheet that sits on the keyboard, swipe right to complete and left to schedule, and a task full screen. Inside the shell's phone layout it fills the screen below the shell's bar and pads itself with the `--pc-safe-*` insets the shell sets on the frame.
 - The companion (`companion.html`) is the same app in its compact layout: a capture field first, a list picker, Space completes, ⌘Enter opens the task in a column, Escape twice hides it. The shell's quick add (`new-task`) focuses that field.
 - `embed.js` defines `<tasks-task>` and `<tasks-project>`. Other apps show them through the shell runtime's `<pc-embed ref="pc://tasks/task/<id>">`. A task description can link `[[note:<id>]]` or embed `![[note:<id>]]` items from other apps.
-- Styles come from `@awestley/glassive`, and the bridge from `@awestley/pc-runtime`. Both are private packages, vendored into `web/vendor/` until the build can install them from GitHub Packages; refresh them with `npm --prefix web run sync-vendor -- <obsidian-glassive> <westley-app>`.
+- Styles use `@awestley/glassive`'s variable names, given Clean design values by `web/src/clean.css` and `clean-bridge.css`; the bridge comes from `@awestley/pc-runtime`. Both are private packages, vendored into `web/vendor/` until the build can install them from GitHub Packages; refresh them with `npm --prefix web run sync-vendor -- <obsidian-glassive> <westley-app>`.
 
 Run it inside the shell locally:
 
@@ -61,7 +63,7 @@ This removes old builds, installs dependencies, builds the web app, builds the m
 | --- | --- |
 | `--skip-apple` | Build only the web app. The Apple builds take a few minutes. |
 | `--no-build` | Start the backend with the existing builds, without cleaning or building. |
-| `--no-serve` | Clean and build, then exit without starting the backend. |
+| `--no-serve` | Clean and build, then exit without starting the backend. A backend that is already running keeps running. |
 | `--port PORT` | Use another port. The default is 8000. |
 
 Build output:
@@ -124,7 +126,7 @@ Run the iOS UI test with `bash scripts/test-ios.sh SIMULATOR_UDID` (find a devic
 
 ## API and MCP
 
-API base: `https://YOUR_DOMAIN/api/v1`. Generate a personal access token in **Settings & integrations** and send `Authorization: Bearer TOKEN`. Tokens are shown once, hashed in storage, expire in 90 days, and can be revoked at any time. They can manage tasks and projects but cannot mint credentials or delete the account. Sessions expire in 30 days; sign in again afterward. Settings lists your signed-in devices and can end another device's session.
+API base: `https://YOUR_DOMAIN/api/v1`. Generate a personal access token in **Settings & integrations** and send `Authorization: Bearer TOKEN`. Tokens are shown once, hashed in storage, expire in 90 days, and can be revoked at any time. They can manage tasks and projects but cannot mint credentials or delete the account. Lists take `space` (`personal` or `work`), and `PATCH /api/v1/tasks` `POST /api/v1/tasks/create` and `POST /api/v1/tasks/delete` change, create or delete up to 100 tasks in one request. Sessions expire in 30 days; sign in again afterward. Settings lists your signed-in devices and can end another device's session.
 
 Browse the API reference at `https://YOUR_DOMAIN/docs`, also linked from **Settings & integrations**. Try it out uses your browser session, or a token entered under **Authorize**. The schema itself is at `/api/v1/openapi.json`. The authoritative schemas are in the server code. The generated snapshot is [docs/openapi.json](docs/openapi.json). [Contract semantics](docs/contract.md) explain pagination, conflicts, authorization, and recurrence.
 
@@ -146,7 +148,18 @@ Remote MCP URL: `https://YOUR_DOMAIN/mcp/`, with an Authorization bearer header.
 }
 ```
 
-Keep actual tokens in your client's secret store or private configuration. Never commit them. Tools: `list_tasks`, `get_task`, `list_projects`, `create_task`, `update_task`, `complete_task`, `snooze_task`, `delete_task`, `create_project`, `update_project`, `parse_task`, and for links `link_item`, `unlink_item`, `list_project_links`, `find_linked`. Prompts: `flesh_out_task`, `plan_project`, `capture_in_notebook`. Read a task's version before modifying it. A stale update returns 409 rather than silently overwriting another device's change.
+Keep actual tokens in your client's secret store or private configuration. Never commit them. Tools:
+
+- Finding: `search` (ranked, the same results as the app's search, matching checklist items and labels too), `list_tasks` (filters, including `due_before` and `due_after`), `get_task`, `list_projects` (with `kind` to get only lists), `get_project` (with its headings and links), `list_labels` (with open and total counts). Tools that take a task or project id also accept its ref, such as `pc://tasks/task/<id>`.
+- Adding: `add_task` takes one line of text and reads dates, priority, labels, a project and a reminder out of it, like quick add and Siri's Add Task; `create_task` sets each field; `create_tasks` creates up to 100 at once, for example one per checkbox in a note, and reports each. `parse_tasks` reads free-form text, such as a voice transcript or a rambling note, and returns draft tasks for `create_tasks` without saving. `add_task`, `create_task`, `create_tasks` and `create_project` accept an `id` you choose, so a retried call returns the item made the first time.
+- Changing one task: `update_task` (with `undo` to reverse a completion you just made), `complete_task`, `reopen_task`, `snooze_task`, `delete_task`, `parse_task` (preview quick-entry text).
+- Changing several tasks, like selecting them in the apps: `update_tasks` (complete or reopen, date, priority, move to a project or space, labels) and `delete_tasks`. Each task is changed on its own with its own version, and the result lists any that failed.
+- Projects and lists: `create_project` (`kind: "list"` for a list), `update_project`, `delete_project` (its tasks move to Inbox). `uncheck_list` resets a list. Headings: `add_heading`, `update_heading`, `delete_heading` (its tasks stay, without a heading); task tools take `heading_id`.
+- Links: `link_item`, `unlink_item`, `find_linked` (stored links and `[[note:<id>]]` mentions in descriptions).
+
+Prompts: `flesh_out_task`, `plan_project`, `capture_in_notebook`. Read a task's version before modifying it. A stale update returns 409 rather than silently overwriting another device's change. Errors carry the API's own message.
+
+Over HTTP the tools call the API inside the same server, so `TASKS_API_URL` only matters for the stdio adapter.
 
 ### Working with other apps
 
@@ -154,7 +167,11 @@ Tasks and projects can link to items in other apps by reference (`pc://notes/not
 
 ### Flesh out
 
-With `ANTHROPIC_API_KEY` set, the task editor offers Flesh out: the server runs Claude (`AGENT_MODEL`, default `claude-opus-5-5`) as an MCP client of its own `/mcp` endpoint, with a credential that lasts 15 minutes and is deleted when the run ends, and of each server in `AGENT_MCP_SERVERS`. Tools marked destructive and those in `AGENT_BLOCKED_TOOLS` are never offered, so by default the agent cannot delete, complete, create or rename tasks, projects or notebooks; it can edit the task, its links, and notes. To let it use Notebook, add `{"name": "notebook", "url": "https://<notebook host>/mcp", "token_env": "NOTEBOOK_TOKEN"}` to `AGENT_MCP_SERVERS` and set `NOTEBOOK_TOKEN` to a Notebook personal access token (New token in Notebook's Agents dialog). Every tool call is listed on the run. One run at a time per account; a restart marks running runs as failed. Model usage is billed to the configured API key.
+With `ANTHROPIC_API_KEY` set, the task view offers Flesh out: the server runs Claude (`AGENT_MODEL`, default `claude-opus-5-5`) as an MCP client of its own `/mcp` endpoint, with a credential that lasts 15 minutes and is deleted when the run ends, and of each server in `AGENT_MCP_SERVERS`. Tools marked destructive and those in `AGENT_BLOCKED_TOOLS` are never offered, so by default the agent cannot delete, complete, create or rename tasks, projects or notebooks; it can edit the task, its links, and notes. To let it use Notebook, add `{"name": "notebook", "url": "https://<notebook host>/mcp", "token_env": "NOTEBOOK_TOKEN"}` to `AGENT_MCP_SERVERS` and set `NOTEBOOK_TOKEN` to a Notebook personal access token (New token in Notebook's Agents dialog). Every tool call is listed on the run. One run at a time per account; a restart marks running runs as failed. Model usage is billed to the configured API key.
+
+### Voice
+
+The add task field has a microphone button. Speak one task precisely or ramble through several; the transcript is turned into draft tasks with dates, times, recurrence, priorities, labels, checklists and existing projects, and you review them before anything is saved. The Mac and iPhone apps transcribe on device with Apple's Speech framework. The web app records in the browser and the server transcribes with ElevenLabs Scribe (`ELEVENLABS_API_KEY`, model `ELEVENLABS_MODEL`, default `scribe_v3`) or OpenAI (`OPENAI_API_KEY`); its button is hidden when neither is set. Parsing runs on the server with Claude (`VOICE_MODEL`, default `claude-opus-5-5`, at `VOICE_EFFORT` `low`) and needs `ANTHROPIC_API_KEY`. Usage is billed to the configured keys.
 
 ## Import from Todoist
 

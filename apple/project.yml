@@ -1,15 +1,18 @@
 name: Tasks
 options:
-  bundleIdPrefix: com.example.tasks
+  bundleIdPrefix: com.westley.tasks
   deploymentTarget:
     iOS: '27.0'
     macOS: '27.0'
 settings:
   base:
     SWIFT_VERSION: '5.0'
-    MARKETING_VERSION: '0.2.0'
+    MARKETING_VERSION: '0.3.0'
     CURRENT_PROJECT_VERSION: '1'
     CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: 56G4XNC8NZ
+    # The bundle id prefix for the apps and their notification extensions.
+    TASKS_BUNDLE_ID: com.westley.tasks
     GENERATE_INFOPLIST_FILE: YES
     INFOPLIST_KEY_CFBundleDisplayName: Tasks
     INFOPLIST_KEY_CFBundleName: Tasks
@@ -38,10 +41,12 @@ targets:
       properties:
         UIBackgroundModes: [remote-notification]
         NSAlarmKitUsageDescription: Alarm-style reminders ring at the reminder time.
+        NSMicrophoneUsageDescription: The microphone is used to add tasks by voice.
+        NSSpeechRecognitionUsageDescription: Speech is transcribed on this device to add tasks by voice.
     settings:
       base:
         PRODUCT_NAME: Tasks
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.tasks.ios
+        PRODUCT_BUNDLE_IDENTIFIER: $(TASKS_BUNDLE_ID).ios
         TARGETED_DEVICE_FAMILY: '1,2'
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
@@ -65,8 +70,10 @@ targets:
     settings:
       base:
         PRODUCT_NAME: Tasks
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.tasks.macos
+        PRODUCT_BUNDLE_IDENTIFIER: $(TASKS_BUNDLE_ID).macos
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: The microphone is used to add tasks by voice.
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Speech is transcribed on this device to add tasks by voice.
     entitlements:
       path: macOS.entitlements
       properties:
@@ -74,6 +81,7 @@ targets:
         com.apple.developer.applesignin: [Default]
         com.apple.developer.usernotifications.time-sensitive: true
         com.apple.security.app-sandbox: true
+        com.apple.security.device.audio-input: true
         com.apple.security.network.client: true
   # Adds the task's App Intents entity to each pushed reminder, so Siri can act on it.
   Tasks-NotificationService-iOS:
@@ -88,7 +96,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: NotificationService-iOS
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.tasks.ios.notifications
+        PRODUCT_BUNDLE_IDENTIFIER: $(TASKS_BUNDLE_ID).ios.notifications
     info:
       path: NotificationService/Info.plist
       properties:
@@ -105,7 +113,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: NotificationService-macOS
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.tasks.macos.notifications
+        PRODUCT_BUNDLE_IDENTIFIER: $(TASKS_BUNDLE_ID).macos.notifications
     info:
       path: NotificationService/Info-macOS.plist
       properties:
@@ -128,7 +136,7 @@ targets:
       - target: Tasks-iOS
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.tasks.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: com.westley.tasks.uitests
         TEST_TARGET_NAME: Tasks-iOS
 schemes:
   Tasks-iOS:

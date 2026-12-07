@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftUI
 import AuthenticationServices
 #if os(iOS)
@@ -6,7 +7,7 @@ import UIKit
 import AppKit
 #endif
 
-private struct StoreErrorAlert: ViewModifier {
+struct StoreErrorAlert: ViewModifier {
     @EnvironmentObject var store: Store
     var active: Bool
     /// The workspace shows connection failures in a banner instead, so it skips them here.
@@ -24,7 +25,7 @@ private struct StoreErrorAlert: ViewModifier {
             .onChange(of: active) { if active && bannerCovers { store.error = nil } }
     }
 }
-private extension View {
+extension View {
     func tasksErrorAlert(active: Bool = true, bannerShowsUnreachable: Bool = false) -> some View {
         modifier(StoreErrorAlert(active: active, bannerShowsUnreachable: bannerShowsUnreachable))
     }
@@ -35,7 +36,7 @@ struct UnreachableBanner: View {
     var body: some View {
         if let message = store.unreachable {
             VStack(alignment: .leading, spacing: 6) {
-                Label { Text(message).foregroundStyle(Color.primary) } icon: { Image(systemName: "wifi.exclamationmark").foregroundStyle(Glassive.red) }
+                Label { Text(message).foregroundStyle(Clean.text) } icon: { Image(systemName: "wifi.exclamationmark").foregroundStyle(Clean.danger) }
                     .font(.callout)
                 HStack(spacing: 16) {
                     // Borderless, so in a list row each button handles only its own tap.
@@ -46,7 +47,7 @@ struct UnreachableBanner: View {
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Glassive.red.opacity(0.1))
+            .background(Clean.danger.opacity(0.1))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("unreachableBanner")
         }
@@ -84,7 +85,7 @@ struct LoginView: View {
             .padding(.horizontal, 16).padding(.vertical, 24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             #endif
-            .background(Glassive.backgroundSecondary)
+            .background(Clean.canvas)
         .task {
             server = store.server
             // Offer the saved server's sign-in methods right away. A new server waits for Continue.
@@ -95,7 +96,7 @@ struct LoginView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Sign in").font(.title2.weight(.semibold))
             VStack(alignment: .leading, spacing: 6) {
-                Text("Server").font(.subheadline.weight(.medium)).foregroundStyle(Color.primary).accessibilityHidden(true)
+                Text("Server").font(.subheadline.weight(.medium)).foregroundStyle(Clean.text).accessibilityHidden(true)
                 TextField("Your server URL", text: $server, prompt: Text(verbatim: "https://tasks.example.com"))
                     .labelsHidden()
                     // Hiding the label also removes it from VoiceOver, which would then read only the example URL.
@@ -118,14 +119,14 @@ struct LoginView: View {
                 Button { Task { await check(fromPerson: true) } } label: {
                     Text(checking ? "Checking..." : "Continue").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
+                .buttonStyle(CleanPrimaryButtonStyle())
                 .disabled(checking || Store.origin(server).isEmpty)
             }
             if let error = store.error {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: "exclamationmark.circle").accessibilityHidden(true)
                     Text(error).accessibilityIdentifier("signInError").fixedSize(horizontal: false, vertical: true)
-                }.font(.callout).foregroundStyle(Glassive.red)
+                }.font(.callout).foregroundStyle(Clean.danger)
             }
             #if DEBUG
             DisclosureGroup("Local development", isExpanded: $showDevelopment) {
@@ -145,8 +146,8 @@ struct LoginView: View {
             #endif
         }
         .padding(32)
-        .background(Glassive.backgroundPrimary, in: RoundedRectangle(cornerRadius: Glassive.cardRadius, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Glassive.cardRadius, style: .continuous).stroke(Glassive.border))
+        .background(Clean.surface, in: RoundedRectangle(cornerRadius: Clean.radiusXL, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Clean.radiusXL, style: .continuous).stroke(Clean.border))
         .shadow(color: .black.opacity(0.14), radius: 24, y: 12)
     }
     /// Matches the web sign-in: Apple when configured, the local workspace on a development server, otherwise a note.
@@ -160,13 +161,13 @@ struct LoginView: View {
                     Task { await finishApple(result, challenge: challenge) }
                 }
                 .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
-                .frame(height: 44).clipShape(Capsule())
+                .frame(height: 44).clipShape(RoundedRectangle(cornerRadius: Clean.radiusMD, style: .continuous))
                 .disabled(store.busy)
             } else if loadingChallenge {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 44)
             } else {
                 Button { Task { await loadChallenge() } } label: { Text("Try again").frame(maxWidth: .infinity) }
-                    .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
+                    .buttonStyle(CleanSecondaryButtonStyle())
             }
         }
         #if DEBUG
@@ -174,11 +175,11 @@ struct LoginView: View {
             Button { Task { await openLocalWorkspace() } } label: {
                 Text(store.busy ? "Opening..." : "Open local workspace").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large).disabled(store.busy)
+            .buttonStyle(CleanPrimaryButtonStyle()).disabled(store.busy)
         }
         #endif
         if !methods.apple_enabled {
-            Text("Apple sign-in is not configured.").font(.callout).foregroundStyle(Color.secondary)
+            Text("Apple sign-in is not configured.").font(.callout).foregroundStyle(Clean.textSecondary)
         }
     }
     /// Asks the server in the field which sign-in methods it offers.
@@ -245,11 +246,26 @@ struct LoginView: View {
 }
 private struct TaskEditorSelection: Identifiable {
     let task: TodoTask?
+    /// A new task's heading, when added under one.
+    var heading: String? = nil
     var id: String { task?.id ?? "new" }
 }
 private struct ProjectEditorSelection: Identifiable {
     let project: Project?
-    var id: String { project?.id ?? "new" }
+    /// What a new one starts as: "project" or "list".
+    var kind = "project"
+    var id: String { project?.id ?? "new-" + kind }
+}
+/// Naming a new heading, or renaming one.
+private struct HeadingPrompt: Identifiable {
+    let project: Project
+    let heading: Heading?
+    var id: String { heading?.id ?? "new-" + project.id }
+}
+extension View {
+    @ViewBuilder func searchable(when enabled: Bool, text: Binding<String>, prompt: LocalizedStringKey) -> some View {
+        if enabled { searchable(text: text, prompt: Text(prompt)) } else { self }
+    }
 }
 struct WorkspaceView: View {
     @ObservedObject private var notifications = Notifications.shared
@@ -261,9 +277,24 @@ struct WorkspaceView: View {
     @State private var projectEditor: ProjectEditorSelection?
     @State private var pendingDelete: TodoTask?
     @State private var pendingProjectDelete: Project?
+    @State private var headingPrompt: HeadingPrompt?
+    @State private var headingName = ""
+    /// The server can read tasks from speech, so the microphone button shows.
+    @State private var voiceAvailable = false
+    @State private var voiceCapture = false
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
+    /// Lists opened from the Browse tab on iPhone.
+    @State private var browsePath: [String] = []
     #endif
+    #if os(macOS)
+    /// A narrow window shows the tasks, not the sidebar, as Todoist does. The sidebar button still opens it.
+    static let narrowWidth: CGFloat = 720
+    @State private var columns = NavigationSplitViewVisibility.all
+    @State private var narrow = false
+    #endif
+    /// Lists that get their own tab on iPhone.
+    static let tabLists = ["inbox", "today", "upcoming"]
     // Multi-select. Only tasks in the current list stay selected.
     @State private var selecting = false
     @State private var selectedIDs = Set<String>()
@@ -278,14 +309,33 @@ struct WorkspaceView: View {
     var title: String {
         if let project = store.projects.first(where: { $0.id == selection }) { return project.name }
         if let selection, selection.hasPrefix("label:") { return String(selection.dropFirst(6)) }
-        return ["today":"Today", "inbox":"Inbox", "upcoming":"Upcoming", "all":"All tasks", "completed":"Completed"][selection ?? "today"] ?? "Today"
+        return ["today":"Today", "inbox":"Inbox", "upcoming":"Upcoming", "all":"All tasks", "completed":"Completed", "search":"Search"][selection ?? "today"] ?? "Today"
     }
+    /// What an empty list means, in a few words.
+    var emptyDescription: String {
+        switch selection ?? "today" {
+        case "today": "Nothing due today."
+        case "upcoming": "Nothing scheduled."
+        case "inbox": "Inbox is empty."
+        case "completed": "No completed tasks."
+        default: "This list is empty."
+        }
+    }
+    /// Completed and label lists are not places a new task lands.
+    var canAddHere: Bool { selection != "completed" && !(selection ?? "").hasPrefix("label:") }
+    /// The project or list on screen, if any.
+    var selectedProject: Project? { store.projects.first { $0.id == selection } }
+    /// The project or list on screen when not searching, whose tasks are grouped by heading.
+    var groupedProject: Project? { search.isEmpty ? selectedProject : nil }
+    /// Tasks in display order: in a project, those without a heading first, then each heading's in turn.
     var filtered: [TodoTask] {
         let today = today
-        return store.tasks.filter { task in
+        // A list keeps its checked items in view, so they can be unchecked again.
+        let keepsCompleted = selectedProject?.isList == true
+        let sorted = store.tasks.filter { task in
             if !search.isEmpty { return (task.title + " " + task.description + " " + task.labels.joined(separator: " ")).localizedCaseInsensitiveContains(search) }
             if selection == "completed" { return task.completed }
-            guard !task.completed else { return false }
+            guard !task.completed || (keepsCompleted && !task.isSuperseded) else { return false }
             switch selection {
             case "today": return task.due_date.map { $0 <= today } ?? false
             case "upcoming": return task.due_date.map { $0 > today } ?? false
@@ -296,6 +346,10 @@ struct WorkspaceView: View {
                 return task.project_id == selection
             }
         }.sorted { ($0.due_date ?? "9999", $0.priority, $0.title) < ($1.due_date ?? "9999", $1.priority, $1.title) }
+        guard let project = groupedProject, !project.sortedHeadings.isEmpty else { return sorted }
+        let rank = Dictionary(project.sortedHeadings.enumerated().map { ($1.id, $0 + 1) }) { first, _ in first }
+        func group(_ task: TodoTask) -> Int { task.heading_id.flatMap { rank[$0] } ?? 0 }
+        return sorted.enumerated().sorted { (group($0.element), $0.offset) < (group($1.element), $1.offset) }.map(\.element)
     }
     var chosen: [TodoTask] { filtered.filter { selectedIDs.contains($0.id) } }
     var allCompleted: Bool { chosen.allSatisfy(\.completed) }
@@ -356,6 +410,10 @@ struct WorkspaceView: View {
         let targets = chosen
         Task { await store.updateMany(targets, fields) }
     }
+    /// Takes the selected tasks out of their projects, into the other space's Inbox.
+    func moveSelected(to space: Space) {
+        update(selected: ["space": space.rawValue, "project_id": NSNull()])
+    }
     var dateChoice: Binding<String?> {
         Binding(get: { shared { $0.due_date ?? "" } }, set: { if let value = $0 { scheduleSelected(value) } })
     }
@@ -367,16 +425,19 @@ struct WorkspaceView: View {
     }
     @ViewBuilder var dateOptions: some View {
         ForEach(TaskMenu.dateChoices, id: \.0) { date, name, symbol, color in Label(name, systemImage: symbol).tint(color).tag(Optional(date)) }
-        Label("No date", systemImage: "circle.slash").tint(Color.secondary).tag(Optional(""))
+        Label("No date", systemImage: "circle.slash").tint(Clean.textMuted).tag(Optional(""))
     }
     @ViewBuilder var priorityOptions: some View {
         ForEach([(1, "Urgent"), (2, "High"), (3, "Medium"), (4, "Normal")], id: \.0) { value, name in
-            Label(name, systemImage: value == 4 ? "flag" : "flag.fill").tint(Glassive.priority(value)).tag(Optional(value))
+            Label(name, systemImage: value == 4 ? "flag" : "flag.fill").tint(Clean.priority(value)).tag(Optional(value))
         }
     }
     @ViewBuilder var projectOptions: some View {
         Label("Inbox", systemImage: "tray").tag(Optional(""))
-        ForEach(store.projects) { project in Text("# " + project.name).tag(Optional(project.id)) }
+        ForEach(store.plainProjects) { project in Text("# " + project.name).tag(Optional(project.id)) }
+        if !store.lists.isEmpty {
+            Section("Lists") { ForEach(store.lists) { list in Text(list.name).tag(Optional(list.id)) } }
+        }
     }
     /// Right-click and long-press actions for several selected tasks.
     @ViewBuilder var selectionMenu: some View {
@@ -392,6 +453,7 @@ struct WorkspaceView: View {
         }
         Divider()
         Picker(selection: projectChoice) { projectOptions } label: { Label("Move to", systemImage: "folder") }.pickerStyle(.menu)
+        Button { moveSelected(to: store.space.other) } label: { Label("Move to \(store.space.other.name)", systemImage: store.space.other.symbol) }
         if chosen.count < filtered.count {
             Button { selectedIDs = Set(filtered.map(\.id)) } label: { Label("Select all", systemImage: "checkmark.square") }
         }
@@ -402,7 +464,7 @@ struct WorkspaceView: View {
     /// Shown above the list while selecting.
     var selectionBar: some View {
         HStack(spacing: 6) {
-            Text("\(chosen.count) selected").font(.subheadline.weight(.medium)).foregroundStyle(Color.primary)
+            Text("\(chosen.count) selected").font(.subheadline.weight(.medium)).foregroundStyle(Clean.text)
                 .monospacedDigit().fixedSize()
             Spacer(minLength: 4)
             Group {
@@ -411,7 +473,10 @@ struct WorkspaceView: View {
                 }
                 Menu { Picker("Date", selection: dateChoice) { dateOptions }.pickerStyle(.inline) } label: { Label("Date", systemImage: "calendar") }
                 Menu { Picker("Priority", selection: priorityChoice) { priorityOptions }.pickerStyle(.inline) } label: { Label("Priority", systemImage: "flag") }
-                Menu { Picker("Move to", selection: projectChoice) { projectOptions }.pickerStyle(.inline) } label: { Label("Move to", systemImage: "folder") }
+                Menu {
+                    Picker("Move to", selection: projectChoice) { projectOptions }.pickerStyle(.inline)
+                    Button { moveSelected(to: store.space.other) } label: { Label(store.space.other.name, systemImage: store.space.other.symbol) }
+                } label: { Label("Move to", systemImage: "folder") }
                 Button(role: .destructive) { pendingBulkDelete = true } label: { Label("Delete", systemImage: "trash") }
             }.disabled(chosen.isEmpty || store.busy)
             #if os(iOS)
@@ -428,13 +493,13 @@ struct WorkspaceView: View {
         .buttonStyle(.bordered)
         #endif
         .padding(.horizontal, 16).padding(.vertical, 8)
-        .background(Glassive.backgroundSecondary)
-        .overlay(alignment: .bottom) { Rectangle().fill(Glassive.border).frame(height: 1) }
+        .background(Clean.subtle)
+        .overlay(alignment: .bottom) { Rectangle().fill(Clean.border).frame(height: 1) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Selected tasks")
     }
-    var body: some View {
-        NavigationSplitView {
+    /// Lists, projects and labels. The Browse tab on iPhone leaves out the lists that have tabs.
+    func sidebar(includeTabLists: Bool) -> some View {
             List(selection: $selection) {
                 #if os(iOS)
                 // On iPhone the sidebar is the first screen, so the banner has to be here as well.
@@ -442,116 +507,344 @@ struct WorkspaceView: View {
                     UnreachableBanner().listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                 }
                 #endif
+                #if os(iOS)
                 Section {
-                    ForEach([("inbox", "Inbox", "tray"), ("today", "Today", "sun.max"), ("upcoming", "Upcoming", "calendar"), ("all", "All tasks", "square.stack")], id: \.0) { tag, name, symbol in
+                    SpacePicker(space: $store.space)
+                        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
+                #endif
+                Section {
+                    ForEach([("inbox", "Inbox", "tray"), ("today", "Today", "sun.max"), ("upcoming", "Upcoming", "calendar"), ("all", "All tasks", "square.stack")].filter { includeTabLists || !Self.tabLists.contains($0.0) }, id: \.0) { tag, name, symbol in
                         Label(name, systemImage: symbol).tag(tag)
                             .contextMenu { Button { addTask(in: tag) } label: { Label("Add task", systemImage: "plus") } }
                     }
                     Label("Completed", systemImage: "checkmark.circle").tag("completed")
                 }
                 Section("My projects") {
-                    ForEach(store.projects) { project in
-                        Label { Text(project.name) } icon: { Text("#").foregroundStyle(Color(hex: project.color)) }
+                    ForEach(store.plainProjects) { project in
+                        Label { Text(project.name) } icon: { Image(systemName: "number").foregroundStyle(Color(hex: project.color)) }
                             .tag(project.id)
-                            .contextMenu {
-                                Button { addTask(in: project.id) } label: { Label("Add task", systemImage: "plus") }
-                                Button { projectEditor = ProjectEditorSelection(project: project) } label: { Label("Edit project", systemImage: "pencil") }
-                                Divider()
-                                Button(role: .destructive) { pendingProjectDelete = project } label: { Label("Delete project", systemImage: "trash") }
-                            }
+                            .contextMenu { projectMenu(project) }
                     }
-                    Button { projectEditor = ProjectEditorSelection(project: nil) } label: { Label("Add project", systemImage: "plus") }
+                    addRow("Add project") { projectEditor = ProjectEditorSelection(project: nil) }
                 }
-                Section("Labels") {
-                    ForEach(Array(Set(store.tasks.flatMap(\.labels))).sorted(), id: \.self) { label in
-                        Label(label, systemImage: "tag").tag("label:" + label)
+                Section("Lists") {
+                    ForEach(store.lists) { list in
+                        let progress = store.progress(for: list)
+                        Label { Text(list.name) } icon: { ListProgressIcon(done: progress.done, total: progress.total, color: Color(hex: list.color)) }
+                            .tag(list.id)
+                            .contextMenu { projectMenu(list) }
+                    }
+                    addRow("Add list") { projectEditor = ProjectEditorSelection(project: nil, kind: "list") }
+                }
+                let labels = Array(Set(store.tasks.flatMap(\.labels))).sorted()
+                if !labels.isEmpty {
+                    Section("Labels") {
+                        ForEach(labels, id: \.self) { label in
+                            Label(label, systemImage: "tag").tag("label:" + label)
+                        }
                     }
                 }
-            }.navigationTitle("")
+            }
+            #if os(macOS)
+                // Pinned above the lists, as wide as a selected row, like the switch at the top of the web sidebar.
+                .safeAreaBar(edge: .top) {
+                    SpacePicker(space: $store.space).padding(.horizontal, 10).padding(.top, 2).padding(.bottom, 6)
+                }
+            #endif
                 .toolbar {
                     ToolbarItem { Button { showSettings = true } label: { Image(systemName: "gearshape") }.help("Settings").accessibilityLabel("Settings") }
                 }
-        } detail: {
+    }
+    /// A plain row, so it lines up with the rows above it rather than drawing as a button.
+    func addRow(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label { Text(title).foregroundStyle(Clean.textSecondary) } icon: { Image(systemName: "plus").foregroundStyle(Clean.textSecondary) }
+                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+    /// Right-click and long-press actions for a project or list in the sidebar.
+    @ViewBuilder func projectMenu(_ project: Project) -> some View {
+        Button { addTask(in: project.id) } label: { Label("Add task", systemImage: "plus") }
+        Button { projectEditor = ProjectEditorSelection(project: project) } label: { Label("Edit \(project.noun)", systemImage: "pencil") }
+        if project.isList && store.progress(for: project).done > 0 {
+            Button { Task { await store.uncheckAll(in: project) } } label: { Label("Uncheck all", systemImage: "arrow.uturn.backward.circle") }
+        }
+        Divider()
+        Button(role: .destructive) { pendingProjectDelete = project } label: { Label("Delete \(project.noun)", systemImage: "trash") }
+    }
+    /// Page actions for a project or list: add a heading, and for a list with checked items, uncheck them.
+    @ViewBuilder func pageActions(_ project: Project) -> some View {
+        Button { askForHeading(in: project) } label: { Label("Add heading", systemImage: "text.badge.plus") }
+        if project.isList && store.progress(for: project).done > 0 {
+            Button { Task { await store.uncheckAll(in: project) } } label: { Label("Uncheck all", systemImage: "arrow.uturn.backward.circle") }
+                .disabled(store.busy)
+        }
+    }
+    func askForHeading(in project: Project, renaming heading: Heading? = nil) {
+        headingName = heading?.name ?? ""
+        headingPrompt = HeadingPrompt(project: project, heading: heading)
+    }
+    fileprivate func saveHeading(_ prompt: HeadingPrompt) {
+        let name = headingName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        if let heading = prompt.heading {
+            if name != heading.name { Task { await store.renameHeading(heading, to: name) } }
+        } else {
+            Task { await store.createHeading(in: prompt.project, name: name) }
+        }
+    }
+    /// A heading's name in the project's color, its actions, and a thin line beneath.
+    func headingRow(_ heading: Heading, in project: Project) -> some View {
+        HStack(spacing: 8) {
+            Text(heading.name).font(.body.weight(.semibold)).foregroundStyle(Color(hex: project.color))
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 4)
+            Menu {
+                Button { askForHeading(in: project, renaming: heading) } label: { Label("Rename", systemImage: "pencil") }
+                Button(role: .destructive) { Task { await store.deleteHeading(heading) } } label: { Label("Delete heading", systemImage: "trash") }
+            } label: { Image(systemName: "ellipsis").foregroundStyle(Clean.textMuted).frame(minWidth: 24, minHeight: 24).contentShape(Rectangle()) }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("\(heading.name) actions")
+        }
+        .padding(.top, 14).padding(.bottom, 2)
+        .listRowBackground(Clean.surface)
+        .listRowSeparatorTint(Color(hex: project.color).opacity(0.4))
+    }
+    /// Adds a task under a heading, or without one.
+    func addTaskRow(_ heading: Heading, in project: Project) -> some View {
+        let noun = project.isList ? "item" : "task"
+        return Button { editor = TaskEditorSelection(task: nil, heading: heading.id) } label: {
+            Label { Text("Add \(noun)").foregroundStyle(Clean.textSecondary) } icon: { Image(systemName: "plus").foregroundStyle(Clean.textSecondary) }
+                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Add \(noun) to \(heading.name)")
+        .listRowBackground(Clean.surface)
+        .listRowSeparator(.hidden)
+    }
+    /// A project's tasks under their headings: those without a heading first, then each heading in order.
+    @ViewBuilder func groupedRows(_ tasks: [TodoTask], in project: Project) -> some View {
+        let headings = project.sortedHeadings
+        let known = Set(headings.map(\.id))
+        ForEach(tasks.filter { task in task.heading_id.map { !known.contains($0) } ?? true }) { task in taskRow(task) }
+        ForEach(headings) { heading in
+            headingRow(heading, in: project)
+            ForEach(tasks.filter { $0.heading_id == heading.id }) { task in taskRow(task) }
+            if !selecting { addTaskRow(heading, in: project) }
+        }
+        if !selecting {
+            addRow("Add heading") { askForHeading(in: project) }
+                .padding(.top, 8)
+                .listRowBackground(Clean.surface)
+                .listRowSeparator(.hidden)
+        }
+    }
+    /// One task in a list: its check button and summary, or a selection box while selecting.
+    func taskRow(_ task: TodoTask) -> some View {
+        let isSelected = selectedIDs.contains(task.id)
+        return Group {
+            if selecting {
+                Button { tapWhileSelecting(task, range: shiftHeld) } label: {
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: isSelected ? "checkmark.square.fill" : "square")
+                            .font(.title3).foregroundStyle(isSelected ? Clean.accent : Clean.borderControl)
+                        TaskSummary(task: task, today: today)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                .accessibilityLabel("Select \(task.title)")
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            } else {
+                HStack(alignment: .top, spacing: 12) {
+                    Button { Task { await store.toggle(task) } } label: {
+                        Image(systemName: task.completed ? "checkmark.circle.fill" : "circle")
+                            .font(.title3).foregroundStyle(task.completed ? Clean.inverse : Clean.priority(task.priority))
+                    }.buttonStyle(.plain).disabled(store.busy).accessibilityLabel(task.completed ? "Restore \(task.title)" : "Complete \(task.title)")
+                    Button {
+                        if !modifiedClick(task) { editor = TaskEditorSelection(task: task) }
+                    } label: { TaskSummary(task: task, today: today) }.buttonStyle(.plain)
+                }
+            }
+        }.padding(.vertical, 6)
+        // Lets Siri act on a task you can see: "snooze this until tonight".
+        .appEntityIdentifier(EntityIdentifier(for: TaskEntity.self, identifier: task.id))
+        .listRowBackground(isSelected ? Clean.accentSoft : Clean.surface)
+        .listRowSeparatorTint(Clean.border)
+        .contextMenu {
+            // A selected task shows actions for the whole selection.
+            if isSelected && chosen.count > 1 {
+                selectionMenu
+            } else {
+                TaskMenu(task: task, edit: { editor = TaskEditorSelection(task: task) },
+                         goToProject: { search = ""; selection = task.project_id ?? "inbox" },
+                         delete: { pendingDelete = task },
+                         select: { startSelection(with: task) })
+            }
+        }
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            if !selecting {
+                Button { Task { await store.toggle(task) } } label: {
+                    Label(task.completed ? "Restore" : "Complete", systemImage: task.completed ? "arrow.uturn.backward" : "checkmark")
+                }.tint(task.completed ? Clean.accent : Clean.success)
+            }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if !selecting {
+                Button { pendingDelete = task } label: { Label("Delete", systemImage: "trash") }.tint(Clean.danger)
+                Button { editor = TaskEditorSelection(task: task) } label: { Label("Edit", systemImage: "pencil") }.tint(Clean.accent)
+            }
+        }
+    }
+    /// iPhone lists leave search to the search tab.
+    func detail(searchable: Bool = true) -> some View {
             VStack(alignment: .leading, spacing: 0) {
                 UnreachableBanner()
-                if selection == "today", search.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(Date(), format: .dateTime.weekday(.wide).month(.wide).day()).font(.subheadline).foregroundStyle(Color.secondary)
-                    }.padding(24)
-                }
                 if selecting { selectionBar }
-                if filtered.isEmpty {
-                    ContentUnavailableView(search.isEmpty ? "No tasks" : "Nothing found", systemImage: "checkmark.circle", description: Text(search.isEmpty ? "Use the add button to create a task." : "Try another word."))
+                // A project with headings shows them, with their add rows, even before it has tasks.
+                if filtered.isEmpty && groupedProject?.sortedHeadings.isEmpty ?? true {
+                    Group {
+                        if selection == "search" && search.isEmpty {
+                            ContentUnavailableView("Search tasks", systemImage: "magnifyingglass", description: Text("Titles, descriptions and labels."))
+                        } else {
+                            ContentUnavailableView {
+                                Label(search.isEmpty ? "No tasks" : "Nothing found", systemImage: "checkmark.circle")
+                            } description: {
+                                Text(search.isEmpty ? emptyDescription : "Try another word.")
+                            } actions: {
+                                #if os(macOS)
+                                // On Mac the toolbar button is small and far away. Phones and iPads keep the one in the toolbar.
+                                if search.isEmpty && canAddHere {
+                                    Button { editor = TaskEditorSelection(task: nil) } label: { Label("Add task", systemImage: "plus") }
+                                        .buttonStyle(.borderedProminent)
+                                }
+                                #endif
+                                if let project = groupedProject {
+                                    Button { askForHeading(in: project) } label: { Label("Add heading", systemImage: "text.badge.plus") }
+                                }
+                            }
+                        }
+                    }
+                    // The column stacks from the top left, so the empty state claims the width to sit centered,
+                    // near the top as on the web.
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .padding(.top, 24)
                 } else {
                     List {
-                        ForEach(filtered) { task in
-                            let isSelected = selectedIDs.contains(task.id)
-                            Group {
-                                if selecting {
-                                    Button { tapWhileSelecting(task, range: shiftHeld) } label: {
-                                        HStack(alignment: .top, spacing: 12) {
-                                            Image(systemName: isSelected ? "checkmark.square.fill" : "square")
-                                                .font(.title3).foregroundStyle(isSelected ? Glassive.accent : Glassive.checkRing)
-                                            TaskSummary(task: task, today: today)
-                                        }.contentShape(Rectangle())
-                                    }.buttonStyle(.plain)
-                                    .accessibilityLabel("Select \(task.title)")
-                                    .accessibilityAddTraits(isSelected ? .isSelected : [])
-                                } else {
-                                    HStack(alignment: .top, spacing: 12) {
-                                        Button { Task { await store.toggle(task) } } label: {
-                                            Image(systemName: task.completed ? "checkmark.circle.fill" : "circle")
-                                                .font(.title3).foregroundStyle(task.completed ? Glassive.accent : Glassive.priority(task.priority))
-                                        }.buttonStyle(.plain).disabled(store.busy).accessibilityLabel(task.completed ? "Restore \(task.title)" : "Complete \(task.title)")
-                                        Button {
-                                            if !modifiedClick(task) { editor = TaskEditorSelection(task: task) }
-                                        } label: { TaskSummary(task: task, today: today) }.buttonStyle(.plain)
-                                    }
-                                }
-                            }.padding(.vertical, 6)
-                            .listRowBackground(isSelected ? Glassive.accent.opacity(0.12) : Glassive.backgroundPrimary)
-                            .listRowSeparatorTint(Glassive.border)
-                            .contextMenu {
-                                // A selected task shows actions for the whole selection.
-                                if isSelected && chosen.count > 1 {
-                                    selectionMenu
-                                } else {
-                                    TaskMenu(task: task, edit: { editor = TaskEditorSelection(task: task) },
-                                             goToProject: { search = ""; selection = task.project_id ?? "inbox" },
-                                             delete: { pendingDelete = task },
-                                             select: { startSelection(with: task) })
-                                }
-                            }
-                            .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                if !selecting {
-                                    Button { Task { await store.toggle(task) } } label: {
-                                        Label(task.completed ? "Restore" : "Complete", systemImage: task.completed ? "arrow.uturn.backward" : "checkmark")
-                                    }.tint(task.completed ? Glassive.accent : Glassive.green)
-                                }
-                            }
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                if !selecting {
-                                    Button { pendingDelete = task } label: { Label("Delete", systemImage: "trash") }.tint(Glassive.red)
-                                    Button { editor = TaskEditorSelection(task: task) } label: { Label("Edit", systemImage: "pencil") }.tint(Glassive.accent)
-                                }
-                            }
+                        if let project = groupedProject {
+                            groupedRows(filtered, in: project)
+                        } else {
+                            ForEach(filtered) { task in taskRow(task) }
                         }
                     }.listStyle(.plain).scrollContentBackground(.hidden).refreshable { await store.perform { try await store.refresh() } }
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(Glassive.backgroundPrimary)
+                // Runs up under the toolbar, which on Mac is see-through, so the title bar and the list are one surface.
+                .background { Clean.surface.ignoresSafeArea() }
+                #if os(macOS)
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+                #endif
                 .navigationTitle(search.isEmpty ? title : "Search results")
-                .searchable(text: $search, prompt: "Search tasks")
+                .navigationSubtitle(selection == "today" && search.isEmpty ? Date().formatted(.dateTime.weekday(.wide).month(.wide).day()) : "")
+                .searchable(when: searchable, text: $search, prompt: "Search tasks")
                 .toolbar {
-                    #if os(iOS)
-                    // Phones have no modifier keys, so selecting starts here or from a task's menu.
-                    if !selecting && !filtered.isEmpty { Button("Select") { startSelection() } }
-                    #endif
-                    Button { Task { await store.perform { try await store.refresh() } } } label: { Image(systemName: "arrow.clockwise") }.disabled(store.busy).help("Refresh")
                     Button { editor = TaskEditorSelection(task: nil) } label: { Label("Add task", systemImage: "plus") }.keyboardShortcut("n", modifiers: .command)
+                    if voiceAvailable {
+                        Button { voiceCapture = true } label: { Label("Add by voice", systemImage: "mic") }
+                            .keyboardShortcut("n", modifiers: [.command, .shift])
+                            .help("Add by voice")
+                    }
+                    #if os(iOS)
+                    // Phones have no modifier keys, so selecting starts here or from a task's menu. Lists pull to refresh.
+                    Menu {
+                        Button { startSelection() } label: { Label("Select tasks", systemImage: "checkmark.circle") }.disabled(selecting || filtered.isEmpty)
+                        if let project = groupedProject { pageActions(project) }
+                        Button { Task { await store.perform { try await store.refresh() } } } label: { Label("Refresh", systemImage: "arrow.clockwise") }.disabled(store.busy)
+                    } label: { Label("More", systemImage: "ellipsis") }
+                    #else
+                    if let project = groupedProject {
+                        Menu { pageActions(project) } label: { Label("More", systemImage: "ellipsis") }.help("More actions")
+                    }
+                    Button { Task { await store.perform { try await store.refresh() } } } label: { Image(systemName: "arrow.clockwise") }.disabled(store.busy).help("Refresh")
+                    #endif
                 }
+                .toolbar {
+                    // A list's page shows its progress beside the title.
+                    if let list = groupedProject, list.isList {
+                        ToolbarItem(placement: .navigation) {
+                            let progress = store.progress(for: list)
+                            ListProgressIcon(done: progress.done, total: progress.total, color: Color(hex: list.color), size: 18)
+                        }
+                    }
+                }
+    }
+    #if os(iOS)
+    /// iPhone: Inbox, Today and Upcoming as tabs, everything else under Browse.
+    var tabs: some View {
+        TabView(selection: Binding(get: { Self.tabLists.contains(selection ?? "") || selection == "search" ? selection ?? "today" : "browse" },
+                                   set: { tab in
+                                       if selection == "search" && tab != "search" { search = "" }
+                                       selection = tab == "browse" ? browsePath.last ?? "browse" : tab
+                                   })) {
+            Tab("Inbox", systemImage: "tray", value: "inbox") { NavigationStack { detail(searchable: false) } }
+            Tab("Today", systemImage: "sun.max", value: "today") { NavigationStack { detail(searchable: false) } }
+            Tab("Upcoming", systemImage: "calendar", value: "upcoming") { NavigationStack { detail(searchable: false) } }
+            Tab("Browse", systemImage: "list.bullet", value: "browse") {
+                NavigationStack(path: $browsePath) {
+                    sidebar(includeTabLists: false).navigationTitle("Browse")
+                        .navigationDestination(for: String.self) { _ in detail(searchable: false) }
+                }
+            }
+            Tab(value: "search", role: .search) { NavigationStack { detail() } }
         }
-        .onChange(of: selection) { endSelection() }
+    }
+    #endif
+    @ViewBuilder var layout: some View {
+        #if os(iOS)
+        if sizeClass == .compact {
+            tabs
+        } else {
+            NavigationSplitView { sidebar(includeTabLists: true).navigationTitle("").navigationBarTitleDisplayMode(.inline) } detail: { detail() }
+        }
+        #else
+        NavigationSplitView(columnVisibility: $columns) {
+            sidebar(includeTabLists: true).navigationTitle("")
+                .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 320)
+        } detail: {
+            // Keeps the window from squeezing the tasks out in favor of the sidebar.
+            detail().navigationSplitViewColumnWidth(min: 340, ideal: 760)
+        }
+        .onGeometryChange(for: Bool.self) { $0.size.width < Self.narrowWidth } action: { isNarrow in
+            narrow = isNarrow
+            columns = isNarrow ? .detailOnly : .all
+        }
+        #endif
+    }
+    var body: some View {
+        layout
+        .onChange(of: selection) { _, list in
+            endSelection()
+            #if os(iOS)
+            // Lists without a tab open inside Browse, including Go to project from another tab.
+            if sizeClass == .compact, let list, !Self.tabLists.contains(list), !["browse", "search"].contains(list), browsePath != [list] { browsePath = [list] }
+            #else
+            // In a narrow window the sidebar is opened to pick a list, so close it again to show that list.
+            if narrow { columns = .detailOnly }
+            #endif
+        }
+        #if os(iOS)
+        .onChange(of: browsePath) { _, path in
+            if path.isEmpty, !Self.tabLists.contains(selection ?? ""), selection != "search" { selection = "browse" }
+        }
+        .onChange(of: sizeClass) { _, size in
+            if size != .compact, ["browse", "search"].contains(selection) { selection = "today" }
+        }
+        #endif
+        .onChange(of: store.space) {
+            endSelection()
+            if let selection, selection.hasPrefix("label:") || store.allProjects.contains(where: { $0.id == selection }) { self.selection = "today" }
+        }
         // Drop tasks that left the list: completed, deleted, moved or filtered out.
         .onChange(of: filtered.map(\.id)) { _, ids in
             let kept = selectedIDs.intersection(ids)
@@ -573,22 +866,93 @@ struct WorkspaceView: View {
         }
         .onChange(of: notifications.selectedTaskID, initial: true) { _, id in
             guard let id else { return }
-            if let target = store.tasks.first(where: { $0.id == id }) { editor = TaskEditorSelection(task: target) }
+            if let target = store.allTasks.first(where: { $0.id == id }) {
+                store.space = target.inSpace
+                editor = TaskEditorSelection(task: target)
+            }
             notifications.selectedTaskID = nil
         }
-        .sheet(item: $editor) { destination in TaskEditorView(task: destination.task, initialProject: store.projects.contains(where: { $0.id == selection }) ? selection : nil, initialDate: selection == "today" ? Date() : nil) }
+        .sheet(item: $editor) { destination in
+            if let task = destination.task {
+                TaskDetailView(taskID: task.id, list: filtered.map(\.id), goToProject: { project in search = ""; selection = project ?? "inbox" })
+                    #if os(iOS)
+                    // A large sheet on iPad leaves room for the details column.
+                    .presentationSizing(.page)
+                    #endif
+            } else {
+                TaskEditorView(task: nil, initialProject: store.projects.contains(where: { $0.id == selection }) ? selection : nil, initialDate: selection == "today" ? Date() : nil,
+                               initialHeading: destination.heading)
+            }
+        }
         .sheet(isPresented: $showSettings) { SettingsView() }
-        .sheet(item: $projectEditor) { ProjectEditorView(project: $0.project) }
-        .tasksErrorAlert(active: editor == nil && projectEditor == nil && !showSettings, bannerShowsUnreachable: true)
+        .sheet(isPresented: $voiceCapture) { VoiceTaskView() }
+        .task(id: store.server) { voiceAvailable = await store.voiceAvailable() }
+        .sheet(item: $projectEditor) { ProjectEditorView(project: $0.project, newKind: $0.kind) }
+        .alert(headingPrompt?.heading == nil ? "Add heading" : "Rename heading", isPresented: Binding(get: { headingPrompt != nil }, set: { if !$0 { headingPrompt = nil } }), presenting: headingPrompt) { prompt in
+            TextField("Heading name", text: $headingName)
+            Button("Cancel", role: .cancel) {}
+            Button(prompt.heading == nil ? "Add" : "Save") { saveHeading(prompt) }
+        }
+        .tasksErrorAlert(active: editor == nil && projectEditor == nil && headingPrompt == nil && !showSettings && !voiceCapture, bannerShowsUnreachable: true)
         .confirmationDialog("Permanently delete this task?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }), presenting: pendingDelete) { task in
             Button("Delete task", role: .destructive) { Task { await store.perform { try await store.delete(task) } } }
         }
-        .confirmationDialog("Delete this project? Its tasks will move to Inbox.", isPresented: Binding(get: { pendingProjectDelete != nil }, set: { if !$0 { pendingProjectDelete = nil } }), presenting: pendingProjectDelete) { project in
-            Button("Delete project", role: .destructive) { Task { await store.perform {
+        .confirmationDialog(pendingProjectDelete?.isList == true ? "Delete this list? Its items will move to Inbox." : "Delete this project? Its tasks will move to Inbox.", isPresented: Binding(get: { pendingProjectDelete != nil }, set: { if !$0 { pendingProjectDelete = nil } }), presenting: pendingProjectDelete) { project in
+            Button("Delete \(project.noun)", role: .destructive) { Task { await store.perform {
                 try await store.api.send("/api/v1/projects/\(project.id)", method: "DELETE")
                 if selection == project.id { selection = "inbox" }
                 try await store.refresh()
             } } }
+        }
+    }
+}
+/// Personal or Work. The app shows one space at a time.
+/// Drawn by hand to match the web's space switch: a quiet track with a raised segment, not the system's bright pill.
+struct SpacePicker: View {
+    @Binding var space: Space
+    @Namespace private var segment
+    #if os(macOS)
+    static let height: CGFloat = 28
+    static let font = Font.body.weight(.medium)
+    #else
+    static let height: CGFloat = 34
+    static let font = Font.subheadline.weight(.medium)
+    #endif
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Space.allCases) { option in
+                let isSelected = option == space
+                Button { space = option } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: option.symbol).imageScale(.small)
+                        Text(option.name)
+                    }
+                    .font(Self.font)
+                    .foregroundStyle(isSelected ? Clean.text : Clean.textSecondary)
+                    .frame(maxWidth: .infinity, minHeight: Self.height - 4)
+                    .padding(.vertical, 1)
+                    .background {
+                        if isSelected {
+                            Capsule().fill(Clean.raised)
+                                .shadow(color: .black.opacity(0.14), radius: 1, y: 1)
+                                .matchedGeometryEffect(id: "selected", in: segment)
+                        }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        // Only the switch animates; the lists change at once.
+        .animation(.snappy(duration: 0.2), value: space)
+        .padding(2)
+        .frame(minHeight: Self.height)
+        .background(Clean.track, in: Capsule())
+        // Reads as the segmented control it replaces.
+        .accessibilityRepresentation {
+            Picker("Space", selection: $space) {
+                ForEach(Space.allCases) { Text($0.name).tag($0) }
+            }.pickerStyle(.segmented)
         }
     }
 }
@@ -598,27 +962,27 @@ struct TaskSummary: View {
     let today: String
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(task.title).font(.body).strikethrough(task.completed).foregroundStyle(task.completed ? Color.secondary : Color.primary)
-            if !task.description.isEmpty { Text(task.description).font(.caption).foregroundStyle(Color.secondary).lineLimit(1) }
+            Text(task.title).font(.body).strikethrough(task.completed).foregroundStyle(task.completed ? Clean.textMuted : Clean.text)
+            if !task.description.isEmpty { Text(task.description).font(.caption).foregroundStyle(Clean.textSecondary).lineLimit(1) }
             HStack(spacing: 8) {
                 if let due = task.due_date {
                     Label(DateOnly.date(due).formatted(date: .abbreviated, time: .omitted), systemImage: task.recurrence == nil ? "calendar" : "repeat")
-                        .foregroundStyle(due < today && !task.completed ? Glassive.red : due == today ? Glassive.textAccent : Color.secondary)
+                        .foregroundStyle(due < today && !task.completed ? Clean.danger : due == today ? Clean.text : Clean.textMuted)
                 }
-                if let time = task.due_time { Text("\(time) \(task.time_zone)").foregroundStyle(Color.secondary) }
+                if let time = task.due_time { Text("\(time) \(task.time_zone)").foregroundStyle(Clean.textMuted) }
                 if task.reminder_minutes != nil {
                     Image(systemName: task.isAlarm ? "alarm" : "bell").accessibilityLabel(task.isAlarm ? "Alarm set" : "Reminder set")
                 }
                 if let snoozed = task.snoozedInstant, snoozed > Date() {
                     Label(snoozed.formatted(date: .omitted, time: .shortened), systemImage: "zzz")
-                        .foregroundStyle(Color.secondary).accessibilityLabel("Snoozed until \(snoozed.formatted(date: .omitted, time: .shortened))")
+                        .foregroundStyle(Clean.textMuted).accessibilityLabel("Snoozed until \(snoozed.formatted(date: .omitted, time: .shortened))")
                 }
                 if !task.checklist.isEmpty {
                     Label("\(task.checklist.filter { $0.completed }.count)/\(task.checklist.count)", systemImage: "checklist")
-                        .foregroundStyle(Color.secondary)
+                        .foregroundStyle(Clean.textMuted)
                         .accessibilityLabel("\(task.checklist.filter { $0.completed }.count) of \(task.checklist.count) checklist items completed")
                 }
-                if !task.labels.isEmpty { Label(task.labels.joined(separator: " "), systemImage: "tag").foregroundStyle(Color.secondary) }
+                if !task.labels.isEmpty { Label(task.labels.joined(separator: " "), systemImage: "tag").foregroundStyle(Clean.textMuted) }
             }.font(.caption)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -637,9 +1001,9 @@ struct TaskMenu: View {
     var dates: [(String, String, String, Color)] { Self.dateChoices }
     static var dateChoices: [(String, String, String, Color)] {
         let weekday = Calendar.current.component(.weekday, from: Date()) // Sunday is 1
-        let options = [(Self.day(0), "Today", "calendar", Color.secondary), (Self.day(1), "Tomorrow", "sunrise", Color.secondary),
-                       (Self.day(weekday == 1 ? 0 : 7 - weekday), "This weekend", "sofa", Color.secondary),
-                       (Self.day((9 - weekday) % 7 == 0 ? 7 : (9 - weekday) % 7), "Next week", "arrow.right.to.line", Color.secondary)]
+        let options = [(Self.day(0), "Today", "calendar", Clean.textMuted), (Self.day(1), "Tomorrow", "sunrise", Clean.textMuted),
+                       (Self.day(weekday == 1 ? 0 : 7 - weekday), "This weekend", "sofa", Clean.textMuted),
+                       (Self.day((9 - weekday) % 7 == 0 ? 7 : (9 - weekday) % 7), "Next week", "arrow.right.to.line", Clean.textMuted)]
         // The weekend can be today or tomorrow; keep one choice per date.
         return options.filter { option in options.first { $0.0 == option.0 }?.1 == option.1 }
     }
@@ -657,13 +1021,13 @@ struct TaskMenu: View {
             })) {
                 // Palette pickers color each symbol with its tint.
                 ForEach(dates, id: \.0) { date, name, symbol, color in Label(name, systemImage: symbol).tint(color).tag(date) }
-                Label("No date", systemImage: "circle.slash").tint(Color.secondary).tag("")
+                Label("No date", systemImage: "circle.slash").tint(Clean.textMuted).tag("")
             }.pickerStyle(.palette).menuActionDismissBehavior(.enabled)
         }
         Section("Priority") {
             Picker("Priority", selection: Binding(get: { task.priority }, set: { value in Task { await store.update(task, ["priority": value]) } })) {
                 ForEach([(1, "Urgent"), (2, "High"), (3, "Medium"), (4, "Normal")], id: \.0) { value, name in
-                    Label(name, systemImage: value == 4 ? "flag" : "flag.fill").tint(Glassive.priority(value)).tag(value)
+                    Label(name, systemImage: value == 4 ? "flag" : "flag.fill").tint(Clean.priority(value)).tag(value)
                 }
             }.pickerStyle(.palette).menuActionDismissBehavior(.enabled)
         }
@@ -691,8 +1055,14 @@ struct TaskMenu: View {
             Task { await store.update(task, ["project_id": value.isEmpty ? NSNull() : value]) }
         })) {
             Label("Inbox", systemImage: "tray").tag("")
-            ForEach(store.projects) { project in Text("# " + project.name).tag(project.id) }
+            ForEach(store.plainProjects) { project in Text("# " + project.name).tag(project.id) }
+            if !store.lists.isEmpty {
+                Section("Lists") { ForEach(store.lists) { list in Text(list.name).tag(list.id) } }
+            }
         } label: { Label("Move to", systemImage: "folder") }.pickerStyle(.menu)
+        Button { Task { await store.update(task, ["space": store.space.other.rawValue, "project_id": NSNull()]) } } label: {
+            Label("Move to \(store.space.other.name)", systemImage: store.space.other.symbol)
+        }
         Button { Task { await store.duplicate(task) } } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
         Button {
             let link = "\(store.server)/?task=\(task.id)"
@@ -713,6 +1083,8 @@ struct TaskEditorView: View {
     let task: TodoTask?
     let initialProject: String?
     let initialDate: Date?
+    /// A new task's heading in `initialProject`.
+    var initialHeading: String? = nil
     @State private var draft = TaskDraft()
     @State private var date = Date()
     @State private var hasDate = false
@@ -748,32 +1120,21 @@ struct TaskEditorView: View {
             result.recurrence = value.recurrence ?? result.recurrence
             result.priority = value.priority ?? result.priority
             result.project_id = value.project_id ?? result.project_id
+            // A heading belongs to one project.
+            if result.project_id != draft.project_id { result.heading_id = nil }
             result.labels = Array(Set(result.labels + value.labels)).sorted()
         }
         return result
     }
+    func headings(of project: String?) -> [Heading] { store.allProjects.first { $0.id == project }?.sortedHeadings ?? [] }
     /// Keeps the draft and adopts the latest version, so the next attempt succeeds on purpose.
     func conflict(_ retry: String) async throws -> APIError {
         try await store.refresh()
-        guard let latest = store.tasks.first(where: { $0.id == task?.id }) else {
+        guard let latest = store.allTasks.first(where: { $0.id == task?.id }) else {
             return APIError(message: "This task was deleted on another device.")
         }
         draft.version = latest.version
         return APIError(message: "This task changed on another device. " + retry)
-    }
-    func load(_ task: TodoTask) {
-        draft = TaskDraft(title: task.title, description: task.description, project_id: task.project_id, due_date: task.due_date, due_time: task.due_time, time_zone: task.time_zone, reminder_minutes: task.reminder_minutes, priority: task.priority, labels: task.labels, checklist: task.checklist, recurrence: task.recurrence, alert_style: task.alert_style ?? "notification", version: task.version)
-        labels = task.labels.joined(separator: ", ")
-        loadTime(task.due_time)
-        hasDate = task.due_date != nil
-        date = task.due_date.map(DateOnly.date) ?? Date()
-    }
-    /// Shows the agent's changes in the editor, so the next save uses the new version.
-    func agentChanged() {
-        Task {
-            try? await store.refresh()
-            if let latest = store.tasks.first(where: { $0.id == task?.id }) { load(latest) }
-        }
     }
     func loadTime(_ value: String?) {
         hasTime = value != nil
@@ -784,9 +1145,9 @@ struct TaskEditorView: View {
         NavigationStack {
             Form {
                 TextField("Task title, e.g. Order pizza Friday afternoon", text: $draft.title)
-                Toggle("Detect dates, times and details", isOn: $smart).tint(Glassive.green)
+                Toggle("Detect dates, times and details", isOn: $smart).tint(Clean.success)
                 if parsing { ProgressView("Reading details...") }
-                if !parseError.isEmpty { Text(parseError + " Turn off detail detection to enter fields manually.").foregroundStyle(Glassive.red) }
+                if !parseError.isEmpty { Text(parseError + " Turn off detail detection to enter fields manually.").foregroundStyle(Clean.danger) }
                 if let value = detected {
                     Section("Detected details") {
                         Text(value.title).font(.headline)
@@ -813,25 +1174,34 @@ struct TaskEditorView: View {
                         }.disabled(task?.completed == true)
                     }
                     if task?.completed == true {
-                        Text("Reopen this task to change its checklist.").font(.caption).foregroundStyle(Color.secondary)
+                        Text("Reopen this task to change its checklist.").font(.caption).foregroundStyle(Clean.textSecondary)
                     } else {
                         Button { draft.checklist.append(ChecklistItem()) } label: { Label("Add item", systemImage: "plus") }
                             .disabled(draft.checklist.count >= 100)
                     }
                 }
-                if let task {
-                    LinksSection(owner: "/api/v1/tasks/\(task.id)")
-                    AgentSection(taskID: task.id, changed: agentChanged)
-                }
                 Section {
                 Picker("Project", selection: $draft.project_id) {
                     Text("Inbox").tag(nil as String?)
-                    ForEach(store.projects) { Text($0.name).tag(Optional($0.id)) }
+                    ForEach(store.plainProjects) { Text($0.name).tag(Optional($0.id)) }
+                    if !store.lists.isEmpty {
+                        Section("Lists") { ForEach(store.lists) { Text($0.name).tag(Optional($0.id)) } }
+                    }
                 }
-                Toggle("Due date", isOn: $hasDate).tint(Glassive.green)
+                .onChange(of: draft.project_id) { _, project in
+                    // A heading belongs to one project, so moving the task leaves it behind.
+                    if let heading = draft.heading_id, !headings(of: project).contains(where: { $0.id == heading }) { draft.heading_id = nil }
+                }
+                if !headings(of: draft.project_id).isEmpty {
+                    Picker("Heading", selection: $draft.heading_id) {
+                        Text("None").tag(nil as String?)
+                        ForEach(headings(of: draft.project_id)) { Text($0.name).tag(Optional($0.id)) }
+                    }
+                }
+                Toggle("Due date", isOn: $hasDate).tint(Clean.success)
                 if hasDate {
                     DatePicker("Date", selection: $date, displayedComponents: .date)
-                    Toggle("Due time", isOn: $hasTime).tint(Glassive.green)
+                    Toggle("Due time", isOn: $hasTime).tint(Clean.success)
                     if hasTime {
                         DatePicker("Time", selection: $clock, displayedComponents: .hourAndMinute)
                         Picker("Time zone", selection: $draft.time_zone) {
@@ -856,7 +1226,7 @@ struct TaskEditorView: View {
                             }
                             #if os(iOS)
                             if alarmDenied && draft.alert_style == "alarm" {
-                                Text("Alarms are off for this app in Settings. This device will show a notification instead.").font(.caption).foregroundStyle(Color.secondary)
+                                Text("Alarms are off for this app in Settings. This device will show a notification instead.").font(.caption).foregroundStyle(Clean.textSecondary)
                             }
                             #endif
                         }
@@ -890,7 +1260,13 @@ struct TaskEditorView: View {
         }.frame(idealWidth: 520, idealHeight: 560)
             .tasksErrorAlert()
             .onAppear {
-                if let task { load(task) } else { smart = true; draft.project_id = initialProject; hasDate = initialDate != nil; date = initialDate ?? Date() }
+                if let task {
+                    draft = TaskDraft(title: task.title, description: task.description, project_id: task.project_id, heading_id: task.heading_id, due_date: task.due_date, due_time: task.due_time, time_zone: task.time_zone, reminder_minutes: task.reminder_minutes, priority: task.priority, labels: task.labels, checklist: task.checklist, recurrence: task.recurrence, alert_style: task.alert_style ?? "notification", version: task.version)
+                    labels = task.labels.joined(separator: ", ")
+                    loadTime(task.due_time)
+                    hasDate = task.due_date != nil
+                    date = task.due_date.map(DateOnly.date) ?? Date()
+                } else { smart = true; draft.space = store.space.rawValue; draft.project_id = initialProject; draft.heading_id = initialProject == nil ? nil : initialHeading; hasDate = initialDate != nil; date = initialDate ?? Date() }
             }
             .task(id: draft.title + draft.time_zone + String(smart)) {
                 parsed = nil; parsedInput = ""; parseError = ""
@@ -923,35 +1299,53 @@ struct ProjectEditorView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) var dismiss
     let project: Project?
+    /// What a new one starts as: "project" or "list".
+    var newKind = "project"
     @State private var name = ""
     @State private var color = "#2563eb"
+    @State private var space = Space.personal
+    @State private var kind = "project"
     @State private var confirmDelete = false
+    /// "list" or "project", for the copy.
+    var noun: String { kind == "list" ? "list" : "project" }
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Project name", text: $name)
+                TextField(kind == "list" ? "List name" : "Project name", text: $name)
+                Picker("Type", selection: $kind) {
+                    Text("Project").tag("project")
+                    Text("List").tag("list")
+                }.pickerStyle(.segmented)
                 Picker("Color", selection: $color) {
                     ForEach(["#2563eb", "#9eafa0", "#ceae7b", "#c98277", "#7babc1"], id: \.self) { value in
                         Label(value, systemImage: "circle.fill").foregroundStyle(Color(hex: value)).tag(value)
                     }
                 }
+                Section {
+                    LabeledContent("Space") { SpacePicker(space: $space).frame(maxWidth: 240) }
+                } footer: {
+                    if let project, project.inSpace != space { Text("Its tasks move with it.") }
+                }
                 if let project { LinksSection(owner: "/api/v1/projects/\(project.id)") }
-                if project != nil { Button("Delete project", role: .destructive) { confirmDelete = true } }
-            }.formStyle(.grouped).navigationTitle(project == nil ? "Add project" : "Edit project")
+                if project != nil { Button("Delete \(noun)", role: .destructive) { confirmDelete = true } }
+            }.formStyle(.grouped).navigationTitle(project == nil ? "Add \(noun)" : "Edit \(noun)")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Save") { Task { await store.perform {
-                            let _: Project = try await store.api.request(project.map { "/api/v1/projects/\($0.id)" } ?? "/api/v1/projects", method: project == nil ? "POST" : "PATCH", body: API.body(["name": name, "color": color]))
+                        Button("Save \(noun)") { Task { await store.perform {
+                            let _: Project = try await store.api.request(project.map { "/api/v1/projects/\($0.id)" } ?? "/api/v1/projects", method: project == nil ? "POST" : "PATCH", body: API.body(["name": name, "color": color, "space": space.rawValue, "kind": kind]))
                             try await store.refresh(); dismiss()
                         } } }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || store.busy)
                     }
                 }
-        }.frame(idealWidth: 450, idealHeight: 300)
+        }.frame(idealWidth: 450, idealHeight: 340)
             .tasksErrorAlert()
-            .onAppear { name = project?.name ?? ""; color = project?.color ?? "#2563eb" }
-            .confirmationDialog("Delete this project? Its tasks will move to Inbox.", isPresented: $confirmDelete) {
-                Button("Delete project", role: .destructive) { if let project { Task { await store.perform {
+            .onAppear {
+                name = project?.name ?? ""; color = project?.color ?? "#2563eb"; space = project?.inSpace ?? store.space
+                kind = project.map { $0.isList ? "list" : "project" } ?? newKind
+            }
+            .confirmationDialog(kind == "list" ? "Delete this list? Its items will move to Inbox." : "Delete this project? Its tasks will move to Inbox.", isPresented: $confirmDelete) {
+                Button("Delete \(noun)", role: .destructive) { if let project { Task { await store.perform {
                     try await store.api.send("/api/v1/projects/\(project.id)", method: "DELETE")
                     try await store.refresh(); dismiss()
                 } } } }
@@ -988,7 +1382,7 @@ struct SettingsView: View {
                 Section("Account") {
                     Text(store.profile?.email ?? "")
                     HStack {
-                        Text(store.server).font(.caption).foregroundStyle(Color.secondary)
+                        Text(store.server).font(.caption).foregroundStyle(Clean.textMuted)
                         Spacer()
                         // Borderless, so tapping the address does not count as tapping the button.
                         Button("Change server") { dismiss(); store.changeServer() }.buttonStyle(.borderless)
@@ -1007,7 +1401,7 @@ struct SettingsView: View {
                     Section {
                         Toggle("Morning summary", isOn: Binding(get: { loaded.summary_time != nil }, set: { on in
                             savePreferences { $0.summary_time = on ? "08:00" : nil }
-                        })).tint(Glassive.green)
+                        })).tint(Clean.success)
                         if let time = loaded.summary_time {
                             DatePicker("Summary time", selection: Binding(get: { Self.clock(time) }, set: { value in
                                 savePreferences { $0.summary_time = value.formatted(.verbatim("\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)", timeZone: .current, calendar: .current)) }
@@ -1095,34 +1489,49 @@ struct AgentSection: View {
     let taskID: String
     /// Called when the agent finished changing the task.
     let changed: () -> Void
+    /// Outside a form: a heading over the controls instead of a form section.
+    var plain = false
     @State private var availability: AgentAvailability?
     @State private var run: AgentRun?
     @State private var instruction = ""
     var body: some View {
         if let availability, availability.available {
-            Section {
-                TextField("Optional instruction", text: $instruction).disabled(run?.active == true)
-                Button { start() } label: {
-                    Label(run?.active == true ? "Working..." : "Flesh out", systemImage: "sparkles")
-                }.disabled(run?.active == true)
-                if let run, !run.active {
-                    if let error = run.error { Text(error).foregroundStyle(.red) }
-                    if !run.summary.isEmpty { Text(run.summary) }
-                    if !run.actions.isEmpty {
-                        DisclosureGroup("\(run.actions.count) steps") {
-                            ForEach(Array(run.actions.enumerated()), id: \.offset) { _, action in
-                                Text("\(action.server): \(action.tool)").foregroundStyle(action.ok ? Color.secondary : Color.red)
-                            }
-                        }
+            if plain {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Flesh out").font(.subheadline.weight(.semibold)).foregroundStyle(Clean.text)
+                    controls
+                    if !availability.servers.isEmpty {
+                        Text("Uses \(availability.servers.joined(separator: ", "))").font(.caption).foregroundStyle(Clean.textMuted)
                     }
                 }
-            } header: {
-                Text("Flesh out")
-            } footer: {
-                if !availability.servers.isEmpty { Text("Uses \(availability.servers.joined(separator: ", "))") }
+            } else {
+                Section {
+                    controls
+                } header: {
+                    Text("Flesh out")
+                } footer: {
+                    if !availability.servers.isEmpty { Text("Uses \(availability.servers.joined(separator: ", "))") }
+                }
             }
         } else {
             EmptyView().task(id: taskID) { await load() }
+        }
+    }
+    @ViewBuilder var controls: some View {
+        TextField("Optional instruction", text: $instruction).disabled(run?.active == true)
+        Button { start() } label: {
+            Label(run?.active == true ? "Working..." : "Flesh out", systemImage: "sparkles")
+        }.disabled(run?.active == true)
+        if let run, !run.active {
+            if let error = run.error { Text(error).foregroundStyle(Clean.danger) }
+            if !run.summary.isEmpty { Text(run.summary) }
+            if !run.actions.isEmpty {
+                DisclosureGroup("\(run.actions.count) steps") {
+                    ForEach(Array(run.actions.enumerated()), id: \.offset) { _, action in
+                        Text("\(action.server): \(action.tool)").foregroundStyle(action.ok ? Clean.textMuted : Clean.danger)
+                    }
+                }
+            }
         }
     }
     func load() async {
@@ -1199,5 +1608,45 @@ struct LinksSection: View {
             try await store.api.send(owner + "/links/\(link.id)", method: "DELETE")
             links.removeAll { $0.id == link.id }
         } }
+    }
+}
+
+/// A list's progress: a circle in the list's color, filled like a pie as its items are checked.
+struct ListProgressIcon: View {
+    let done: Int
+    let total: Int
+    let color: Color
+    var size: CGFloat = 14
+    var fraction: Double { total == 0 ? 0 : min(1, Double(done) / Double(total)) }
+    var body: some View {
+        ZStack {
+            Circle().strokeBorder(color, lineWidth: max(1.2, size / 10))
+            PieWedge(fraction: fraction).fill(color).padding(size * 0.2)
+        }
+        .frame(width: size, height: size)
+        .accessibilityElement()
+        .accessibilityLabel("\(done) of \(total) done")
+    }
+}
+/// The filled part of a pie, clockwise from twelve o'clock.
+struct PieWedge: Shape {
+    var fraction: Double
+    var animatableData: Double {
+        get { fraction }
+        set { fraction = newValue }
+    }
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        guard fraction > 0 else { return path }
+        let radius = min(rect.width, rect.height) / 2
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        if fraction >= 1 {
+            path.addEllipse(in: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+            return path
+        }
+        path.move(to: center)
+        path.addArc(center: center, radius: radius, startAngle: .degrees(-90), endAngle: .degrees(-90 + 360 * fraction), clockwise: false)
+        path.closeSubpath()
+        return path
     }
 }

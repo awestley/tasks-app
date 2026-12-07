@@ -9,6 +9,10 @@ from .scheduling import due_instant, zone_name
 
 # Far from the limits of datetime, so time zone and reminder arithmetic cannot overflow.
 MIN_DUE_YEAR, MAX_DUE_YEAR = 1900, 2999
+# Work and personal tasks are kept apart. A task in a project is in the project's space.
+Space = Literal["personal", "work"]
+# Lists (packing, meeting prep, gifts) are projects shown in their own section.
+Kind = Literal["project", "list"]
 
 
 class Model(BaseModel):
@@ -18,6 +22,8 @@ class Model(BaseModel):
 class ProjectIn(Model):
     name: str = Field(min_length=1, max_length=100)
     color: str = Field(default="#2563eb", pattern=r"^#[0-9a-fA-F]{6}$")
+    space: Space = "personal"
+    kind: Kind = "project"
 
 
 class ProjectCreate(ProjectIn):
@@ -29,10 +35,40 @@ class ProjectPatch(Model):
     # Omit a field to keep it. Null is invalid, so these defaults only mark the fields as optional.
     name: str = Field(default=None, min_length=1, max_length=100)
     color: str = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    # Moving a project moves its tasks with it.
+    space: Space = None
+    # Turns a project into a list or back. Its tasks and headings stay.
+    kind: Kind = None
+
+
+class HeadingIn(Model):
+    name: str = Field(min_length=1, max_length=100)
+    # Headings are shown in ascending position. Omitted on create: after the last heading.
+    position: int | None = Field(default=None, ge=0, le=100000)
+
+
+class HeadingCreate(HeadingIn):
+    id: UUID | None = None
+
+
+class HeadingPatch(Model):
+    name: str = Field(default=None, min_length=1, max_length=100)
+    position: int = Field(default=None, ge=0, le=100000)
+
+
+class HeadingOut(Model):
+    id: str
+    project_id: str
+    name: str
+    position: int
 
 
 class ProjectOut(ProjectIn):
     id: str
+    space: str = "personal"
+    kind: str = "project"
+    # In display order. Tasks name their heading with heading_id.
+    headings: list[HeadingOut] = []
 
     @computed_field
     @property
@@ -88,6 +124,10 @@ class TaskIn(Model):
     title: str = Field(min_length=1, max_length=500)
     description: str = Field(default="", max_length=10000)
     project_id: str | None = None
+    # A heading of the project. Giving only a heading puts the task in the heading's project.
+    heading_id: str | None = None
+    # Taken from the project when there is one.
+    space: Space = "personal"
     due_date: date | None = None
     due_time: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     time_zone: str = Field(default="UTC", max_length=100)
@@ -155,6 +195,10 @@ class TaskPatch(Model):
     title: str | None = Field(default=None, min_length=1, max_length=500)
     description: str | None = Field(default=None, max_length=10000)
     project_id: str | None = None
+    # Null takes the task out of its heading. Moving a task to another project without one clears it.
+    heading_id: str | None = None
+    # Moving a task to the other space without a new project_id takes it out of its project.
+    space: Space | None = None
     due_date: date | None = None
     due_time: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     time_zone: str | None = Field(default=None, max_length=100)
@@ -170,6 +214,98 @@ class TaskPatch(Model):
     undo: bool | None = None
 
 
+MAX_BULK = 100
+
+
+class TaskVersionIn(Model):
+    """One task to change, with the version from the last read of it."""
+
+    task_id: str = Field(min_length=1, max_length=64)
+    version: int = Field(ge=1)
+
+
+class BulkChanges(Model):
+    """What selecting several tasks in the apps can change. Omit a field to keep it."""
+
+    completed: bool | None = None
+    due_date: date | None = None
+    due_time: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    priority: int = Field(default=None, ge=1, le=4)
+    # Null moves the tasks to Inbox.
+    project_id: str | None = None
+    # Moves the tasks under a heading, and into its project. Null takes them out of their headings.
+    heading_id: str | None = None
+    # A new space without a project_id takes the tasks out of their projects.
+    space: Space = None
+    labels: list[str] = Field(default=None, max_length=20)
+
+
+def unique_tasks(tasks):
+    if len({item.task_id for item in tasks}) != len(tasks):
+        raise ValueError("Give each task once")
+    return tasks
+
+
+class TaskBulkUpdate(Model):
+    tasks: list[TaskVersionIn] = Field(min_length=1, max_length=MAX_BULK)
+    changes: BulkChanges
+    _unique = field_validator("tasks")(unique_tasks)
+
+    @model_validator(mode="after")
+    def something_to_change(self):
+        if not self.changes.model_fields_set:
+            raise ValueError("Give at least one change")
+        return self
+
+
+class TaskBulkDelete(Model):
+    tasks: list[TaskVersionIn] = Field(min_length=1, max_length=MAX_BULK)
+    _unique = field_validator("tasks")(unique_tasks)
+
+
+class TaskBulkCreate(Model):
+    """Up to 100 new tasks, for example one per checkbox in a note. Give each an id to make a retry safe."""
+
+    tasks: list[TaskCreate] = Field(min_length=1, max_length=MAX_BULK)
+
+    @field_validator("tasks")
+    @classmethod
+    def unique_ids(cls, tasks):
+        chosen = [item.id for item in tasks if item.id]
+        if len(set(chosen)) != len(chosen):
+            raise ValueError("Give each id once")
+        return tasks
+
+
+class Reopen(Model):
+    version: int = Field(ge=1)
+    # Right after completing (the app's Undo): also remove the recurring successor that completion created,
+    # if it hasn't been touched since.
+    undo: bool = False
+
+
+class BulkResult(Model):
+    task_id: str
+    ok: bool
+    # The task's new version after a change; absent after a delete or a failure.
+    version: int | None = None
+    # On failure, the status the single-task request would have returned (404, 409 or 422) and its message.
+    status: int | None = None
+    error: str | None = None
+
+
+class BulkOut(Model):
+    changed: int
+    failed: int
+    results: list[BulkResult]
+
+
+class LabelOut(Model):
+    name: str
+    open_tasks: int
+    total_tasks: int
+
+
 class ChecklistItemOut(Model):
     id: str
     title: str
@@ -183,6 +319,8 @@ class TaskOut(Model):
     title: str
     description: str
     project_id: str | None
+    heading_id: str | None = None
+    space: str = "personal"
     due_date: date | None
     due_time: str | None
     time_zone: str
@@ -191,6 +329,8 @@ class TaskOut(Model):
     labels: list[str]
     checklist: list[ChecklistItemOut]
     recurrence: str | None
+    # Set on a completed recurring task once its next occurrence exists. Lists hide such items.
+    successor_id: str | None = None
     alert_style: str = "notification"
     snoozed_until: datetime | None = None
     completed: bool
@@ -270,3 +410,22 @@ class Profile(Model):
     id: str
     name: str
     email: str
+
+
+class CreateResult(Model):
+    # Position in the request, so a failure can be matched to its input even without a chosen id.
+    index: int
+    ok: bool
+    # The task was already there: a retry with the same chosen id.
+    existing: bool = False
+    task: TaskOut | None = None
+    # On failure, the status the single-task request would have returned (404 or 409) and its message.
+    status: int | None = None
+    error: str | None = None
+
+
+class BulkCreateOut(Model):
+    created: int
+    existing: int
+    failed: int
+    results: list[CreateResult]
