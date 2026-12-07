@@ -98,7 +98,7 @@ Names only. Values live in gitignored files or the owner's own stores.
 - **Mac accounts:** the repo belongs to one macOS account, and a second administrator account was given ACL access on 2026-11-17 so it could run `start.sh`. A backend started by one account cannot be stopped by the other.
 - **Local secrets files (gitignored, never read or commit):** `api/.env` (may hold `ANTHROPIC_API_KEY`, VAPID and APNs keys), `~/.todoist_token`. Import state: `~/.config/tasks/todoist-import.json`.
 - **DigitalOcean:** `doctl` has saved contexts, but they belong to other projects. Nothing exists for Tasks.
-- **Apple Developer:** release builds use team `56G4XNC8NZ` and bundle id prefix `com.westley.tasks` (`.ios`, `.macos`, and `.notifications` under each). `scripts/apple-release.sh` builds them for release. Debug builds use the same ids (`TASKS_BUNDLE_ID` in `apple/project.yml`). The script signs with an App Store Connect API key in `~/.appstoreconnect/` or the account in Xcode; each Mac that releases needs one of them.
+- **Apple Developer:** team `56G4XNC8NZ`, bundle ids `com.westley.tasks.*`, App Store Connect app "Westley Tasks". TestFlight uploads and the notarized Mac app come from `scripts/apple-release.sh`; setup per Mac (Xcode account plus an App Store Connect API key in `~/.appstoreconnect/`) is in `docs/apple-release.md`. The released Mac app has no Sign in with Apple, which Developer ID apps cannot have.
 
 ## 8. Claude setup carried by the repo
 
