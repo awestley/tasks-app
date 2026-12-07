@@ -309,6 +309,12 @@ async def update_project(
 
 
 @mcp.tool(annotations=write)
+async def uncheck_list(ctx: Context, project_id: str) -> dict:
+    """Uncheck every checked item in a list, for example to reuse a packing list. No versions needed. Returns each item's outcome."""
+    return await call(ctx, project_path(project_id, "/uncheck"), "POST")
+
+
+@mcp.tool(annotations=write)
 async def add_heading(
     ctx: Context, project_id: str, name: str, position: int | None = None, id: str | None = None
 ) -> dict:

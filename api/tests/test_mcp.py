@@ -65,6 +65,7 @@ def test_tools_and_prompts_are_listed(mcp):
         "add_heading",
         "update_heading",
         "delete_heading",
+        "uncheck_list",
     } <= set(tools)
     assert "list_project_links" not in tools
     assert tools["delete_heading"]["annotations"]["destructiveHint"] is True
@@ -200,6 +201,8 @@ def test_lists_and_headings_through_the_tools(mcp):
     mcp.tool("update_heading", {"heading_id": clothes["id"], "name": "Clothing"})
     listed = mcp.tool("list_tasks", {"heading_id": clothes["id"]})
     assert {t["title"] for t in listed} == {"Socks", "Hat"}
+    mcp.tool("complete_task", {"task_id": socks["id"], "version": socks["version"]})
+    assert mcp.tool("uncheck_list", {"project_id": packing["id"]})["changed"] == 1
     mcp.tool("delete_heading", {"heading_id": clothes["id"]})
     assert mcp.tool("get_task", {"task_id": socks["id"]})["heading_id"] is None
     assert mcp.tool("update_project", {"project_id": packing["id"], "kind": "project"})["kind"] == "project"

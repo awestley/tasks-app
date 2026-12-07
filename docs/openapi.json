@@ -1469,6 +1469,57 @@
         }
       }
     },
+    "/api/v1/projects/{project_id}/uncheck": {
+      "post": {
+        "tags": [
+          "Workspace"
+        ],
+        "summary": "Uncheck Project",
+        "description": "Uncheck every checked item in a list (or project), for example to reuse a packing list. No versions are\nneeded: each item is reopened at its current version, and the response lists each outcome like PATCH /tasks.\nA checked recurring item whose next occurrence already exists is left as it is.",
+        "operationId": "uncheck_project_api_v1_projects__project_id__uncheck_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{project_id}/headings": {
       "post": {
         "tags": [

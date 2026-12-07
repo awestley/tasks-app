@@ -120,3 +120,15 @@ def test_a_heading_deleted_elsewhere_does_not_lose_the_task(client):
     assert (queued["project_id"], queued["heading_id"]) == (packing["id"], None)
     edited = patch(client, task, heading_id=clothes["id"], title="Wool socks")
     assert (edited["project_id"], edited["heading_id"], edited["title"]) == (packing["id"], None, "Wool socks")
+
+
+def test_uncheck_resets_a_list(client):
+    packing = create(client, "projects", name="Packing", kind="list")
+    items = [create(client, "tasks", title=t, project_id=packing["id"]) for t in ("Socks", "Hat", "Charger")]
+    for item in items[:2]:
+        patch(client, item, completed=True)
+    result = client.post(f"/api/v1/projects/{packing['id']}/uncheck").json()
+    assert (result["changed"], result["failed"]) == (2, 0)
+    tasks = client.get("/api/v1/tasks", params={"project_id": packing["id"]}).json()
+    assert not any(t["completed"] for t in tasks) and len(tasks) == 3
+    assert client.post(f"/api/v1/projects/{packing['id']}/uncheck").json()["changed"] == 0

@@ -70,6 +70,7 @@ from .schemas import (
     TaskOut,
     TaskPatch,
     TaskRevision,
+    TaskVersionIn,
     TokenIn,
     TokenOut,
     Version,
@@ -344,6 +345,24 @@ def delete_project(project_id: str, user=Depends(authenticate), db: Session = De
     events.publish(user.id, project_ref(project_id), "deleted")
     for task_id, version in moved:
         events.publish(user.id, task_ref(task_id), "updated", version)
+
+
+@api.post("/projects/{project_id}/uncheck", response_model=BulkOut)
+def uncheck_project(project_id: str, user=Depends(authenticate), db: Session = Depends(get_db)):
+    """Uncheck every checked item in a list (or project), for example to reuse a packing list. No versions are
+    needed: each item is reopened at its current version, and the response lists each outcome like PATCH /tasks.
+    A checked recurring item whose next occurrence already exists is left as it is."""
+    project = owned(db, Project, project_id, user)
+    checked = db.execute(
+        select(Task.id, Task.version)
+        .where(Task.project_id == project.id, Task.user_id == user.id, Task.completed, Task.successor_id.is_(None))
+        .order_by(Task.created_at, Task.id)
+    ).all()
+    return each_task(
+        db,
+        [TaskVersionIn(task_id=task_id, version=version) for task_id, version in checked],
+        lambda item: mutate(db, user, item.task_id, TaskPatch(version=item.version, completed=False)),
+    )
 
 
 @api.post("/projects/{project_id}/headings", response_model=HeadingOut, status_code=201)
