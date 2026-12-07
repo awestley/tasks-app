@@ -262,11 +262,11 @@ A second review found and fixed: the migration above; a queued move merged into 
 
 Not verified: signing, the TestFlight upload and notarization. The Mac used had no account in Xcode and no App Store Connect API key, so archiving stopped at "No Accounts".
 
-## Appearance setting, December 7, 2026
+## Old build cleanup, December 7, 2026
 
-Dark mode already followed the system on every platform. This adds a choice of System, Light or Dark in Settings, saved per device: `localStorage` (`tasks.appearance`) on web and `@AppStorage("appearance")` on macOS and iOS. On web the setting is hidden inside the shell, whose theme still wins, and a forced choice also sets the browser bar color. It is a display preference, so it is not in the REST API, MCP tools or Siri intents.
+`scripts/clean-builds.sh` removes older Tasks archives, stale DerivedData, build output in other worktrees, stray app copies and old start.sh logs, keeping the newest build. `scripts/start.sh` now runs it after building.
 
-Verified in the cloud:
+Verified on the owner's Mac: a dry run, then a real run that removed three empty Xcode DerivedData folders and build output in two idle worktrees (355 MB). It kept the 0.3.0 (122) archives, the marked release worktree, the main checkout's builds and `~/Applications/Tasks.app`. Archive selection was also checked with a dry run against made-up archives under a temporary home folder: older build numbers were listed for removal per app, across the old and new bundle ids, and other apps' archives were left out.
 
 - Web production build and unit tests.
 - New browser test `web/tests/appearance.spec.ts` against a temporary SQLite backend: Dark overrides a light system and survives a reload, and System follows a system change again.
@@ -334,3 +334,5 @@ Added Phase 3 follow-ups: start checks, stuck, almost done and a daily check-in,
 - CI on PR #41: API, web (including Playwright) and Apple jobs passed; the Apple job builds the macOS and iOS Simulator apps with Xcode 27.2.
 
 Not verified: the Apple changes were not run, the iOS settings UI test was not run, live Web Push and APNs delivery of the new categories and actions (APNs credentials are not set up), how many buttons each browser shows, and the web settings layout in a browser. The Apple settings screen saves `checkin_time` and every kind's on/off from its loaded copy, so a stale screen can undo a change made on another device, as it already can for the summary settings. Several follow-ups of one kind sent at the same moment count separately toward the pause.
+
+Not verified: removal of stray app copies (none existed), removal of real older archives (none existed), and `scripts/start.sh` calling the script end to end.
