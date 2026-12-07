@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, localDate, type Task } from "./api";
+import { isWaiting } from "./goals";
 
 type Device = { id: string; kind: string; name: string };
 type Config = { web_enabled: boolean; vapid_public_key: string | null };
@@ -38,7 +39,7 @@ let lastSent = "";
 
 /** Removes this browser's notifications for tasks that are no longer open, and updates the app badge.
  * Only where this browser may show notifications; otherwise there is nothing to remove. */
-export function clearStaleNotifications(tasks: Task[]) {
+export function clearStaleNotifications(tasks: Task[], planning = false) {
   if (!("serviceWorker" in navigator) || !("Notification" in window)) return;
   if (Notification.permission !== "granted") return;
   const open = tasks.filter((t) => !t.completed);
@@ -46,7 +47,10 @@ export function clearStaleNotifications(tasks: Task[]) {
   const message = {
     type: "open-tasks",
     ids: open.map((t) => t.id),
-    badge: open.filter((t) => t.due_date && t.due_date <= today).length,
+    // Like Today's count: with plans shown, waiting tasks stay out of it.
+    badge: open.filter(
+      (t) => t.due_date && t.due_date <= today && !(planning && isWaiting(t)),
+    ).length,
   };
   const key = JSON.stringify(message);
   const worker = navigator.serviceWorker.controller;

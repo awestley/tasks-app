@@ -307,6 +307,22 @@ Verified in the cloud:
 
 Not verified: PostgreSQL, and the migrations on the owner's real `api/tasks.db` (back it up first).
 
+## Deep think plans on macOS and iOS, December 7, 2026
+
+Phase 2 of the deep think plan in the shared `apple/Tasks` code, matching the web (docs/deep-think-ui.md in the web PR). Everything shows only when `GET /api/v1/planning/settings` returns phase 2 or more; below that the apps look as before.
+
+- Today starts with a Next steps group: each active goal's next step with a goal line (goal name and why), not repeated below. Waiting tasks (label `waiting`, any case) stay out of Today, which ends with an "N waiting" row that opens the label. They also leave the app badge.
+- A goal's page shows the pie and "3 of 9 done", then "2 left, then: <final task>", "Last step: ...", "All done", with Done when and Why lines and a pill for someday or dropped goals. The final task sorts last and shows a Final chip.
+- Completing a step of a goal shows "<Goal>: 4 of 9 done. Next: <step>" for 7 seconds, with Undo.
+- Rows show the cue and, for open tasks pushed back 3 or more times, "Pushed N times". Task detail has a Cue field and a Stuck section (Split it, Draft the message, Set a time limit) whose proposal can be edited, then accepted or discarded. The row menu has Stuck..., Make next step and Make final task. Flesh out shows only its own runs.
+- Settings has a Planning choice (History only, Goals in Claude, Plans in the app, Follow-ups). The project editor has a Goal choice with Done when and Why.
+- The apps send `X-Tasks-Client`: `apple`, `siri` from App Intents and `voice` for voice capture.
+- New UI test `testGoalNextStepLeadsTodayAndCompletionSaysWhatIsNext`.
+
+Verified: CI's macOS and iOS Simulator builds (see the PR). A fresh review of the diff for compile and logic errors.
+
+Not verified: running either app, the new UI test (needs `scripts/test-ios.sh` on a Mac with a backend that has migrations 0012 and 0013), the Stuck flow against a real model, VoiceOver, iPad layout, and how the Next steps group and completion line look on a Mac.
+
 ## Deep think follow-ups, December 7, 2026
 
 Added Phase 3 follow-ups: start checks, stuck, almost done and a daily check-in, with notification answers on Apple and web, back-off after 3 unanswered in a row, and check-in time and per-kind settings. Built on the schema branch (migration 0013 holds the `followups` table and settings columns).
@@ -318,4 +334,3 @@ Added Phase 3 follow-ups: start checks, stuck, almost done and a daily check-in,
 - CI on PR #41: API, web (including Playwright) and Apple jobs passed; the Apple job builds the macOS and iOS Simulator apps with Xcode 27.2.
 
 Not verified: the Apple changes were not run, the iOS settings UI test was not run, live Web Push and APNs delivery of the new categories and actions (APNs credentials are not set up), how many buttons each browser shows, and the web settings layout in a browser. The Apple settings screen saves `checkin_time` and every kind's on/off from its loaded copy, so a stale screen can undo a change made on another device, as it already can for the summary settings. Several follow-ups of one kind sent at the same moment count separately toward the pause.
-

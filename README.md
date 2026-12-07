@@ -157,8 +157,9 @@ Keep actual tokens in your client's secret store or private configuration. Never
 - Projects and lists: `create_project` (`kind: "list"` for a list), `update_project`, `delete_project` (its tasks move to Inbox). `uncheck_list` resets a list. Headings: `add_heading`, `update_heading`, `delete_heading` (its tasks stay, without a heading); task tools take `heading_id`.
 - Links: `link_item`, `unlink_item`, `find_linked` (stored links and `[[note:<id>]]` mentions in descriptions).
 - Progress: `get_progress` returns the baseline figures from the task history, for each space: days from creation to completion, tasks pushed to a later day 3 or more times, the most-pushed tasks and completions per day.
+- Deep think, once planning phase 1 is on (`PUT /api/v1/planning/settings`): `get_planning_context` (a goal's outcome, final task, next step, open tasks with push counts, recent completions, stuck tasks, open drafts and your typical durations; without a project, every active goal in a space), `propose_plan` (saves a draft and changes nothing in the list), `apply_plan` (writes only the items you accepted, one milestone at a time plus the goal's final task, and marks the next step), `set_next_step` (the goal's single next step and its if-then cue) and `list_stuck_tasks` (open tasks pushed back 3 or more times). `create_task`, `update_task` and `update_project` also take the goal fields: `cue` and `effort_minutes` on a task, `outcome`, `why` and `state` on a project.
 
-Prompts: `flesh_out_task`, `plan_project`, `capture_in_notebook`. Read a task's version before modifying it. A stale update returns 409 rather than silently overwriting another device's change. Errors carry the API's own message.
+Prompts: `flesh_out_task`, `plan_project`, `capture_in_notebook`, and for deep think `deep_think` (a short planning conversation that ends in one first step with an if-then cue), `unstick_task` (what is hard about a task that keeps moving, and the fix) and `daily_checkin` (what got done, what is next for each goal, and changes applied and listed for undo). Quick add, voice capture and Siri never go through them. Read a task's version before modifying it. A stale update returns 409 rather than silently overwriting another device's change. Errors carry the API's own message.
 
 Over HTTP the tools call the API inside the same server, so `TASKS_API_URL` only matters for the stdio adapter.
 
@@ -169,6 +170,10 @@ Tasks and projects can link to items in other apps by reference (`pc://notes/not
 ### Flesh out
 
 With `ANTHROPIC_API_KEY` set, the task view offers Flesh out: the server runs Claude (`AGENT_MODEL`, default `claude-opus-5-5`) as an MCP client of its own `/mcp` endpoint, with a credential that lasts 15 minutes and is deleted when the run ends, and of each server in `AGENT_MCP_SERVERS`. Tools marked destructive and those in `AGENT_BLOCKED_TOOLS` are never offered, so by default the agent cannot delete, complete, create or rename tasks, projects or notebooks; it can edit the task, its links, and notes. To let it use Notebook, add `{"name": "notebook", "url": "https://<notebook host>/mcp", "token_env": "NOTEBOOK_TOKEN"}` to `AGENT_MCP_SERVERS` and set `NOTEBOOK_TOKEN` to a Notebook personal access token (New token in Notebook's Agents dialog). Every tool call is listed on the run. One run at a time per account; a restart marks running runs as failed. Model usage is billed to the configured API key.
+
+### Stuck
+
+A task pushed back three or more times offers Stuck, with three choices: split it, draft the message, or set a time limit. It is the same agent run with a `mode`, but it can only read: it names what makes the task hard and proposes small steps, a ready-to-send message, or a time box, each with an if-then cue. Nothing changes until you accept the proposal, with or without edits; rejecting it leaves the task as it was. See `docs/contract.md` for the endpoints.
 
 ### Voice
 

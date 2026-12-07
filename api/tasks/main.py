@@ -34,11 +34,24 @@ from .config import settings
 from .contract import api as contract_api
 from .contract import project_ref, task_ref
 from .contract import router as contract_router
-from .db import Credential, FollowUp, Heading, NotificationSettings, Project, SessionLocal, Task, get_db, now, uid
+from .db import (
+    Credential,
+    FollowUp,
+    Heading,
+    NotificationSettings,
+    PlanDraft,
+    Project,
+    SessionLocal,
+    Task,
+    get_db,
+    now,
+    uid,
+)
 from .links import copy_links, links_of, remove_links
 from .links import router as links_router
 from .mcp_server import http_app, mcp
 from .migrations import upgrade_local_database
+from .planning import router as planning_router
 from .progress import change_events, event_source, record
 from .progress import router as progress_router
 from .push import router as push_router
@@ -427,6 +440,12 @@ def delete_project(
             changes["heading_id"] = {"from": headings[task_id], "to": None}
         record_moved(db, user.id, task_id, None, project.space, source, changes)
     remove_links(db, "project", project.id)
+    # The goal is gone, so its open plans are set aside rather than left to make a new goal when applied.
+    db.execute(
+        update(PlanDraft)
+        .where(PlanDraft.project_id == project.id, PlanDraft.user_id == user.id, PlanDraft.status == "open")
+        .values(status="discarded")
+    )
     db.delete(project)
     db.commit()
     events.publish(user.id, project_ref(project_id), "deleted")
@@ -1103,6 +1122,8 @@ app.include_router(links_router)
 app.include_router(agent_router)
 app.include_router(voice_router)
 app.include_router(progress_router)
+# Before the workspace routes, so /tasks/stuck is not read as a task id.
+app.include_router(planning_router)
 app.include_router(api)
 app.include_router(contract_api)
 app.include_router(contract_router)

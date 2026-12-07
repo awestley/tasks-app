@@ -17,12 +17,26 @@ struct Project: Codable, Identifiable, Hashable {
     var kind: String? = "project"
     /// In display order. Older servers leave it out.
     var headings: [Heading]? = []
+    /// Deep think: the definition of done, a one-line why, and active, someday or dropped. Plain projects leave them out.
+    var outcome: String? = nil
+    var why: String? = nil
+    var state: String? = nil
+    /// The named final task: finishing it is the done.
+    var final_task_id: String? = nil
+    /// The one startable step Today shows.
+    var next_task_id: String? = nil
     var inSpace: Space { Space(rawValue: space ?? "") ?? .personal }
     /// Lists keep checked items in view and show their progress as a pie.
     var isList: Bool { kind == "list" }
     var sortedHeadings: [Heading] { headings ?? [] }
     /// "list" or "project", for interface copy.
     var noun: String { isList ? "list" : "project" }
+    /// A goal has a state; plain projects have none. The server sets active when an outcome or final task is set.
+    var isGoal: Bool { !isList && state != nil }
+    /// Only active goals put a next step in Today. Someday and dropped goals show only on their own page.
+    var isActiveGoal: Bool { isGoal && state == "active" }
+    var outcomeLine: String? { outcome.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } }
+    var whyLine: String? { why.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } }
 }
 /// Groups the tasks of a project or list, such as Clothes in a packing list.
 struct Heading: Codable, Identifiable, Hashable {
@@ -66,10 +80,24 @@ struct TodoTask: Codable, Identifiable, Hashable {
     var version: Int
     var created_at: String?
     var completed_at: String?
+    /// If-then text, such as "After lunch, I send the NDA".
+    var cue: String? = nil
+    /// An estimate, labeled as a guess.
+    var effort_minutes: Int? = nil
+    /// How many times the due date moved later.
+    var push_count: Int? = nil
+    /// The plan draft that created it.
+    var origin: String? = nil
     var isAlarm: Bool { alert_style == "alarm" }
     /// A checked recurring item whose next occurrence exists: lists show only the next one.
     var isSuperseded: Bool { completed && successor_id != nil }
     var inSpace: Space { Space(rawValue: space ?? "") ?? .personal }
+    /// Waiting on someone else, so it stays out of Today.
+    var isWaiting: Bool { labels.contains { $0.caseInsensitiveCompare(TodoTask.waitingLabel) == .orderedSame } }
+    static let waitingLabel = "waiting"
+    /// Pushed back often enough to offer the Stuck action.
+    var isStuck: Bool { !completed && (push_count ?? 0) >= 3 }
+    var cueText: String? { cue.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } }
     /// The due time as an instant, read in the task's own time zone.
     var dueInstant: Date? {
         guard let due_date, let due_time, let zone = TimeZone(identifier: time_zone) else { return nil }
@@ -249,7 +277,26 @@ struct AgentRun: Codable, Identifiable, Hashable {
     var summary: String
     var actions: [AgentAction]
     var error: String?
+    /// "flesh_out", or one of the Stuck modes: "split", "draft", "time_limit". Older servers leave it out.
+    var mode: String? = nil
+    /// What a Stuck run suggests. Nothing changes until it is accepted.
+    var proposal: StuckProposal? = nil
+    /// nil, "pending", "accepted" or "rejected".
+    var proposal_status: String? = nil
     var active: Bool { status == "queued" || status == "running" }
+    var pendingProposal: StuckProposal? { proposal_status == "pending" ? proposal : nil }
+}
+/// A Stuck run's suggestion: smaller steps, a drafted message, or a time limit, with a cue.
+struct StuckProposal: Codable, Hashable {
+    struct Step: Codable, Hashable {
+        var title: String
+        var effort_minutes: Int?
+    }
+    var hard_part: String?
+    var steps: [Step]?
+    var draft: String?
+    var minutes: Int?
+    var cue: String?
 }
 /// A task or project points at an item in another app (a pc:// reference) or a web page.
 struct ItemLink: Codable, Identifiable, Hashable {

@@ -24,7 +24,18 @@ export type Project = {
   /** Missing in copies saved before lists existed: those are projects. */
   kind?: ProjectKind;
   headings?: Heading[];
+  /** Deep think: the definition of done. A project with a state is a goal. */
+  outcome?: string | null;
+  /** Deep think: one line on why the goal matters. */
+  why?: string | null;
+  /** Deep think: set on goals only; someday and dropped goals stay out of Today. */
+  state?: GoalState | null;
+  /** Deep think: finishing this task is the goal's done. */
+  final_task_id?: string | null;
+  /** Deep think: the one startable step Today shows. */
+  next_task_id?: string | null;
 };
+export type GoalState = "active" | "someday" | "dropped";
 export const kindOf = (project: { kind?: ProjectKind }): ProjectKind =>
   project.kind ?? "project";
 export const headingsOf = (
@@ -59,6 +70,14 @@ export type Task = {
   created_at: string;
   updated_at: string;
   version: number;
+  /** Deep think: an if-then cue, such as "After lunch, I send the NDA". */
+  cue?: string | null;
+  /** Deep think: an estimate in minutes, labeled as a guess. */
+  effort_minutes?: number | null;
+  /** Deep think: the plan draft that created the task. */
+  origin?: string | null;
+  /** How many times the due date moved later. Read-only. */
+  push_count?: number;
 };
 export type Link = {
   id: string;
@@ -122,10 +141,11 @@ export async function api<T>(
     {
       method,
       credentials: "same-origin",
+      // Recorded in the task history as where a change came from.
       headers:
         data && !(data instanceof FormData)
-          ? { "Content-Type": "application/json" }
-          : {},
+          ? { "Content-Type": "application/json", "X-Tasks-Client": "web" }
+          : { "X-Tasks-Client": "web" },
       body:
         data instanceof FormData
           ? data
