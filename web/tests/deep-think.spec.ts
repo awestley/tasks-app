@@ -186,4 +186,81 @@ test.describe("deep think", () => {
     await expect(page.locator('[data-group="next"]')).toHaveCount(0);
     await expect(page.locator(".waiting-line")).toHaveCount(0);
   });
+
+  test("Stuck shows the agent's proposal, editable, and accepts it", async ({
+    page,
+  }) => {
+    await signIn(page);
+    await call(page, "put", "/planning/settings", { phase: 2 });
+    const stamp = Date.now();
+    let task = await call<{ id: string; version: number }>(
+      page,
+      "post",
+      "/tasks",
+      {
+        id: crypto.randomUUID(),
+        title: `Text my sister ${stamp}`,
+        due_date: localDate(-3),
+      },
+    );
+    for (let i = -2; i <= 0; i++)
+      task = await call(page, "patch", `/tasks/${task.id}`, {
+        due_date: localDate(i),
+        version: task.version,
+      });
+    // The agent is stood in for: the Stuck backend contract, answered here.
+    const run = {
+      id: "run-1",
+      status: "done",
+      instruction: "",
+      summary: "",
+      actions: [],
+      error: null,
+      mode: "draft",
+      proposal: {
+        hard_part: "Starting the message",
+        draft: "Hi, sorry for the slow reply.",
+        cue: "After dinner, I send it",
+      },
+      proposal_status: "pending",
+    };
+    let accepted: unknown = null;
+    await page.route("**/api/v1/agent", (route) =>
+      route.fulfill({ json: { available: true, servers: [] } }),
+    );
+    await page.route(`**/api/v1/tasks/${task.id}/agent-runs`, (route) =>
+      route.request().method() === "POST"
+        ? route.fulfill({
+            status: 202,
+            json: { ...run, status: "running", proposal: null },
+          })
+        : route.fulfill({ json: [] }),
+    );
+    await page.route("**/api/v1/agent-runs/run-1", (route) =>
+      route.fulfill({ json: run }),
+    );
+    await page.route("**/api/v1/agent-runs/run-1/accept", (route) => {
+      accepted = route.request().postDataJSON();
+      return route.fulfill({ json: { run, task, created: [] } });
+    });
+    await page.reload();
+
+    await page
+      .locator(".task-row", { hasText: `Text my sister ${stamp}` })
+      .locator(".task-body")
+      .click();
+    const panel = page.locator(".stuck-panel");
+    await panel.getByRole("button", { name: "Draft the message" }).click();
+    await expect(panel).toContainText("Starting the message");
+    await panel.getByLabel("Draft").fill("Hi! Sorry, long week.");
+    await expect(panel.getByLabel("Cue")).toHaveValue(
+      "After dinner, I send it",
+    );
+    await panel.getByRole("button", { name: "Accept" }).click();
+    await expect(panel.getByRole("button", { name: "Split it" })).toBeVisible();
+    expect(accepted).toMatchObject({
+      draft: "Hi! Sorry, long week.",
+      cue: "After dinner, I send it",
+    });
+  });
 });
