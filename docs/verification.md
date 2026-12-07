@@ -307,3 +307,18 @@ Verified in the cloud:
 
 Not verified: PostgreSQL, and the migrations on the owner's real `api/tasks.db` (back it up first).
 
+
+## Stuck action backend, December 7, 2026
+
+Phase 2 of the deep think plan, backend only: the Stuck action for a task pushed back three or more times, through the existing agent runs.
+
+- `POST /api/v1/tasks/{id}/agent-runs` takes `mode`: `flesh_out` (default, unchanged), `split`, `draft` or `time_limit`. Stuck runs are offered only read-only MCP tools plus a local `propose` tool, use their own system prompt (hard part, win test for steps, ready-to-send drafts with gaps in brackets, if-then cue, no invented dates, no praise), and get the push count in the request. A run that ends without a proposal fails.
+- `POST /api/v1/agent-runs/{id}/accept` (optional edited fields) and `/reject`. Accepting a split creates the steps in the task's project, heading and space with ids derived from the run, gives the first step the task's date, time, reminder and priority, takes the date off the task unless it repeats, and moves a goal's next step to the first step. Draft and time limit set the description, `cue` and `effort_minutes` through the normal task update, so the event log records them.
+- No new MCP tools: in Claude, the `unstick_task` prompt and the normal task tools cover it.
+
+Verified in the cloud:
+
+- API suite on SQLite (ruff, format check, pytest) with a fake model and fake MCP servers: read-only tool filtering, the proposal tool's input checks, pending, accepted and rejected proposals, edits on accept, splits in the Work space with labels and dates, a second answer refused, a failed accept left pending, a deleted task closing its proposal, and an empty cue keeping the old one.
+- A fresh review of the diff found four bugs (a 500 on a split of a task with stored values that no longer validate, cues cleared by an empty proposal, a double-accept race, and proposals left pending after the task was deleted); all four are fixed and tested.
+
+Not verified: any run against the real model (no Anthropic API key in the cloud environment; Flesh out has also never run against it), the quality of the Stuck prompt's proposals, PostgreSQL, `scripts/check_mcp.py` against a running backend, and the web and Apple Stuck buttons, which come from their own branches. The backend does not check the planning phase; the clients show Stuck only in phase 2.
