@@ -29,7 +29,10 @@ async function call<T>(
   path: string,
   data?: unknown,
 ): Promise<T> {
-  const response = await page.request[method](`/api/v1${path}`, { data });
+  const response = await page.request[method](`/api/v1${path}`, {
+    data,
+    headers: { Origin: new URL(page.url()).origin },
+  });
   expect(response.ok(), `${method} ${path}: ${await response.text()}`).toBe(
     true,
   );
@@ -43,6 +46,7 @@ test.describe("deep think", () => {
     // Other tests expect the plain app.
     await page.request.put("/api/v1/planning/settings", {
       data: { phase: 0 },
+      headers: { Origin: new URL(page.url()).origin },
     });
   });
 
