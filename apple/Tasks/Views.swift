@@ -1410,7 +1410,9 @@ struct ProjectEditorView: View {
     var noun: String { kind == "list" ? "list" : "project" }
     /// Only the goal fields that changed, so another client's edit is not overwritten.
     var goalChanges: [String: Any] {
-        guard kind == "project" && store.showsPlan else { return [:] }
+        guard store.showsPlan else { return [:] }
+        // A goal turned into a list stops being a goal.
+        guard kind == "project" else { return project?.state != nil ? ["state": NSNull()] : [:] }
         var fields: [String: Any] = [:]
         func text(_ value: String) -> Any {
             let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)

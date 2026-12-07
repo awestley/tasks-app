@@ -124,7 +124,8 @@ import Combine
         unreachable = nil
         Notifications.shared.attach(self)
         // Not awaited: system notification, alarm and Spotlight calls must never hold up the task list.
-        Task { await Notifications.shared.didRefresh(all) }
+        let hidesWaiting = showsPlan
+        Task { await Notifications.shared.didRefresh(all, hidesWaiting: hidesWaiting) }
         Task.detached(priority: .utility) { await Spotlight.sync(all, projects: nextProjects) }
         TaskShortcuts.updateAppShortcutParameters()
     }

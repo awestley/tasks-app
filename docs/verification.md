@@ -312,7 +312,7 @@ Not verified: PostgreSQL, and the migrations on the owner's real `api/tasks.db` 
 
 Phase 2 of the deep think plan in the shared `apple/Tasks` code, matching the web (docs/deep-think-ui.md in the web PR). Everything shows only when `GET /api/v1/planning/settings` returns phase 2 or more; below that the apps look as before.
 
-- Today starts with a Next steps group: each active goal's next step with a goal line (goal name and why), not repeated below. Waiting tasks (label `waiting`, any case) stay out of Today, which ends with an "N waiting" row that opens the label.
+- Today starts with a Next steps group: each active goal's next step with a goal line (goal name and why), not repeated below. Waiting tasks (label `waiting`, any case) stay out of Today, which ends with an "N waiting" row that opens the label. They also leave the app badge.
 - A goal's page shows the pie and "3 of 9 done", then "2 left, then: <final task>", "Last step: ...", "All done", with Done when and Why lines and a pill for someday or dropped goals. The final task sorts last and shows a Final chip.
 - Completing a step of a goal shows "<Goal>: 4 of 9 done. Next: <step>" for 7 seconds, with Undo.
 - Rows show the cue and, for open tasks pushed back 3 or more times, "Pushed N times". Task detail has a Cue field and a Stuck section (Split it, Draft the message, Set a time limit) whose proposal can be edited, then accepted or discarded. The row menu has Stuck..., Make next step and Make final task. Flesh out shows only its own runs.
