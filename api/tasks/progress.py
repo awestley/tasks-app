@@ -39,6 +39,8 @@ EDITED_FIELDS = (
     "recurrence",
     "reminder_minutes",
     "alert_style",
+    "cue",
+    "effort_minutes",
 )
 STUCK_PUSHES = 3
 PHASES = 3

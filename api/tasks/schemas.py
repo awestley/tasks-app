@@ -13,10 +13,17 @@ MIN_DUE_YEAR, MAX_DUE_YEAR = 1900, 2999
 Space = Literal["personal", "work"]
 # Lists (packing, meeting prep, gifts) are projects shown in their own section.
 Kind = Literal["project", "list"]
+# A deep think goal is a project with a state. Plain projects have none.
+GoalState = Literal["active", "someday", "dropped"]
 
 
 class Model(BaseModel):
     model_config = ConfigDict(from_attributes=True, extra="forbid", str_strip_whitespace=True)
+
+
+def blank_is_none(value):
+    """Empty planning text clears the field, the same as null."""
+    return value or None
 
 
 class ProjectIn(Model):
@@ -24,6 +31,14 @@ class ProjectIn(Model):
     color: str = Field(default="#2563eb", pattern=r"^#[0-9a-fA-F]{6}$")
     space: Space = "personal"
     kind: Kind = "project"
+    # Deep think goal fields, all optional. Setting outcome or final_task_id on a plain project makes it an
+    # active goal. final_task_id and next_task_id must be tasks of this project.
+    outcome: str | None = Field(default=None, max_length=2000)
+    why: str | None = Field(default=None, max_length=300)
+    state: GoalState | None = None
+    final_task_id: str | None = None
+    next_task_id: str | None = None
+    _blank = field_validator("outcome", "why", "final_task_id", "next_task_id")(blank_is_none)
 
 
 class ProjectCreate(ProjectIn):
@@ -39,6 +54,13 @@ class ProjectPatch(Model):
     space: Space = None
     # Turns a project into a list or back. Its tasks and headings stay.
     kind: Kind = None
+    # Goal fields. Null clears one; a null state turns the goal back into a plain project.
+    outcome: str | None = Field(default=None, max_length=2000)
+    why: str | None = Field(default=None, max_length=300)
+    state: GoalState | None = None
+    final_task_id: str | None = None
+    next_task_id: str | None = None
+    _blank = field_validator("outcome", "why", "final_task_id", "next_task_id")(blank_is_none)
 
 
 class HeadingIn(Model):
@@ -67,6 +89,9 @@ class ProjectOut(ProjectIn):
     id: str
     space: str = "personal"
     kind: str = "project"
+    outcome: str | None = None
+    why: str | None = None
+    state: str | None = None
     # In display order. Tasks name their heading with heading_id.
     headings: list[HeadingOut] = []
 
@@ -138,6 +163,12 @@ class TaskIn(Model):
     checklist: list[ChecklistItem] = Field(default_factory=list, max_length=100)
     recurrence: Literal["daily", "weekly", "monthly"] | None = None
     alert_style: Literal["notification", "alarm"] = "notification"
+    # Deep think: an if-then cue ("After lunch, I send the NDA"), an effort guess in minutes, and the plan
+    # draft that created the task.
+    cue: str | None = Field(default=None, max_length=300)
+    effort_minutes: int | None = Field(default=None, ge=1, le=1440)
+    origin: str | None = Field(default=None, max_length=36)
+    _blank = field_validator("cue", "origin")(blank_is_none)
 
     @field_validator("due_date")
     @classmethod
@@ -209,6 +240,10 @@ class TaskPatch(Model):
     completed: bool | None = None
     checklist: list[ChecklistItem] | None = Field(default=None, max_length=100)
     alert_style: Literal["notification", "alarm"] | None = None
+    cue: str | None = Field(default=None, max_length=300)
+    effort_minutes: int | None = Field(default=None, ge=1, le=1440)
+    origin: str | None = Field(default=None, max_length=36)
+    _blank = field_validator("cue", "origin")(blank_is_none)
     # With completed=false right after completing (the app's Undo): also remove the recurring successor
     # that completion created, if it hasn't been touched since.
     undo: bool | None = None
@@ -335,6 +370,9 @@ class TaskOut(Model):
     snoozed_until: datetime | None = None
     # How many times the due date moved to a later day. 3 or more marks the task as stuck.
     push_count: int = 0
+    cue: str | None = None
+    effort_minutes: int | None = None
+    origin: str | None = None
     completed: bool
     completed_at: datetime | None
     created_at: datetime

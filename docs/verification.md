@@ -292,6 +292,22 @@ Verified in the cloud:
 
 Not verified: PostgreSQL, the migration on the owner's real `api/tasks.db` (back it up to `api/.backups/` first), `scripts/check_mcp.py` against a running backend, and the web and Apple clients sending `X-Tasks-Client` (they do not yet; their changes are recorded as `web` and `apple` from the credential, Siri as `apple`).
 
+## Goal fields, plan drafts and follow-up tables, December 7, 2026
+
+Schema for phases 1 to 3 of the deep think plan. Routes and interfaces come from their own branches.
+
+- Migration 0012: projects get `outcome`, `why`, `state` (active, someday, dropped; null for a plain project), `final_task_id` and `next_task_id`; tasks get `cue`, `effort_minutes` and `origin`; new `plan_drafts` table. Setting an outcome or final task on a plain project makes it an active goal, unless the same request sets the state. The final task and next step must be tasks of that project, and are cleared when the task is deleted or moves out. Empty planning text clears a field.
+- Migration 0013: `notification_settings.checkin_time` and `followups`, a `followups` table, and `agent_runs.mode`, `proposal` and `proposal_status`.
+- All new columns are plain and nullable (or have a server default), added in place on SQLite without rebuilding `tasks` or `projects`.
+
+Verified in the cloud:
+
+- API suite on SQLite, with new `tests/test_goals.py` (goal state rules in both spaces, task membership checks, clearing on move and delete, task planning fields and their history, recurring successors keeping the cue).
+- 0012 and 0013 upgrade and downgrade on SQLite with foreign keys on and existing rows in every touched table; reminder deliveries survive. A new test compares the migrated schema with the models.
+
+Not verified: PostgreSQL, and the migrations on the owner's real `api/tasks.db` (back it up first).
+
+
 ## Deep think plans on macOS and iOS, December 7, 2026
 
 Phase 2 of the deep think plan in the shared `apple/Tasks` code, matching the web (docs/deep-think-ui.md in the web PR). Everything shows only when `GET /api/v1/planning/settings` returns phase 2 or more; below that the apps look as before.
