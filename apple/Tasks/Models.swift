@@ -13,7 +13,28 @@ struct Project: Codable, Identifiable, Hashable {
     var name: String
     var color: String
     var space: String? = "personal"
+    /// "project" or "list". Older servers leave it out, which means a project.
+    var kind: String? = "project"
+    /// In display order. Older servers leave it out.
+    var headings: [Heading]? = []
     var inSpace: Space { Space(rawValue: space ?? "") ?? .personal }
+    /// Lists keep checked items in view and show their progress as a pie.
+    var isList: Bool { kind == "list" }
+    var sortedHeadings: [Heading] { headings ?? [] }
+    /// "list" or "project", for interface copy.
+    var noun: String { isList ? "list" : "project" }
+}
+/// Groups the tasks of a project or list, such as Clothes in a packing list.
+struct Heading: Codable, Identifiable, Hashable {
+    let id: String
+    var project_id: String
+    var name: String
+    var position: Int
+}
+/// The answer to a change of several tasks at once.
+struct BulkOutcome: Decodable {
+    let changed: Int
+    let failed: Int
 }
 struct ChecklistItem: Codable, Identifiable, Hashable {
     var id = UUID().uuidString
@@ -25,6 +46,8 @@ struct TodoTask: Codable, Identifiable, Hashable {
     var title: String
     var description: String
     var project_id: String?
+    /// A heading in the task's project, or nil.
+    var heading_id: String?
     /// Always the project's space when the task is in a project.
     var space: String? = "personal"
     var due_date: String?
@@ -35,6 +58,8 @@ struct TodoTask: Codable, Identifiable, Hashable {
     var labels: [String]
     var checklist: [ChecklistItem]
     var recurrence: String?
+    /// Set on a completed recurring task once its next occurrence exists.
+    var successor_id: String?
     var alert_style: String? = "notification"
     var snoozed_until: String?
     var completed: Bool
@@ -42,6 +67,8 @@ struct TodoTask: Codable, Identifiable, Hashable {
     var created_at: String?
     var completed_at: String?
     var isAlarm: Bool { alert_style == "alarm" }
+    /// A checked recurring item whose next occurrence exists: lists show only the next one.
+    var isSuperseded: Bool { completed && successor_id != nil }
     var inSpace: Space { Space(rawValue: space ?? "") ?? .personal }
     /// The due time as an instant, read in the task's own time zone.
     var dueInstant: Date? {
@@ -109,6 +136,8 @@ struct TaskDraft: Encodable {
     var title = ""
     var description = ""
     var project_id: String?
+    /// Always sent, so a task moved to another project leaves its heading behind.
+    var heading_id: String?
     var due_date: String?
     var due_time: String?
     var time_zone = TimeZone.current.identifier
@@ -123,12 +152,13 @@ struct TaskDraft: Encodable {
     var space: String?
     /// Set by a client that wants a retried create to return the same task.
     var id: String?
-    enum CodingKeys: String, CodingKey { case id, title, description, project_id, due_date, priority, labels, checklist, recurrence, version, due_time, time_zone, reminder_minutes, alert_style, space }
+    enum CodingKeys: String, CodingKey { case id, title, description, project_id, heading_id, due_date, priority, labels, checklist, recurrence, version, due_time, time_zone, reminder_minutes, alert_style, space }
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(title, forKey: .title)
         try container.encode(description, forKey: .description)
         try container.encode(project_id, forKey: .project_id)
+        try container.encode(heading_id, forKey: .heading_id)
         try container.encode(due_date, forKey: .due_date)
         try container.encode(due_time, forKey: .due_time)
         try container.encode(time_zone, forKey: .time_zone)

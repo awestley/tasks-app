@@ -7,13 +7,39 @@ export const spaceNames: Record<Space, string> = {
 /** Copies saved before spaces existed have none: they are personal. */
 export const spaceOf = (item: { space?: Space }): Space =>
   item.space ?? "personal";
-export type Project = { id: string; name: string; color: string; space: Space };
+/** A project holds work to do; a list (packing, meeting prep, gifts) keeps checked items in view. */
+export type ProjectKind = "project" | "list";
+/** A named group inside a project or list, in display order. */
+export type Heading = {
+  id: string;
+  project_id: string;
+  name: string;
+  position: number;
+};
+export type Project = {
+  id: string;
+  name: string;
+  color: string;
+  space: Space;
+  /** Missing in copies saved before lists existed: those are projects. */
+  kind?: ProjectKind;
+  headings?: Heading[];
+};
+export const kindOf = (project: { kind?: ProjectKind }): ProjectKind =>
+  project.kind ?? "project";
+export const headingsOf = (
+  project: { headings?: Heading[] } | null | undefined,
+) => project?.headings ?? [];
 export type ChecklistItem = { id: string; title: string; completed: boolean };
 export type Task = {
   id: string;
   title: string;
   description: string;
   project_id: string | null;
+  /** One of the project's headings, or none. Missing in copies saved before headings existed. */
+  heading_id?: string | null;
+  /** Set on a completed recurring task once its next occurrence exists. */
+  successor_id?: string | null;
   /** Always the project's space when the task is in a project. */
   space: Space;
   due_date: string | null;

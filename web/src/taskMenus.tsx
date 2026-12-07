@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import type { MenuEntry, MenuRow } from "./ContextMenu";
 import { api, spaceNames, type Space, type Task } from "./api";
+import { ProjectIcon, projectEntries } from "./ProjectIcon";
 import { otherSpace, spaceIcons } from "./SpaceSwitch";
 import { isoDate, nextWeekDate, weekendDate } from "./parse";
 import { refreshSoon } from "./store";
@@ -120,13 +121,9 @@ export function projectChoices(
       checked: current === null,
       action: () => move(null, "Inbox"),
     },
-    ...w.projects.map((p) => ({
+    ...projectEntries(w.projects, (p) => ({
       label: p.name,
-      icon: (
-        <span className="project-hash" style={{ color: p.color }}>
-          #
-        </span>
-      ),
+      icon: <ProjectIcon project={p} />,
       checked: current === p.id,
       action: () => move(p.id, p.name),
     })),

@@ -31,6 +31,7 @@ import {
   type Token,
   type TokenKind,
 } from "./parse";
+import { ProjectIcon, projectEntries } from "./ProjectIcon";
 import { autoReminder } from "./reminders";
 import {
   DatePicker,
@@ -55,9 +56,12 @@ export type NewTask = Pick<
   | "priority"
   | "labels"
   | "recurrence"
+  | "heading_id"
 >;
 export type QuickDefaults = {
   project_id?: string | null;
+  /** Under this heading, while the task stays in the default project. */
+  heading_id?: string | null;
   due_date?: string | null;
   labels?: string[];
 };
@@ -167,6 +171,10 @@ export function QuickAdd({
       title: title.trim(),
       description: description.trim(),
       project_id: projectId,
+      heading_id:
+        defaults.heading_id && projectId === defaults.project_id
+          ? defaults.heading_id
+          : null,
       due_date: due.due_date,
       due_time: due.due_date ? due.due_time : null,
       reminder_minutes: due.due_date && due.due_time ? reminder : null,
@@ -300,13 +308,9 @@ export function QuickAdd({
         setOver((o) => ({ ...o, project_id: null }));
       },
     },
-    ...projects.map((p) => ({
+    ...projectEntries(projects, (p) => ({
       label: p.name,
-      icon: (
-        <span className="project-hash" style={{ color: p.color }}>
-          #
-        </span>
-      ),
+      icon: <ProjectIcon project={p} />,
       checked: projectId === p.id,
       action: () => {
         replaceTokens(["project"]);
@@ -443,13 +447,7 @@ export function QuickAdd({
           onClick={(e) => menuAt(e, projectMenu(), "Project")}
           aria-label="Project"
         >
-          {project ? (
-            <span className="project-hash" style={{ color: project.color }}>
-              #
-            </span>
-          ) : (
-            <Inbox size={14} />
-          )}
+          {project ? <ProjectIcon project={project} /> : <Inbox size={14} />}
           {project?.name || "Inbox"}
         </button>
       )}
@@ -702,13 +700,7 @@ export function QuickAdd({
           onClick={(e) => menuAt(e, projectMenu(), "Project")}
           aria-label="Project"
         >
-          {project ? (
-            <span className="project-hash" style={{ color: project.color }}>
-              #
-            </span>
-          ) : (
-            <Inbox size={15} />
-          )}
+          {project ? <ProjectIcon project={project} /> : <Inbox size={15} />}
           {project?.name || "Inbox"}
         </button>
         {voice && (

@@ -14,7 +14,8 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { spaceNames } from "./api";
+import { kindOf, spaceNames } from "./api";
+import { ProjectIcon } from "./ProjectIcon";
 import { BrowseScreen, type PhoneTab } from "./phone";
 import { SelectionBar } from "./SelectionBar";
 import { WeekStrip } from "./pieces";
@@ -79,6 +80,7 @@ export function PhonePage({
       switchSpace={w.switchSpace}
       go={(next) => navigate(next as View)}
       addProject={() => setProjectEditor("new")}
+      addList={() => setProjectEditor("new-list")}
       projectProps={(p) => menuFor(() => projectMenu(p), p.name)}
       reminders={permission === "granted"}
       openReminders={(anchor) => setBell(anchor)}
@@ -150,7 +152,7 @@ export function PhonePage({
             {selectedProject && (
               <button
                 className="icon-button"
-                aria-label="Edit project"
+                aria-label={`Edit ${kindOf(selectedProject)}`}
                 onClick={() => setProjectEditor(selectedProject)}
               >
                 <Pencil size={19} />
@@ -162,12 +164,7 @@ export function PhonePage({
         </div>
         <h1>
           {selectedProject && (
-            <span
-              className="project-hash"
-              style={{ color: selectedProject.color }}
-            >
-              #
-            </span>
+            <ProjectIcon project={selectedProject} size={24} />
           )}
           {title}
         </h1>
@@ -304,12 +301,7 @@ export function MainColumn({ w, parts }: { w: W; parts: LayoutParts }) {
           <div className="page-title">
             <h1>
               {selectedProject && (
-                <span
-                  className="project-hash"
-                  style={{ color: selectedProject.color }}
-                >
-                  #
-                </span>
+                <ProjectIcon project={selectedProject} size={20} />
               )}
               {title}
             </h1>
@@ -317,7 +309,7 @@ export function MainColumn({ w, parts }: { w: W; parts: LayoutParts }) {
               {selectedProject && (
                 <button
                   className="icon-button"
-                  aria-label="Edit project"
+                  aria-label={`Edit ${kindOf(selectedProject)}`}
                   onClick={() => setProjectEditor(selectedProject)}
                 >
                   <Pencil size={18} />
@@ -346,7 +338,11 @@ export function MainColumn({ w, parts }: { w: W; parts: LayoutParts }) {
                   ? `${shown.length} completed`
                   : (() => {
                       const n = shown.filter((t) => !t.completed).length;
-                      return `${n} ${n === 1 ? "task" : "tasks"}`;
+                      const noun =
+                        selectedProject && kindOf(selectedProject) === "list"
+                          ? "item"
+                          : "task";
+                      return `${n} ${noun}${n === 1 ? "" : "s"}`;
                     })()}
               </span>
               <div>

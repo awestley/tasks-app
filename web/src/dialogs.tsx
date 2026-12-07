@@ -2,7 +2,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   Bell,
+  ChartPie,
   Copy,
+  Hash,
   KeyRound,
   Keyboard,
   LogOut,
@@ -12,7 +14,9 @@ import {
 } from "lucide-react";
 import {
   api,
+  kindOf,
   spaceOf,
+  type ProjectKind,
   type Profile,
   type Session,
   type Space,
@@ -98,18 +102,59 @@ const SWATCHES = [
   "#e05194",
   "#808080",
 ];
+/** Project or List: either can become the other. */
+function KindSwitch({
+  kind,
+  change,
+}: {
+  kind: ProjectKind;
+  change: (kind: ProjectKind) => void;
+}) {
+  return (
+    <div className="space-switch" role="radiogroup" aria-label="Type">
+      {(
+        [
+          ["project", "Project", Hash],
+          ["list", "List", ChartPie],
+        ] as const
+      ).map(([value, label, Icon]) => (
+        <button
+          key={value}
+          type="button"
+          role="radio"
+          aria-checked={kind === value}
+          className={kind === value ? "is-selected" : ""}
+          onClick={() => change(value)}
+        >
+          <Icon size={15} />
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function ProjectEditor({
   project,
+  kind: newKind = "project",
   space: currentSpace,
   close,
   save,
   remove,
 }: {
-  project: { id?: string; name: string; color: string; space?: Space } | null;
+  project: {
+    id?: string;
+    name: string;
+    color: string;
+    space?: Space;
+    kind?: ProjectKind;
+  } | null;
+  /** What a new one is: the + that opened the editor decides. */
+  kind?: ProjectKind;
   /** The space shown, where a new project goes unless another is chosen. */
   space: Space;
   close: () => void;
-  save: (name: string, color: string, space: Space) => void;
+  save: (name: string, color: string, space: Space, kind: ProjectKind) => void;
   remove?: () => void;
 }) {
   const [name, setName] = useState(project?.name || ""),
@@ -117,38 +162,43 @@ export function ProjectEditor({
     [space, setSpace] = useState<Space>(
       project ? spaceOf(project) : currentSpace,
     ),
+    [kind, setKind] = useState<ProjectKind>(
+      project ? kindOf(project) : newKind,
+    ),
     [confirm, setConfirm] = useState(false);
+  const noun = kind === "list" ? "list" : "project";
+  const Noun = kind === "list" ? "List" : "Project";
   return (
-    <Modal close={close} label="Project editor">
+    <Modal close={close} label={`${Noun} editor`}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (name.trim()) save(name.trim(), color, space);
+          if (name.trim()) save(name.trim(), color, space, kind);
         }}
       >
         <div className="modal-heading">
-          <h2>{project ? "Edit project" : "New project"}</h2>
+          <h2>{project ? `Edit ${noun}` : `New ${noun}`}</h2>
           <button
             type="button"
             className="icon-button"
             onClick={close}
-            aria-label="Close project editor"
+            aria-label={`Close ${noun} editor`}
           >
             <X />
           </button>
         </div>
         <label className="field-label">
-          Project name
+          {Noun} name
           <input
             required
             maxLength={100}
-            placeholder="Project name"
+            placeholder={`${Noun} name`}
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
         </label>
         <div className="field-label">
-          Project color
+          {Noun} color
           <div className="swatches">
             {SWATCHES.map((c) => (
               <button
@@ -162,21 +212,32 @@ export function ProjectEditor({
             ))}
             <input
               type="color"
-              aria-label="Project color"
+              aria-label={`${Noun} color`}
               value={color}
               onChange={(e) => setColor(e.target.value)}
             />
           </div>
         </div>
         <div className="field-label">
+          Type
+          <KindSwitch kind={kind} change={setKind} />
+        </div>
+        <div className="field-label">
           Space
-          <SpaceSwitch space={space} change={setSpace} label="Project space" />
+          <SpaceSwitch
+            space={space}
+            change={setSpace}
+            label={`${Noun} space`}
+          />
         </div>
         {project && space !== spaceOf(project) && (
           <p className="muted">Its tasks move with it.</p>
         )}
         {confirm && (
-          <p className="muted">Tasks in this project will move to Inbox.</p>
+          <p className="muted">
+            {kind === "list" ? "Items in this list" : "Tasks in this project"}{" "}
+            will move to Inbox.
+          </p>
         )}
         <div className="modal-actions">
           {remove && (
@@ -185,7 +246,7 @@ export function ProjectEditor({
               className={`danger-button ${confirm ? "mod-cta" : ""}`}
               onClick={() => (confirm ? remove() : setConfirm(true))}
             >
-              {confirm ? "Confirm delete" : "Delete project"}
+              {confirm ? "Confirm delete" : `Delete ${noun}`}
             </button>
           )}
           <span />
@@ -193,7 +254,7 @@ export function ProjectEditor({
             Cancel
           </button>
           <button className="primary" disabled={!name.trim()}>
-            Save project
+            Save {noun}
           </button>
         </div>
       </form>

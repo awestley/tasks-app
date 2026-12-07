@@ -22,6 +22,7 @@ class NewTask(BaseModel):
     title: str
     description: str = ""
     project_id: str | None = None
+    heading_id: str | None = None
     space: str = "personal"
     due_date: str | None = None
     due_time: str | None = None
@@ -50,7 +51,9 @@ class TaskVersion(BaseModel):
 mcp = FastMCP(
     "Tasks",
     instructions=(
-        "Manage the user's tasks and projects. Find tasks with search (ranked, matches titles, descriptions, "
+        "Manage the user's tasks, projects and lists. Lists (packing, meeting prep, gifts) are projects with "
+        "kind 'list': create one with create_project kind='list'. A project or list can group its tasks under "
+        "headings (add_heading); give a task heading_id to put it under one. Find tasks with search (ranked, matches titles, descriptions, "
         "checklists and labels) or list_tasks (filters by project, label, due date or completion). Read before "
         "editing, and supply the returned version. Dates are local calendar dates. Only make changes the user "
         "has requested. To add a task from a sentence such as 'Call the dentist tomorrow 3pm p2', use add_task. "
@@ -153,6 +156,12 @@ def task_path(task_id: str, suffix: str = "") -> str:
     return "/tasks/" + task_id + suffix
 
 
+def heading_path(heading_id: str) -> str:
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}", heading_id):
+        raise ValueError("heading_id must be an ID from a project's headings")
+    return "/headings/" + heading_id
+
+
 def project_path(project_id: str, suffix: str = "") -> str:
     project_id = own_id(project_id, "project")
     if not re.fullmatch(r"[0-9a-fA-F-]{36}", project_id):
@@ -175,6 +184,7 @@ TASK_FIELDS = {
     "title",
     "description",
     "project_id",
+    "heading_id",
     "space",
     "due_date",
     "due_time",
@@ -188,7 +198,7 @@ TASK_FIELDS = {
     "alert_style",
 }
 # What the apps change on several selected tasks at once.
-BULK_FIELDS = {"completed", "due_date", "due_time", "priority", "project_id", "space", "labels"}
+BULK_FIELDS = {"completed", "due_date", "due_time", "priority", "project_id", "heading_id", "space", "labels"}
 MAX_BULK = 100
 
 
@@ -237,14 +247,16 @@ async def list_tasks(
     due_after: str | None = None,
     offset: int = 0,
     limit: int = 100,
+    heading_id: str | None = None,
 ) -> list[dict]:
-    """List tasks by filter, oldest first. query matches title or description text. Page with offset/limit (max 200). Use project_id='inbox' for unfiled tasks. space is 'work' or 'personal'; the user keeps the two apart. Dates: YYYY-MM-DD, inclusive; for today's and overdue tasks give completed=false and due_before=today, for upcoming give due_after. Tasks without a due date are left out when either date is given. To find tasks by words, prefer search."""
+    """List tasks by filter, oldest first. query matches title or description text. Page with offset/limit (max 200). Use project_id='inbox' for unfiled tasks; heading_id narrows to one heading. space is 'work' or 'personal'; the user keeps the two apart. Dates: YYYY-MM-DD, inclusive; for today's and overdue tasks give completed=false and due_before=today, for upcoming give due_after. Tasks without a due date are left out when either date is given. To find tasks by words, prefer search."""
     params = {
         "q": query,
         "offset": offset,
         "limit": limit,
         "completed": completed,
         "project_id": project_id_of(project_id),
+        "heading_id": heading_id,
         "space": space,
         "label": label,
         "due_before": due_before,
@@ -260,9 +272,10 @@ async def get_task(ctx: Context, task_id: str) -> dict:
 
 
 @mcp.tool(annotations=read_only)
-async def list_projects(ctx: Context, space: str | None = None) -> list[dict]:
-    """List the user's project IDs, names, colors, spaces (work or personal) and refs."""
-    return await call(ctx, "/projects", params={"space": space} if space else None)
+async def list_projects(ctx: Context, space: str | None = None, kind: str | None = None) -> list[dict]:
+    """List the user's projects and lists: IDs, names, colors, spaces (work or personal), kind ('project' or 'list'), headings in order, and refs. kind='list' gives only lists, such as packing or gift lists."""
+    params = {k: v for k, v in {"space": space, "kind": kind}.items() if v}
+    return await call(ctx, "/projects", params=params or None)
 
 
 @mcp.tool(annotations=read_only)
@@ -273,20 +286,56 @@ async def list_labels(ctx: Context, space: str | None = None) -> list[dict]:
 
 @mcp.tool(annotations=read_only)
 async def get_project(ctx: Context, project_id: str) -> dict:
-    """Read one project with its ref and its links to notes, other items and web pages. For its tasks, call list_tasks with this project_id."""
+    """Read one project or list with its ref, its headings and its links to notes, other items and web pages. For its tasks, call list_tasks with this project_id; each task's heading_id names its heading."""
     project = await call(ctx, project_path(project_id))
     return {**project, "links": await call(ctx, project_path(project_id, "/links"))}
 
 
 @mcp.tool(annotations=write)
 async def update_project(
-    ctx: Context, project_id: str, name: str | None = None, color: str | None = None, space: str | None = None
+    ctx: Context,
+    project_id: str,
+    name: str | None = None,
+    color: str | None = None,
+    space: str | None = None,
+    kind: str | None = None,
 ) -> dict:
-    """Rename a project, change its color (six-digit hexadecimal including #), or move it and its tasks to the 'work' or 'personal' space."""
-    changes = {k: v for k, v in {"name": name, "color": color, "space": space}.items() if v is not None}
+    """Rename a project or list, change its color (six-digit hexadecimal including #), move it and its tasks to the 'work' or 'personal' space, or turn it into a list or a project (kind 'list' or 'project')."""
+    fields = {"name": name, "color": color, "space": space, "kind": kind}
+    changes = {k: v for k, v in fields.items() if v is not None}
     if not changes:
-        raise ValueError("Give a name, a color or a space")
+        raise ValueError("Give a name, a color, a space or a kind")
     return await call(ctx, project_path(project_id), "PATCH", changes)
+
+
+@mcp.tool(annotations=write)
+async def uncheck_list(ctx: Context, project_id: str) -> dict:
+    """Uncheck every checked item in a list, for example to reuse a packing list. No versions needed. Returns each item's outcome."""
+    return await call(ctx, project_path(project_id, "/uncheck"), "POST")
+
+
+@mcp.tool(annotations=write)
+async def add_heading(
+    ctx: Context, project_id: str, name: str, position: int | None = None, id: str | None = None
+) -> dict:
+    """Add a heading to a project or list, such as Clothes in a packing list. It goes after the last heading unless position is given (headings show in ascending position). Put tasks under it with heading_id in create_task, create_tasks, update_task or update_tasks. Give id, a UUID you choose, to make a retry safe."""
+    body = {**chosen_id(id), "name": name, **({"position": position} if position is not None else {})}
+    return await call(ctx, project_path(project_id, "/headings"), "POST", body)
+
+
+@mcp.tool(annotations=write)
+async def update_heading(ctx: Context, heading_id: str, name: str | None = None, position: int | None = None) -> dict:
+    """Rename a heading or change its position."""
+    changes = {k: v for k, v in {"name": name, "position": position}.items() if v is not None}
+    if not changes:
+        raise ValueError("Give a name or a position")
+    return await call(ctx, heading_path(heading_id), "PATCH", changes)
+
+
+@mcp.tool(annotations=destructive)
+async def delete_heading(ctx: Context, heading_id: str) -> dict:
+    """Remove a heading. Its tasks stay in the project or list, without a heading. Only do this at the user's explicit request."""
+    return await call(ctx, heading_path(heading_id), "DELETE")
 
 
 @mcp.tool(annotations=write)
@@ -355,6 +404,7 @@ async def create_task(
     title: str,
     description: str = "",
     project_id: str | None = None,
+    heading_id: str | None = None,
     space: str = "personal",
     due_date: str | None = None,
     due_time: str | None = None,
@@ -367,7 +417,7 @@ async def create_task(
     alert_style: str = "notification",
     id: str | None = None,
 ) -> dict:
-    """Create a task. space is 'work' or 'personal' (a task in a project takes the project's space). Priority 1 is urgent, 4 normal. Recurrence: daily, weekly, monthly; requires a due date. Checklist items have title, optional id, and completed. A reminder needs due_date and due_time (HH:MM) with an IANA time_zone; reminder_minutes=0 means at due time. alert_style 'alarm' rings the reminder as an alarm on iPhone; other devices get a notification. Clients must opt into push on each device. To make a retry safe, give id, a UUID you choose: repeating the call with the same id returns the task created the first time."""
+    """Create a task. space is 'work' or 'personal' (a task in a project takes the project's space). heading_id puts it under a heading of its project or list, and alone also picks the project. Priority 1 is urgent, 4 normal. Recurrence: daily, weekly, monthly; requires a due date. Checklist items have title, optional id, and completed. A reminder needs due_date and due_time (HH:MM) with an IANA time_zone; reminder_minutes=0 means at due time. alert_style 'alarm' rings the reminder as an alarm on iPhone; other devices get a notification. Clients must opt into push on each device. To make a retry safe, give id, a UUID you choose: repeating the call with the same id returns the task created the first time."""
     return await call(
         ctx,
         "/tasks",
@@ -377,6 +427,7 @@ async def create_task(
             "title": title,
             "description": description,
             "project_id": project_id_of(project_id),
+            "heading_id": heading_id,
             "space": space,
             "due_date": due_date,
             "due_time": due_time,
@@ -413,7 +464,7 @@ async def create_tasks(ctx: Context, tasks: list[NewTask]) -> dict:
 
 @mcp.tool(annotations=write)
 async def update_task(ctx: Context, task_id: str, version: int, changes: dict, undo: bool = False) -> dict:
-    """Edit a task using its current version. Changes may include title, description, project_id, space (work or personal; changing only space takes the task out of its project), due_date, due_time (HH:MM), time_zone (IANA), reminder_minutes (0 at due time, null disabled), alert_style (notification or alarm), priority, labels, recurrence, completed, checklist. Checklist arrays replace the full list; preserve item IDs. Null clears optional fields. To reverse a completion you just made, send completed=false with undo=true: a recurring task's new next occurrence is then removed too, if it hasn't been changed. On 409, reread before retrying."""
+    """Edit a task using its current version. Changes may include title, description, project_id, heading_id (a heading of the project; null takes the task out of its heading, and moving to another project without one clears it), space (work or personal; changing only space takes the task out of its project), due_date, due_time (HH:MM), time_zone (IANA), reminder_minutes (0 at due time, null disabled), alert_style (notification or alarm), priority, labels, recurrence, completed, checklist. Checklist arrays replace the full list; preserve item IDs. Null clears optional fields. To reverse a completion you just made, send completed=false with undo=true: a recurring task's new next occurrence is then removed too, if it hasn't been changed. On 409, reread before retrying."""
     if not changes or not set(changes).issubset(TASK_FIELDS):
         raise ValueError("Supply at least one supported task field")
     body = {**with_project_id(changes), "version": version}
@@ -426,7 +477,7 @@ async def update_task(ctx: Context, task_id: str, version: int, changes: dict, u
 
 @mcp.tool(annotations=write)
 async def update_tasks(ctx: Context, tasks: list[TaskVersion], changes: dict) -> dict:
-    """Apply the same change to several tasks, as selecting tasks in the apps does: complete or reopen (completed), reschedule (due_date, due_time), set priority, move (project_id, null for Inbox), move to the 'work' or 'personal' space (space alone takes tasks out of their projects) or set labels. tasks is a list of {task_id, version} from your last read, up to 100. Each task is changed on its own and reported in results; on a 409 for one, reread it and retry only that one."""
+    """Apply the same change to several tasks, as selecting tasks in the apps does: complete or reopen (completed), reschedule (due_date, due_time), set priority, move (project_id, null for Inbox), put under a heading (heading_id), move to the 'work' or 'personal' space (space alone takes tasks out of their projects) or set labels. tasks is a list of {task_id, version} from your last read, up to 100. Each task is changed on its own and reported in results; on a 409 for one, reread it and retry only that one."""
     if not changes or not set(changes).issubset(BULK_FIELDS):
         raise ValueError("Changes may include " + ", ".join(sorted(BULK_FIELDS)))
     targets = [{"task_id": task_id, "version": version} for task_id, version in bulk_targets(tasks)]
@@ -467,15 +518,21 @@ async def delete_tasks(ctx: Context, tasks: list[TaskVersion]) -> dict:
 
 @mcp.tool(annotations=write)
 async def create_project(
-    ctx: Context, name: str, color: str = "#2563eb", space: str = "personal", id: str | None = None
+    ctx: Context,
+    name: str,
+    color: str = "#2563eb",
+    space: str = "personal",
+    id: str | None = None,
+    kind: str = "project",
 ) -> dict:
-    """Create a project in the 'work' or 'personal' space. Color must be a six-digit hexadecimal color including #. To make a retry safe, give id, a UUID you choose: repeating the call with the same id returns the project created the first time."""
-    return await call(ctx, "/projects", "POST", {**chosen_id(id), "name": name, "color": color, "space": space})
+    """Create a project, or a list with kind='list' (packing, meeting prep, gifts: lists have their own section in the apps and keep checked items in view), in the 'work' or 'personal' space. Color must be a six-digit hexadecimal color including #. To make a retry safe, give id, a UUID you choose: repeating the call with the same id returns the project created the first time."""
+    body = {**chosen_id(id), "name": name, "color": color, "space": space, "kind": kind}
+    return await call(ctx, "/projects", "POST", body)
 
 
 @mcp.tool(annotations=destructive)
 async def delete_project(ctx: Context, project_id: str) -> dict:
-    """Delete a project. Its tasks are kept and move to Inbox; its links are removed. Only do this at the user's explicit request."""
+    """Delete a project or list. Its tasks are kept and move to Inbox; its headings and links are removed. Only do this at the user's explicit request."""
     return await call(ctx, project_path(project_id), "DELETE")
 
 

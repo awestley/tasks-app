@@ -125,7 +125,7 @@ def project_summary(project, open_count):
         "ref": project_ref(project.id),
         "type": "project",
         "title": project.name,
-        "subtitle": f"{open_count} open task{'' if open_count == 1 else 's'}",
+        "subtitle": f"{open_count} open {'item' if project.kind == 'list' else 'task'}{'' if open_count == 1 else 's'}",
         "icon": None,
         "url": f"{base()}/#/project/{project.id}",
         "updated": iso(project.created_at),

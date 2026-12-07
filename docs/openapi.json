@@ -1193,6 +1193,7 @@
           "Workspace"
         ],
         "summary": "Projects",
+        "description": "Projects and lists, each with its headings. Filter with kind=project or kind=list.",
         "operationId": "projects_api_v1_projects_get",
         "security": [
           {
@@ -1221,6 +1222,26 @@
                 }
               ],
               "title": "Space"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "project",
+                    "list"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
             }
           }
         ],
@@ -1448,6 +1469,221 @@
         }
       }
     },
+    "/api/v1/projects/{project_id}/uncheck": {
+      "post": {
+        "tags": [
+          "Workspace"
+        ],
+        "summary": "Uncheck Project",
+        "description": "Uncheck every checked item in a list (or project), for example to reuse a packing list. No versions are\nneeded: each item is reopened at its current version, and the response lists each outcome like PATCH /tasks.\nA checked recurring item whose next occurrence already exists is left as it is.",
+        "operationId": "uncheck_project_api_v1_projects__project_id__uncheck_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/headings": {
+      "post": {
+        "tags": [
+          "Workspace"
+        ],
+        "summary": "Create Heading",
+        "description": "Add a heading to a project or list. Without a position it goes after the last one.",
+        "operationId": "create_heading_api_v1_projects__project_id__headings_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HeadingCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeadingOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/headings/{heading_id}": {
+      "patch": {
+        "tags": [
+          "Workspace"
+        ],
+        "summary": "Edit Heading",
+        "description": "Rename or reorder a heading.",
+        "operationId": "edit_heading_api_v1_headings__heading_id__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "heading_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Heading Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HeadingPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeadingOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Workspace"
+        ],
+        "summary": "Delete Heading",
+        "description": "Remove a heading. Its tasks stay in the project, without a heading.",
+        "operationId": "delete_heading_api_v1_headings__heading_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "heading_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Heading Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tasks/revision": {
       "get": {
         "tags": [
@@ -1519,6 +1755,22 @@
                 }
               ],
               "title": "Project Id"
+            }
+          },
+          {
+            "name": "heading_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Heading Id"
             }
           },
           {
@@ -3029,6 +3281,17 @@
             ],
             "title": "Project Id"
           },
+          "heading_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heading Id"
+          },
           "space": {
             "type": "string",
             "enum": [
@@ -3280,6 +3543,95 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "HeadingCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "HeadingCreate"
+      },
+      "HeadingOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "project_id",
+          "name",
+          "position"
+        ],
+        "title": "HeadingOut"
+      },
+      "HeadingPatch": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "position": {
+            "type": "integer",
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Position"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "HeadingPatch"
       },
       "LabelOut": {
         "properties": {
@@ -3690,6 +4042,15 @@
             "title": "Space",
             "default": "personal"
           },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "project",
+              "list"
+            ],
+            "title": "Kind",
+            "default": "project"
+          },
           "id": {
             "anyOf": [
               {
@@ -3729,9 +4090,22 @@
             "title": "Space",
             "default": "personal"
           },
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "default": "project"
+          },
           "id": {
             "type": "string",
             "title": "Id"
+          },
+          "headings": {
+            "items": {
+              "$ref": "#/components/schemas/HeadingOut"
+            },
+            "type": "array",
+            "title": "Headings",
+            "default": []
           },
           "ref": {
             "type": "string",
@@ -3768,6 +4142,14 @@
               "work"
             ],
             "title": "Space"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "project",
+              "list"
+            ],
+            "title": "Kind"
           }
         },
         "additionalProperties": false,
@@ -4094,6 +4476,17 @@
             ],
             "title": "Project Id"
           },
+          "heading_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heading Id"
+          },
           "space": {
             "type": "string",
             "enum": [
@@ -4256,6 +4649,17 @@
             ],
             "title": "Project Id"
           },
+          "heading_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heading Id"
+          },
           "space": {
             "type": "string",
             "title": "Space",
@@ -4327,6 +4731,17 @@
               }
             ],
             "title": "Recurrence"
+          },
+          "successor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Successor Id"
           },
           "alert_style": {
             "type": "string",
@@ -4571,6 +4986,17 @@
             ],
             "title": "Project Id"
           },
+          "heading_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heading Id"
+          },
           "space": {
             "type": "string",
             "title": "Space",
@@ -4642,6 +5068,17 @@
               }
             ],
             "title": "Recurrence"
+          },
+          "successor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Successor Id"
           },
           "alert_style": {
             "type": "string",
@@ -4763,6 +5200,17 @@
               }
             ],
             "title": "Project Id"
+          },
+          "heading_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heading Id"
           },
           "space": {
             "anyOf": [

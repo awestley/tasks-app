@@ -1,7 +1,7 @@
 import sqlite3
 
 from alembic import command
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, event, inspect, text
 
 from tasks.migrations import migration_config, upgrade_local_database
 
@@ -14,8 +14,10 @@ def test_upgrade_fresh_database_and_repeated_start(tmp_path):
     assert "ref" in {c["name"] for c in inspect(engine).get_columns("links")}
     assert "actions" in {c["name"] for c in inspect(engine).get_columns("agent_runs")}
     assert "space" in {c["name"] for c in inspect(engine).get_columns("projects")}
+    assert "kind" in {c["name"] for c in inspect(engine).get_columns("projects")}
+    assert "heading_id" in {c["name"] for c in inspect(engine).get_columns("tasks")}
     with engine.connect() as connection:
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0009"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0010"
     engine.dispose()
 
 
@@ -90,4 +92,40 @@ def test_0005_keys_existing_deliveries_and_downgrades(tmp_path):
         assert connection.execute(text("SELECT id FROM reminder_deliveries")).scalars().all() == ["d"]
         assert "snoozed_until" not in {c["name"] for c in inspect(connection).get_columns("tasks")}
         command.upgrade(config, "head")
+    engine.dispose()
+
+
+def test_0010_keeps_reminder_deliveries_with_foreign_keys_on(tmp_path):
+    # The app's engine enforces foreign keys, and rebuilding the tasks table would cascade-delete deliveries.
+    engine = create_engine("sqlite:///" + str(tmp_path / "lists.db"))
+    event.listen(engine, "connect", lambda connection, _: connection.execute("PRAGMA foreign_keys=ON"))
+    config = migration_config()
+    with engine.begin() as connection:
+        config.attributes["connection"] = connection
+        command.upgrade(config, "0009")
+        connection.execute(
+            text("INSERT INTO users (id,apple_sub,email,name,created_at) VALUES ('u','a','e','n','2026-10-26')")
+        )
+        connection.execute(
+            text(
+                "INSERT INTO tasks (id,user_id,title,description,priority,labels,checklist,completed,created_at,"
+                "updated_at,version,time_zone) VALUES ('t','u','T','',4,'[]','[]',0,'2026-10-26','2026-10-26',1,'UTC')"
+            )
+        )
+        connection.execute(text("INSERT INTO push_subscriptions VALUES ('s','u','i','apns','n','{}','2026-10-26')"))
+        connection.execute(
+            text(
+                "INSERT INTO reminder_deliveries (id,task_id,subscription_id,kind,key,scheduled_for,status,attempts,"
+                "next_attempt) VALUES ('d','t','s','reminder','reminder:t:1','2099-10-30 18:45:00','sent',1,'2026-10-26')"
+            )
+        )
+        command.upgrade(config, "0010")
+        assert connection.execute(text("SELECT id FROM reminder_deliveries")).scalars().all() == ["d"]
+        fks = {fk["referred_table"] for fk in inspect(connection).get_foreign_keys("tasks")}
+        assert "headings" in fks
+        command.downgrade(config, "0009")
+        assert connection.execute(text("SELECT id FROM reminder_deliveries")).scalars().all() == ["d"]
+        assert "heading_id" not in {c["name"] for c in inspect(connection).get_columns("tasks")}
+        command.upgrade(config, "head")
+        assert connection.execute(text("SELECT id FROM reminder_deliveries")).scalars().all() == ["d"]
     engine.dispose()

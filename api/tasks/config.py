@@ -64,7 +64,7 @@ class Settings(BaseSettings):
     # tools that close, create or rename other things are left out too.
     agent_blocked_tools: str = (
         "delete_task,delete_tasks,update_tasks,complete_task,snooze_task,create_task,add_task,create_project,"
-        "update_project,"
+        "update_project,add_heading,update_heading,uncheck_list,"
         "delete_project,"
         "delete_note,move_note,rename_note,create_notebook,rebuild_index,fix_link,link_notes,unlink_notes,"
         "review_auto_link"

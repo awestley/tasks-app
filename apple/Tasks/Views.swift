@@ -246,11 +246,21 @@ struct LoginView: View {
 }
 private struct TaskEditorSelection: Identifiable {
     let task: TodoTask?
+    /// A new task's heading, when added under one.
+    var heading: String? = nil
     var id: String { task?.id ?? "new" }
 }
 private struct ProjectEditorSelection: Identifiable {
     let project: Project?
-    var id: String { project?.id ?? "new" }
+    /// What a new one starts as: "project" or "list".
+    var kind = "project"
+    var id: String { project?.id ?? "new-" + kind }
+}
+/// Naming a new heading, or renaming one.
+private struct HeadingPrompt: Identifiable {
+    let project: Project
+    let heading: Heading?
+    var id: String { heading?.id ?? "new-" + project.id }
 }
 extension View {
     @ViewBuilder func searchable(when enabled: Bool, text: Binding<String>, prompt: LocalizedStringKey) -> some View {
@@ -267,6 +277,8 @@ struct WorkspaceView: View {
     @State private var projectEditor: ProjectEditorSelection?
     @State private var pendingDelete: TodoTask?
     @State private var pendingProjectDelete: Project?
+    @State private var headingPrompt: HeadingPrompt?
+    @State private var headingName = ""
     /// The server can read tasks from speech, so the microphone button shows.
     @State private var voiceAvailable = false
     @State private var voiceCapture = false
@@ -311,12 +323,19 @@ struct WorkspaceView: View {
     }
     /// Completed and label lists are not places a new task lands.
     var canAddHere: Bool { selection != "completed" && !(selection ?? "").hasPrefix("label:") }
+    /// The project or list on screen, if any.
+    var selectedProject: Project? { store.projects.first { $0.id == selection } }
+    /// The project or list on screen when not searching, whose tasks are grouped by heading.
+    var groupedProject: Project? { search.isEmpty ? selectedProject : nil }
+    /// Tasks in display order: in a project, those without a heading first, then each heading's in turn.
     var filtered: [TodoTask] {
         let today = today
-        return store.tasks.filter { task in
+        // A list keeps its checked items in view, so they can be unchecked again.
+        let keepsCompleted = selectedProject?.isList == true
+        let sorted = store.tasks.filter { task in
             if !search.isEmpty { return (task.title + " " + task.description + " " + task.labels.joined(separator: " ")).localizedCaseInsensitiveContains(search) }
             if selection == "completed" { return task.completed }
-            guard !task.completed else { return false }
+            guard !task.completed || (keepsCompleted && !task.isSuperseded) else { return false }
             switch selection {
             case "today": return task.due_date.map { $0 <= today } ?? false
             case "upcoming": return task.due_date.map { $0 > today } ?? false
@@ -327,6 +346,10 @@ struct WorkspaceView: View {
                 return task.project_id == selection
             }
         }.sorted { ($0.due_date ?? "9999", $0.priority, $0.title) < ($1.due_date ?? "9999", $1.priority, $1.title) }
+        guard let project = groupedProject, !project.sortedHeadings.isEmpty else { return sorted }
+        let rank = Dictionary(project.sortedHeadings.enumerated().map { ($1.id, $0 + 1) }) { first, _ in first }
+        func group(_ task: TodoTask) -> Int { task.heading_id.flatMap { rank[$0] } ?? 0 }
+        return sorted.enumerated().sorted { (group($0.element), $0.offset) < (group($1.element), $1.offset) }.map(\.element)
     }
     var chosen: [TodoTask] { filtered.filter { selectedIDs.contains($0.id) } }
     var allCompleted: Bool { chosen.allSatisfy(\.completed) }
@@ -411,7 +434,10 @@ struct WorkspaceView: View {
     }
     @ViewBuilder var projectOptions: some View {
         Label("Inbox", systemImage: "tray").tag(Optional(""))
-        ForEach(store.projects) { project in Text("# " + project.name).tag(Optional(project.id)) }
+        ForEach(store.plainProjects) { project in Text("# " + project.name).tag(Optional(project.id)) }
+        if !store.lists.isEmpty {
+            Section("Lists") { ForEach(store.lists) { list in Text(list.name).tag(Optional(list.id)) } }
+        }
     }
     /// Right-click and long-press actions for several selected tasks.
     @ViewBuilder var selectionMenu: some View {
@@ -497,21 +523,21 @@ struct WorkspaceView: View {
                     Label("Completed", systemImage: "checkmark.circle").tag("completed")
                 }
                 Section("My projects") {
-                    ForEach(store.projects) { project in
+                    ForEach(store.plainProjects) { project in
                         Label { Text(project.name) } icon: { Image(systemName: "number").foregroundStyle(Color(hex: project.color)) }
                             .tag(project.id)
-                            .contextMenu {
-                                Button { addTask(in: project.id) } label: { Label("Add task", systemImage: "plus") }
-                                Button { projectEditor = ProjectEditorSelection(project: project) } label: { Label("Edit project", systemImage: "pencil") }
-                                Divider()
-                                Button(role: .destructive) { pendingProjectDelete = project } label: { Label("Delete project", systemImage: "trash") }
-                            }
+                            .contextMenu { projectMenu(project) }
                     }
-                    // A plain row, so it lines up with the projects above it rather than drawing as a button.
-                    Button { projectEditor = ProjectEditorSelection(project: nil) } label: {
-                        Label { Text("Add project").foregroundStyle(Clean.textSecondary) } icon: { Image(systemName: "plus").foregroundStyle(Clean.textSecondary) }
-                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                    addRow("Add project") { projectEditor = ProjectEditorSelection(project: nil) }
+                }
+                Section("Lists") {
+                    ForEach(store.lists) { list in
+                        let progress = store.progress(for: list)
+                        Label { Text(list.name) } icon: { ListProgressIcon(done: progress.done, total: progress.total, color: Color(hex: list.color)) }
+                            .tag(list.id)
+                            .contextMenu { projectMenu(list) }
+                    }
+                    addRow("Add list") { projectEditor = ProjectEditorSelection(project: nil, kind: "list") }
                 }
                 let labels = Array(Set(store.tasks.flatMap(\.labels))).sorted()
                 if !labels.isEmpty {
@@ -532,12 +558,152 @@ struct WorkspaceView: View {
                     ToolbarItem { Button { showSettings = true } label: { Image(systemName: "gearshape") }.help("Settings").accessibilityLabel("Settings") }
                 }
     }
+    /// A plain row, so it lines up with the rows above it rather than drawing as a button.
+    func addRow(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label { Text(title).foregroundStyle(Clean.textSecondary) } icon: { Image(systemName: "plus").foregroundStyle(Clean.textSecondary) }
+                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+    /// Right-click and long-press actions for a project or list in the sidebar.
+    @ViewBuilder func projectMenu(_ project: Project) -> some View {
+        Button { addTask(in: project.id) } label: { Label("Add task", systemImage: "plus") }
+        Button { projectEditor = ProjectEditorSelection(project: project) } label: { Label("Edit \(project.noun)", systemImage: "pencil") }
+        if project.isList && store.progress(for: project).done > 0 {
+            Button { Task { await store.uncheckAll(in: project) } } label: { Label("Uncheck all", systemImage: "arrow.uturn.backward.circle") }
+        }
+        Divider()
+        Button(role: .destructive) { pendingProjectDelete = project } label: { Label("Delete \(project.noun)", systemImage: "trash") }
+    }
+    /// Page actions for a project or list: add a heading, and for a list with checked items, uncheck them.
+    @ViewBuilder func pageActions(_ project: Project) -> some View {
+        Button { askForHeading(in: project) } label: { Label("Add heading", systemImage: "text.badge.plus") }
+        if project.isList && store.progress(for: project).done > 0 {
+            Button { Task { await store.uncheckAll(in: project) } } label: { Label("Uncheck all", systemImage: "arrow.uturn.backward.circle") }
+                .disabled(store.busy)
+        }
+    }
+    func askForHeading(in project: Project, renaming heading: Heading? = nil) {
+        headingName = heading?.name ?? ""
+        headingPrompt = HeadingPrompt(project: project, heading: heading)
+    }
+    fileprivate func saveHeading(_ prompt: HeadingPrompt) {
+        let name = headingName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        if let heading = prompt.heading {
+            if name != heading.name { Task { await store.renameHeading(heading, to: name) } }
+        } else {
+            Task { await store.createHeading(in: prompt.project, name: name) }
+        }
+    }
+    /// A heading's name in the project's color, its actions, and a thin line beneath.
+    func headingRow(_ heading: Heading, in project: Project) -> some View {
+        HStack(spacing: 8) {
+            Text(heading.name).font(.body.weight(.semibold)).foregroundStyle(Color(hex: project.color))
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 4)
+            Menu {
+                Button { askForHeading(in: project, renaming: heading) } label: { Label("Rename", systemImage: "pencil") }
+                Button(role: .destructive) { Task { await store.deleteHeading(heading) } } label: { Label("Delete heading", systemImage: "trash") }
+            } label: { Image(systemName: "ellipsis").foregroundStyle(Clean.textMuted).frame(minWidth: 24, minHeight: 24).contentShape(Rectangle()) }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("\(heading.name) actions")
+        }
+        .padding(.top, 14).padding(.bottom, 2)
+        .listRowBackground(Clean.surface)
+        .listRowSeparatorTint(Color(hex: project.color).opacity(0.4))
+    }
+    /// Adds a task under a heading, or without one.
+    func addTaskRow(_ heading: Heading, in project: Project) -> some View {
+        let noun = project.isList ? "item" : "task"
+        return Button { editor = TaskEditorSelection(task: nil, heading: heading.id) } label: {
+            Label { Text("Add \(noun)").foregroundStyle(Clean.textSecondary) } icon: { Image(systemName: "plus").foregroundStyle(Clean.textSecondary) }
+                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Add \(noun) to \(heading.name)")
+        .listRowBackground(Clean.surface)
+        .listRowSeparator(.hidden)
+    }
+    /// A project's tasks under their headings: those without a heading first, then each heading in order.
+    @ViewBuilder func groupedRows(_ tasks: [TodoTask], in project: Project) -> some View {
+        let headings = project.sortedHeadings
+        let known = Set(headings.map(\.id))
+        ForEach(tasks.filter { task in task.heading_id.map { !known.contains($0) } ?? true }) { task in taskRow(task) }
+        ForEach(headings) { heading in
+            headingRow(heading, in: project)
+            ForEach(tasks.filter { $0.heading_id == heading.id }) { task in taskRow(task) }
+            if !selecting { addTaskRow(heading, in: project) }
+        }
+        if !selecting {
+            addRow("Add heading") { askForHeading(in: project) }
+                .padding(.top, 8)
+                .listRowBackground(Clean.surface)
+                .listRowSeparator(.hidden)
+        }
+    }
+    /// One task in a list: its check button and summary, or a selection box while selecting.
+    func taskRow(_ task: TodoTask) -> some View {
+        let isSelected = selectedIDs.contains(task.id)
+        return Group {
+            if selecting {
+                Button { tapWhileSelecting(task, range: shiftHeld) } label: {
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: isSelected ? "checkmark.square.fill" : "square")
+                            .font(.title3).foregroundStyle(isSelected ? Clean.accent : Clean.borderControl)
+                        TaskSummary(task: task, today: today)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                .accessibilityLabel("Select \(task.title)")
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            } else {
+                HStack(alignment: .top, spacing: 12) {
+                    Button { Task { await store.toggle(task) } } label: {
+                        Image(systemName: task.completed ? "checkmark.circle.fill" : "circle")
+                            .font(.title3).foregroundStyle(task.completed ? Clean.inverse : Clean.priority(task.priority))
+                    }.buttonStyle(.plain).disabled(store.busy).accessibilityLabel(task.completed ? "Restore \(task.title)" : "Complete \(task.title)")
+                    Button {
+                        if !modifiedClick(task) { editor = TaskEditorSelection(task: task) }
+                    } label: { TaskSummary(task: task, today: today) }.buttonStyle(.plain)
+                }
+            }
+        }.padding(.vertical, 6)
+        // Lets Siri act on a task you can see: "snooze this until tonight".
+        .appEntityIdentifier(EntityIdentifier(for: TaskEntity.self, identifier: task.id))
+        .listRowBackground(isSelected ? Clean.accentSoft : Clean.surface)
+        .listRowSeparatorTint(Clean.border)
+        .contextMenu {
+            // A selected task shows actions for the whole selection.
+            if isSelected && chosen.count > 1 {
+                selectionMenu
+            } else {
+                TaskMenu(task: task, edit: { editor = TaskEditorSelection(task: task) },
+                         goToProject: { search = ""; selection = task.project_id ?? "inbox" },
+                         delete: { pendingDelete = task },
+                         select: { startSelection(with: task) })
+            }
+        }
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            if !selecting {
+                Button { Task { await store.toggle(task) } } label: {
+                    Label(task.completed ? "Restore" : "Complete", systemImage: task.completed ? "arrow.uturn.backward" : "checkmark")
+                }.tint(task.completed ? Clean.accent : Clean.success)
+            }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if !selecting {
+                Button { pendingDelete = task } label: { Label("Delete", systemImage: "trash") }.tint(Clean.danger)
+                Button { editor = TaskEditorSelection(task: task) } label: { Label("Edit", systemImage: "pencil") }.tint(Clean.accent)
+            }
+        }
+    }
     /// iPhone lists leave search to the search tab.
     func detail(searchable: Bool = true) -> some View {
             VStack(alignment: .leading, spacing: 0) {
                 UnreachableBanner()
                 if selecting { selectionBar }
-                if filtered.isEmpty {
+                // A project with headings shows them, with their add rows, even before it has tasks.
+                if filtered.isEmpty && groupedProject?.sortedHeadings.isEmpty ?? true {
                     Group {
                         if selection == "search" && search.isEmpty {
                             ContentUnavailableView("Search tasks", systemImage: "magnifyingglass", description: Text("Titles, descriptions and labels."))
@@ -554,6 +720,9 @@ struct WorkspaceView: View {
                                         .buttonStyle(.borderedProminent)
                                 }
                                 #endif
+                                if let project = groupedProject {
+                                    Button { askForHeading(in: project) } label: { Label("Add heading", systemImage: "text.badge.plus") }
+                                }
                             }
                         }
                     }
@@ -563,59 +732,10 @@ struct WorkspaceView: View {
                     .padding(.top, 24)
                 } else {
                     List {
-                        ForEach(filtered) { task in
-                            let isSelected = selectedIDs.contains(task.id)
-                            Group {
-                                if selecting {
-                                    Button { tapWhileSelecting(task, range: shiftHeld) } label: {
-                                        HStack(alignment: .top, spacing: 12) {
-                                            Image(systemName: isSelected ? "checkmark.square.fill" : "square")
-                                                .font(.title3).foregroundStyle(isSelected ? Clean.accent : Clean.borderControl)
-                                            TaskSummary(task: task, today: today)
-                                        }.contentShape(Rectangle())
-                                    }.buttonStyle(.plain)
-                                    .accessibilityLabel("Select \(task.title)")
-                                    .accessibilityAddTraits(isSelected ? .isSelected : [])
-                                } else {
-                                    HStack(alignment: .top, spacing: 12) {
-                                        Button { Task { await store.toggle(task) } } label: {
-                                            Image(systemName: task.completed ? "checkmark.circle.fill" : "circle")
-                                                .font(.title3).foregroundStyle(task.completed ? Clean.inverse : Clean.priority(task.priority))
-                                        }.buttonStyle(.plain).disabled(store.busy).accessibilityLabel(task.completed ? "Restore \(task.title)" : "Complete \(task.title)")
-                                        Button {
-                                            if !modifiedClick(task) { editor = TaskEditorSelection(task: task) }
-                                        } label: { TaskSummary(task: task, today: today) }.buttonStyle(.plain)
-                                    }
-                                }
-                            }.padding(.vertical, 6)
-                            // Lets Siri act on a task you can see: "snooze this until tonight".
-                            .appEntityIdentifier(EntityIdentifier(for: TaskEntity.self, identifier: task.id))
-                            .listRowBackground(isSelected ? Clean.accentSoft : Clean.surface)
-                            .listRowSeparatorTint(Clean.border)
-                            .contextMenu {
-                                // A selected task shows actions for the whole selection.
-                                if isSelected && chosen.count > 1 {
-                                    selectionMenu
-                                } else {
-                                    TaskMenu(task: task, edit: { editor = TaskEditorSelection(task: task) },
-                                             goToProject: { search = ""; selection = task.project_id ?? "inbox" },
-                                             delete: { pendingDelete = task },
-                                             select: { startSelection(with: task) })
-                                }
-                            }
-                            .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                if !selecting {
-                                    Button { Task { await store.toggle(task) } } label: {
-                                        Label(task.completed ? "Restore" : "Complete", systemImage: task.completed ? "arrow.uturn.backward" : "checkmark")
-                                    }.tint(task.completed ? Clean.accent : Clean.success)
-                                }
-                            }
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                if !selecting {
-                                    Button { pendingDelete = task } label: { Label("Delete", systemImage: "trash") }.tint(Clean.danger)
-                                    Button { editor = TaskEditorSelection(task: task) } label: { Label("Edit", systemImage: "pencil") }.tint(Clean.accent)
-                                }
-                            }
+                        if let project = groupedProject {
+                            groupedRows(filtered, in: project)
+                        } else {
+                            ForEach(filtered) { task in taskRow(task) }
                         }
                     }.listStyle(.plain).scrollContentBackground(.hidden).refreshable { await store.perform { try await store.refresh() } }
                 }
@@ -639,11 +759,24 @@ struct WorkspaceView: View {
                     // Phones have no modifier keys, so selecting starts here or from a task's menu. Lists pull to refresh.
                     Menu {
                         Button { startSelection() } label: { Label("Select tasks", systemImage: "checkmark.circle") }.disabled(selecting || filtered.isEmpty)
+                        if let project = groupedProject { pageActions(project) }
                         Button { Task { await store.perform { try await store.refresh() } } } label: { Label("Refresh", systemImage: "arrow.clockwise") }.disabled(store.busy)
                     } label: { Label("More", systemImage: "ellipsis") }
                     #else
+                    if let project = groupedProject {
+                        Menu { pageActions(project) } label: { Label("More", systemImage: "ellipsis") }.help("More actions")
+                    }
                     Button { Task { await store.perform { try await store.refresh() } } } label: { Image(systemName: "arrow.clockwise") }.disabled(store.busy).help("Refresh")
                     #endif
+                }
+                .toolbar {
+                    // A list's page shows its progress beside the title.
+                    if let list = groupedProject, list.isList {
+                        ToolbarItem(placement: .navigation) {
+                            let progress = store.progress(for: list)
+                            ListProgressIcon(done: progress.done, total: progress.total, color: Color(hex: list.color), size: 18)
+                        }
+                    }
                 }
     }
     #if os(iOS)
@@ -747,19 +880,25 @@ struct WorkspaceView: View {
                     .presentationSizing(.page)
                     #endif
             } else {
-                TaskEditorView(task: nil, initialProject: store.projects.contains(where: { $0.id == selection }) ? selection : nil, initialDate: selection == "today" ? Date() : nil)
+                TaskEditorView(task: nil, initialProject: store.projects.contains(where: { $0.id == selection }) ? selection : nil, initialDate: selection == "today" ? Date() : nil,
+                               initialHeading: destination.heading)
             }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(isPresented: $voiceCapture) { VoiceTaskView() }
         .task(id: store.server) { voiceAvailable = await store.voiceAvailable() }
-        .sheet(item: $projectEditor) { ProjectEditorView(project: $0.project) }
-        .tasksErrorAlert(active: editor == nil && projectEditor == nil && !showSettings && !voiceCapture, bannerShowsUnreachable: true)
+        .sheet(item: $projectEditor) { ProjectEditorView(project: $0.project, newKind: $0.kind) }
+        .alert(headingPrompt?.heading == nil ? "Add heading" : "Rename heading", isPresented: Binding(get: { headingPrompt != nil }, set: { if !$0 { headingPrompt = nil } }), presenting: headingPrompt) { prompt in
+            TextField("Heading name", text: $headingName)
+            Button("Cancel", role: .cancel) {}
+            Button(prompt.heading == nil ? "Add" : "Save") { saveHeading(prompt) }
+        }
+        .tasksErrorAlert(active: editor == nil && projectEditor == nil && headingPrompt == nil && !showSettings && !voiceCapture, bannerShowsUnreachable: true)
         .confirmationDialog("Permanently delete this task?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }), presenting: pendingDelete) { task in
             Button("Delete task", role: .destructive) { Task { await store.perform { try await store.delete(task) } } }
         }
-        .confirmationDialog("Delete this project? Its tasks will move to Inbox.", isPresented: Binding(get: { pendingProjectDelete != nil }, set: { if !$0 { pendingProjectDelete = nil } }), presenting: pendingProjectDelete) { project in
-            Button("Delete project", role: .destructive) { Task { await store.perform {
+        .confirmationDialog(pendingProjectDelete?.isList == true ? "Delete this list? Its items will move to Inbox." : "Delete this project? Its tasks will move to Inbox.", isPresented: Binding(get: { pendingProjectDelete != nil }, set: { if !$0 { pendingProjectDelete = nil } }), presenting: pendingProjectDelete) { project in
+            Button("Delete \(project.noun)", role: .destructive) { Task { await store.perform {
                 try await store.api.send("/api/v1/projects/\(project.id)", method: "DELETE")
                 if selection == project.id { selection = "inbox" }
                 try await store.refresh()
@@ -916,7 +1055,10 @@ struct TaskMenu: View {
             Task { await store.update(task, ["project_id": value.isEmpty ? NSNull() : value]) }
         })) {
             Label("Inbox", systemImage: "tray").tag("")
-            ForEach(store.projects) { project in Text("# " + project.name).tag(project.id) }
+            ForEach(store.plainProjects) { project in Text("# " + project.name).tag(project.id) }
+            if !store.lists.isEmpty {
+                Section("Lists") { ForEach(store.lists) { list in Text(list.name).tag(list.id) } }
+            }
         } label: { Label("Move to", systemImage: "folder") }.pickerStyle(.menu)
         Button { Task { await store.update(task, ["space": store.space.other.rawValue, "project_id": NSNull()]) } } label: {
             Label("Move to \(store.space.other.name)", systemImage: store.space.other.symbol)
@@ -941,6 +1083,8 @@ struct TaskEditorView: View {
     let task: TodoTask?
     let initialProject: String?
     let initialDate: Date?
+    /// A new task's heading in `initialProject`.
+    var initialHeading: String? = nil
     @State private var draft = TaskDraft()
     @State private var date = Date()
     @State private var hasDate = false
@@ -976,10 +1120,13 @@ struct TaskEditorView: View {
             result.recurrence = value.recurrence ?? result.recurrence
             result.priority = value.priority ?? result.priority
             result.project_id = value.project_id ?? result.project_id
+            // A heading belongs to one project.
+            if result.project_id != draft.project_id { result.heading_id = nil }
             result.labels = Array(Set(result.labels + value.labels)).sorted()
         }
         return result
     }
+    func headings(of project: String?) -> [Heading] { store.allProjects.first { $0.id == project }?.sortedHeadings ?? [] }
     /// Keeps the draft and adopts the latest version, so the next attempt succeeds on purpose.
     func conflict(_ retry: String) async throws -> APIError {
         try await store.refresh()
@@ -1036,7 +1183,20 @@ struct TaskEditorView: View {
                 Section {
                 Picker("Project", selection: $draft.project_id) {
                     Text("Inbox").tag(nil as String?)
-                    ForEach(store.projects) { Text($0.name).tag(Optional($0.id)) }
+                    ForEach(store.plainProjects) { Text($0.name).tag(Optional($0.id)) }
+                    if !store.lists.isEmpty {
+                        Section("Lists") { ForEach(store.lists) { Text($0.name).tag(Optional($0.id)) } }
+                    }
+                }
+                .onChange(of: draft.project_id) { _, project in
+                    // A heading belongs to one project, so moving the task leaves it behind.
+                    if let heading = draft.heading_id, !headings(of: project).contains(where: { $0.id == heading }) { draft.heading_id = nil }
+                }
+                if !headings(of: draft.project_id).isEmpty {
+                    Picker("Heading", selection: $draft.heading_id) {
+                        Text("None").tag(nil as String?)
+                        ForEach(headings(of: draft.project_id)) { Text($0.name).tag(Optional($0.id)) }
+                    }
                 }
                 Toggle("Due date", isOn: $hasDate).tint(Clean.success)
                 if hasDate {
@@ -1101,12 +1261,12 @@ struct TaskEditorView: View {
             .tasksErrorAlert()
             .onAppear {
                 if let task {
-                    draft = TaskDraft(title: task.title, description: task.description, project_id: task.project_id, due_date: task.due_date, due_time: task.due_time, time_zone: task.time_zone, reminder_minutes: task.reminder_minutes, priority: task.priority, labels: task.labels, checklist: task.checklist, recurrence: task.recurrence, alert_style: task.alert_style ?? "notification", version: task.version)
+                    draft = TaskDraft(title: task.title, description: task.description, project_id: task.project_id, heading_id: task.heading_id, due_date: task.due_date, due_time: task.due_time, time_zone: task.time_zone, reminder_minutes: task.reminder_minutes, priority: task.priority, labels: task.labels, checklist: task.checklist, recurrence: task.recurrence, alert_style: task.alert_style ?? "notification", version: task.version)
                     labels = task.labels.joined(separator: ", ")
                     loadTime(task.due_time)
                     hasDate = task.due_date != nil
                     date = task.due_date.map(DateOnly.date) ?? Date()
-                } else { smart = true; draft.space = store.space.rawValue; draft.project_id = initialProject; hasDate = initialDate != nil; date = initialDate ?? Date() }
+                } else { smart = true; draft.space = store.space.rawValue; draft.project_id = initialProject; draft.heading_id = initialProject == nil ? nil : initialHeading; hasDate = initialDate != nil; date = initialDate ?? Date() }
             }
             .task(id: draft.title + draft.time_zone + String(smart)) {
                 parsed = nil; parsedInput = ""; parseError = ""
@@ -1139,14 +1299,23 @@ struct ProjectEditorView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) var dismiss
     let project: Project?
+    /// What a new one starts as: "project" or "list".
+    var newKind = "project"
     @State private var name = ""
     @State private var color = "#2563eb"
     @State private var space = Space.personal
+    @State private var kind = "project"
     @State private var confirmDelete = false
+    /// "list" or "project", for the copy.
+    var noun: String { kind == "list" ? "list" : "project" }
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Project name", text: $name)
+                TextField(kind == "list" ? "List name" : "Project name", text: $name)
+                Picker("Type", selection: $kind) {
+                    Text("Project").tag("project")
+                    Text("List").tag("list")
+                }.pickerStyle(.segmented)
                 Picker("Color", selection: $color) {
                     ForEach(["#2563eb", "#9eafa0", "#ceae7b", "#c98277", "#7babc1"], id: \.self) { value in
                         Label(value, systemImage: "circle.fill").foregroundStyle(Color(hex: value)).tag(value)
@@ -1158,22 +1327,25 @@ struct ProjectEditorView: View {
                     if let project, project.inSpace != space { Text("Its tasks move with it.") }
                 }
                 if let project { LinksSection(owner: "/api/v1/projects/\(project.id)") }
-                if project != nil { Button("Delete project", role: .destructive) { confirmDelete = true } }
-            }.formStyle(.grouped).navigationTitle(project == nil ? "Add project" : "Edit project")
+                if project != nil { Button("Delete \(noun)", role: .destructive) { confirmDelete = true } }
+            }.formStyle(.grouped).navigationTitle(project == nil ? "Add \(noun)" : "Edit \(noun)")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Save") { Task { await store.perform {
-                            let _: Project = try await store.api.request(project.map { "/api/v1/projects/\($0.id)" } ?? "/api/v1/projects", method: project == nil ? "POST" : "PATCH", body: API.body(["name": name, "color": color, "space": space.rawValue]))
+                        Button("Save \(noun)") { Task { await store.perform {
+                            let _: Project = try await store.api.request(project.map { "/api/v1/projects/\($0.id)" } ?? "/api/v1/projects", method: project == nil ? "POST" : "PATCH", body: API.body(["name": name, "color": color, "space": space.rawValue, "kind": kind]))
                             try await store.refresh(); dismiss()
                         } } }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || store.busy)
                     }
                 }
-        }.frame(idealWidth: 450, idealHeight: 300)
+        }.frame(idealWidth: 450, idealHeight: 340)
             .tasksErrorAlert()
-            .onAppear { name = project?.name ?? ""; color = project?.color ?? "#2563eb"; space = project?.inSpace ?? store.space }
-            .confirmationDialog("Delete this project? Its tasks will move to Inbox.", isPresented: $confirmDelete) {
-                Button("Delete project", role: .destructive) { if let project { Task { await store.perform {
+            .onAppear {
+                name = project?.name ?? ""; color = project?.color ?? "#2563eb"; space = project?.inSpace ?? store.space
+                kind = project.map { $0.isList ? "list" : "project" } ?? newKind
+            }
+            .confirmationDialog(kind == "list" ? "Delete this list? Its items will move to Inbox." : "Delete this project? Its tasks will move to Inbox.", isPresented: $confirmDelete) {
+                Button("Delete \(noun)", role: .destructive) { if let project { Task { await store.perform {
                     try await store.api.send("/api/v1/projects/\(project.id)", method: "DELETE")
                     try await store.refresh(); dismiss()
                 } } } }
@@ -1436,5 +1608,45 @@ struct LinksSection: View {
             try await store.api.send(owner + "/links/\(link.id)", method: "DELETE")
             links.removeAll { $0.id == link.id }
         } }
+    }
+}
+
+/// A list's progress: a circle in the list's color, filled like a pie as its items are checked.
+struct ListProgressIcon: View {
+    let done: Int
+    let total: Int
+    let color: Color
+    var size: CGFloat = 14
+    var fraction: Double { total == 0 ? 0 : min(1, Double(done) / Double(total)) }
+    var body: some View {
+        ZStack {
+            Circle().strokeBorder(color, lineWidth: max(1.2, size / 10))
+            PieWedge(fraction: fraction).fill(color).padding(size * 0.2)
+        }
+        .frame(width: size, height: size)
+        .accessibilityElement()
+        .accessibilityLabel("\(done) of \(total) done")
+    }
+}
+/// The filled part of a pie, clockwise from twelve o'clock.
+struct PieWedge: Shape {
+    var fraction: Double
+    var animatableData: Double {
+        get { fraction }
+        set { fraction = newValue }
+    }
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        guard fraction > 0 else { return path }
+        let radius = min(rect.width, rect.height) / 2
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        if fraction >= 1 {
+            path.addEllipse(in: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+            return path
+        }
+        path.move(to: center)
+        path.addArc(center: center, radius: radius, startAngle: .degrees(-90), endAngle: .degrees(-90 + 360 * fraction), clockwise: false)
+        path.closeSubpath()
+        return path
     }
 }
