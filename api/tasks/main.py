@@ -339,12 +339,26 @@ def release_goal_task(db, user_id, project_id, task_id):
     return changed
 
 
+def follow_successor(db, user_id, project_id, task_id, successor_id):
+    """A recurring final task or next step points at its next occurrence once this one is done."""
+    if project_id is None:
+        return False
+    project = db.scalar(select(Project).where(Project.id == project_id, Project.user_id == user_id))
+    changed = False
+    for name in GOAL_TASKS:
+        if project is not None and getattr(project, name) == task_id:
+            setattr(project, name, successor_id)
+            changed = True
+    return changed
+
+
 @api.post("/projects", response_model=ProjectOut, status_code=201)
 def create_project(data: ProjectCreate, response: Response, user=Depends(authenticate), db: Session = Depends(get_db)):
     fields = data.model_dump(exclude={"id"})
     if data.id and (found := existing(db, Project, str(data.id), user, response)):
         return found
-    project = Project(user_id=user.id, **fields, **({"id": str(data.id)} if data.id else {}))
+    # The id is set now, not at flush, so shape_goal never compares tasks with a null project id (Inbox).
+    project = Project(id=str(data.id) if data.id else uid(), user_id=user.id, **fields)
     shape_goal(db, user, project, data.model_dump(exclude_unset=True))
     db.add(project)
     db.commit()
@@ -719,6 +733,8 @@ def mutate(db, user, task_id, data, source="api"):
                 "due_date": upcoming,
                 "due_time": recurrence_clock(upcoming, series_time, validated.time_zone),
                 "checklist": [{**item.model_dump(), "completed": False} for item in validated.checklist],
+                # The next occurrence comes from the series, not from a plan draft.
+                "origin": None,
             },
         )
         changes["successor_id"] = successor.id
@@ -739,9 +755,11 @@ def mutate(db, user, task_id, data, source="api"):
     after = {"project_id": validated.project_id, "space": validated.space}
     for kind, details in history:
         record(db, user.id, task, kind, source, details, **after)
+    follows = False
     if successor:
         db.add(successor)
         copy_links(db, user.id, task.id, successor.id)
+        follows = follow_successor(db, user.id, successor.project_id, task.id, successor.id)
         record(db, user.id, successor, "created", source, {"recurring_from": task.id, "due_date": upcoming.isoformat()})
     if needs_sync:
         queue_sync(db, user.id, task.id, alarm=alarm)
@@ -757,6 +775,8 @@ def mutate(db, user, task_id, data, source="api"):
     events.publish(user.id, task_ref(task.id), "updated", task.version)
     if left:
         events.publish(user.id, project_ref(old_project), "updated")
+    if follows:
+        events.publish(user.id, project_ref(successor.project_id), "updated")
     if discard:
         events.publish(user.id, task_ref(discard.id), "deleted")
     if successor:
