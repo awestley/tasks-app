@@ -75,9 +75,9 @@ def deep_think(project_id: str = "", goal: str = "", space: str = "") -> str:
             WIN_TEST,
             "Show the draft as a short numbered list and ask the user to accept, edit or reject each item; never "
             "accept on their behalf, and treat 'looks fine' on a long list as a cue to ask about the first step "
-            "once more. Then call apply_plan with their decisions. It writes only the accepted items of the first "
-            "milestone plus the final task, marks the first step as the next step with its cue, and keeps the rest "
-            "in the draft for later. Report what was written in one or two lines. If the user only wanted to "
+            "once more. Then call apply_plan with their decisions and the first step's item id as "
+            "next_item_id. It writes only the accepted steps of the first milestone plus the final task, makes "
+            "that step the goal's next step with its cue, and keeps later milestones in the draft for later. Report what was written in one or two lines. If the user only wanted to "
             "change the next step of an existing goal, use set_next_step instead of a new plan.",
         ]
     )
@@ -93,8 +93,10 @@ def unstick_task(task_id: str) -> str:
             STYLE,
             "Pick the fix from the answer:\n"
             "- Big or unclear: split this step only, not the whole plan, until the first piece passes the win "
-            "test. Two or more new steps go through propose_plan and apply_plan; one replacement step can be an "
-            "update_task on this task.\n"
+            "test. Turn this task into that first piece with update_task (new title, cue), so its history stays. "
+            "Put the remaining pieces in its checklist, or, when the task is in a goal's project and they are "
+            "separate steps, propose them with propose_plan (kind 'unstick', the task's project_id, no final "
+            "task) and apply only what the user accepts. Never make a new project for a split.\n"
             "- Not knowing what to say (a reply, a call, an email to a client): draft the first message for the "
             "user to edit, and put the draft in the task's description only if they want it kept.\n"
             "- No clear end (a call that could run long, a document that is never finished): give it a bound, "

@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select
 from test_mcp import mcp  # noqa: F401 (fixture)
 
-from tasks.db import PlanningSettings, Task, User
+from tasks.db import PlanDraft, PlanningSettings, Task, User
 
 
 def turn_on(session, apple_sub="owner"):
@@ -58,7 +58,8 @@ def test_routes_are_off_until_phase_one(workspace):
 
 
 def test_a_proposed_plan_changes_nothing_until_applied(planner):
-    client, other, _ = planner
+    client, other, session = planner
+    turn_on(session, "other")
     draft = client.post("/api/v1/plans", json=tax_plan()).json()
     assert draft["status"] == "open" and draft["project_id"] is None and draft["space"] == "work"
     assert {item["status"] for item in draft["items"]} == {"proposed"}
@@ -91,7 +92,7 @@ def test_apply_writes_the_first_milestone_and_the_final_task(planner):
     assert first["cue"] == "After lunch Monday" and first["effort_minutes"] == 20
     assert project["final_task_id"] == titles["Submit the tax return"]["id"]
     assert project["next_task_id"] == first["id"] == applied["next_task_id"]
-    assert set(applied["deferred"]) == {"s3", "m2"}
+    assert applied["deferred"] == ["s3"]
     statuses = {item["id"]: item["status"] for item in applied["draft"]["items"]}
     assert statuses == {
         "final": "accepted",
@@ -106,7 +107,8 @@ def test_apply_writes_the_first_milestone_and_the_final_task(planner):
     # The next milestone is written on request; the current next step stays while it is open.
     later = client.post(f"/api/v1/plans/{draft['id']}/apply", json={}).json()
     assert [task["title"] for task in later["created"]] == ["Fill in the income section"]
-    assert later["next_task_id"] == first["id"] and later["deferred"] == ["m2"]
+    assert later["next_task_id"] == first["id"] and later["deferred"] == []
+    assert later["draft"]["status"] == "applied"
     # Applied items cannot be decided again.
     again = {"decisions": [{"item_id": "s1", "decision": "reject"}]}
     assert client.post(f"/api/v1/plans/{draft['id']}/apply", json=again).status_code == 422
@@ -135,6 +137,53 @@ def test_plan_rules(planner):
     discarded = client.post(f"/api/v1/plans/{chosen}/discard").json()
     assert discarded["status"] == "discarded"
     assert client.post(f"/api/v1/plans/{chosen}/apply", json=accept).status_code == 409
+
+
+def test_apply_is_safe_to_repeat_and_keeps_the_rules(planner):
+    client, _, session = planner
+    late = {**tax_plan(), "items": [{"title": "Submit", "kind": "final", "due_time": "09:00"}]}
+    assert client.post("/api/v1/plans", json=late).status_code == 422
+    items = [
+        {"id": "b1", "title": "Later step", "milestone": "Later"},
+        {"id": "a1", "title": "First step"},
+        {"id": "m", "title": "Later", "kind": "milestone"},
+        {"id": "f", "title": "Submit", "kind": "final"},
+    ]
+    draft = client.post("/api/v1/plans", json={**tax_plan(), "items": items}).json()
+    decisions = [{"item_id": i, "decision": "accept"} for i in ("b1", "a1", "m", "f")]
+    first = client.post(f"/api/v1/plans/{draft['id']}/apply", json={"decisions": decisions}).json()
+    # Steps without a milestone come first, whatever their order in the plan.
+    assert {t["title"] for t in first["created"]} == {"First step", "Submit"}
+    # A crash after writing a task but before saving the draft: the retry finds the task instead of a duplicate.
+    with session() as db:
+        stored = db.get(PlanDraft, draft["id"])
+        stored.items = [{**item, "task_id": None} if item["id"] == "a1" else item for item in stored.items]
+        db.commit()
+    retried = client.post(f"/api/v1/plans/{draft['id']}/apply", json={}).json()
+    project_tasks = client.get(f"/api/v1/tasks?project_id={first['project']['id']}").json()
+    assert sorted(t["title"] for t in project_tasks) == ["First step", "Submit"]
+    assert retried["created"] == []
+    later = client.post(f"/api/v1/plans/{draft['id']}/apply", json={}).json()
+    assert [t["title"] for t in later["created"]] == ["Later step"]
+    # An accepted milestone item is never written, so it does not keep the draft open.
+    assert later["draft"]["status"] == "applied" and later["deferred"] == []
+
+    # A second plan for the goal cannot add another open final task, even by editing an item into one.
+    project_id = first["project"]["id"]
+    extra = client.post("/api/v1/plans", json={"project_id": project_id, "items": [{"id": "x", "title": "Also"}]})
+    edit = {"decisions": [{"item_id": "x", "decision": "edit", "changes": {"kind": "final"}}]}
+    assert client.post(f"/api/v1/plans/{extra.json()['id']}/apply", json=edit).status_code == 422
+    # A finished task cannot become the next step.
+    done = next(t for t in project_tasks if t["title"] == "First step")
+    client.post(f"/api/v1/tasks/{done['id']}/complete", json={"version": done["version"]})
+    again = {"decisions": [{"item_id": "x", "decision": "accept"}], "next_item_id": "a1"}
+    assert client.post(f"/api/v1/plans/{draft['id']}/apply", json=again).status_code == 422
+
+    # A plan for a deleted goal is set aside.
+    assert client.delete(f"/api/v1/projects/{project_id}").status_code == 204
+    gone = client.post(f"/api/v1/plans/{extra.json()['id']}/apply", json={})
+    assert gone.status_code == 409
+    assert client.get(f"/api/v1/plans/{extra.json()['id']}").json()["status"] == "discarded"
 
 
 def test_next_step_and_cue(planner):

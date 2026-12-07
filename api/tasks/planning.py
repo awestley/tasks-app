@@ -10,11 +10,12 @@ import re
 import statistics
 from datetime import date, datetime, timedelta
 from typing import Literal
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import Field, model_validator
+from pydantic import Field, ValidationError, model_validator
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -173,6 +174,8 @@ def propose_plan(data: PlanDraftIn, response: Response, user=Depends(authenticat
                 raise HTTPException(422, "This goal already has a final task")
     elif data.kind == "deep_think" and not any(item.kind == "final" for item in data.items):
         raise HTTPException(422, "A new goal needs a final task: the task that is the done")
+    for item in data.items:
+        task_fields(item.model_dump(mode="json"))
     draft = PlanDraft(
         id=str(data.id) if data.id else str(uuid4()),
         user_id=user.id,
@@ -202,6 +205,7 @@ def plans(
     db: Session = Depends(get_db),
 ):
     """Plan drafts, newest first."""
+    require_planning(db, user)
     query = select(PlanDraft).where(PlanDraft.user_id == user.id)
     if project_id:
         query = query.where(PlanDraft.project_id == project_id)
@@ -212,12 +216,14 @@ def plans(
 
 @router.get("/plans/{plan_id}", response_model=PlanDraftOut)
 def get_plan(plan_id: str, user=Depends(authenticate), db: Session = Depends(get_db)):
+    require_planning(db, user)
     return draft_out(owned(db, PlanDraft, plan_id, user))
 
 
 @router.post("/plans/{plan_id}/discard", response_model=PlanDraftOut)
 def discard_plan(plan_id: str, user=Depends(authenticate), db: Session = Depends(get_db)):
     """Set a draft aside. Tasks already written from it stay."""
+    require_planning(db, user)
     draft = owned(db, PlanDraft, plan_id, user)
     draft.status = "discarded"
     db.commit()
@@ -228,6 +234,25 @@ def save_items(draft, items):
     # A copy, so later changes to items are never mistaken for the stored value.
     draft.items = copy.deepcopy(items)
     flag_modified(draft, "items")
+
+
+def task_fields(item: dict, **extra) -> TaskCreate:
+    """The task an item becomes, checked by the same rules as any new task."""
+    try:
+        return TaskCreate(
+            title=item["title"],
+            description=item["description"],
+            due_date=item["due_date"],
+            due_time=item["due_time"],
+            priority=item["priority"],
+            checklist=item["checklist"],
+            cue=item["cue"],
+            effort_minutes=item["effort_minutes"],
+            **extra,
+        )
+    except ValidationError as error:
+        first = error.errors()[0]
+        raise HTTPException(422, f"Item {item['title']!r}: {first['msg']}") from None
 
 
 def decide(items: list[dict], decisions: list[Decision]) -> None:
@@ -247,21 +272,50 @@ def decide(items: list[dict], decisions: list[Decision]) -> None:
         if any(value is None for key, value in changes.items() if key in {"title", "kind"}):
             raise HTTPException(422, "title and kind cannot be null")
         item.update(changes)
+        task_fields(item)
         item["status"] = "edited" if decision.decision == "edit" else "accepted"
     if sum(item["kind"] == "final" and item["status"] != "rejected" for item in items) > 1:
         raise HTTPException(422, "A plan has at most one final task")
 
 
+def waiting(items: list[dict]) -> list[dict]:
+    """Accepted steps and final tasks not yet in the list. Milestone items only describe later work, so they are
+    never written."""
+    return [
+        item
+        for item in items
+        if item["status"] in {"accepted", "edited"} and not item["task_id"] and item["kind"] != "milestone"
+    ]
+
+
 def current_batch(items: list[dict]) -> tuple[list[dict], list[dict]]:
     """The accepted items to write now: the final task and the steps of the earliest milestone that still has
-    accepted steps waiting, at most MAX_APPLY_STEPS of them. Returns (to write, accepted but kept for later)."""
-    waiting = [item for item in items if item["status"] in {"accepted", "edited"} and not item["task_id"]]
-    steps = [item for item in waiting if item["kind"] == "step"]
-    first = (steps[0]["milestone"] or "") if steps else None
+    accepted steps waiting, at most MAX_APPLY_STEPS of them. Steps without a milestone belong to the first one.
+    Returns (to write, accepted but kept for later)."""
+    pending = waiting(items)
+    steps = [item for item in pending if item["kind"] == "step"]
+    order = [""] + [item["milestone"] for item in steps if item["milestone"]]
+    first = next((name for name in order if any((item["milestone"] or "") == name for item in steps)), None)
     batch = [item for item in steps if (item["milestone"] or "") == first][:MAX_APPLY_STEPS]
-    batch += [item for item in waiting if item["kind"] == "final"]
+    batch += [item for item in pending if item["kind"] == "final"]
     chosen = {item["id"] for item in batch}
-    return batch, [item for item in waiting if item["id"] not in chosen]
+    return batch, [item for item in pending if item["id"] not in chosen]
+
+
+def item_task_id(draft_id: str, item_id: str) -> str:
+    """The same item of the same draft always becomes the same task, so a retried or repeated apply finds the
+    task it wrote instead of writing it twice."""
+    return str(uuid5(UUID(draft_id), item_id))
+
+
+def open_task_in(db, user, project, task_id):
+    if not task_id:
+        return None
+    return db.scalar(
+        select(Task).where(
+            Task.id == task_id, Task.user_id == user.id, Task.project_id == project.id, Task.completed.is_(False)
+        )
+    )
 
 
 @router.post("/plans/{plan_id}/apply", response_model=ApplyOut)
@@ -272,28 +326,39 @@ def apply_plan(
     source=Depends(event_source),
     db: Session = Depends(get_db),
 ):
-    """Record the user's decision on each item, then write the accepted items of the first milestone and the
-    final task as tasks in the goal's project. Later milestones stay in the draft; apply again to write the next
-    one. A draft without a project makes a new goal project first."""
+    """Record the user's decision on each item, then write the accepted steps of the earliest milestone that has
+    any waiting, and the final task, as tasks in the goal's project. Later milestones stay in the draft; apply
+    again to write the next one. A draft without a project makes a new goal project first. The goal's next step
+    becomes next_item_id, or the first step written now when the goal has no open next step."""
     from .main import insert_task  # main mounts this router, so import it when first needed.
 
     require_planning(db, user)
     draft = owned(db, PlanDraft, plan_id, user)
     if draft.status == "discarded":
         raise HTTPException(409, "This plan was discarded")
+    project = None
+    if draft.project_id:
+        project = db.scalar(select(Project).where(Project.id == draft.project_id, Project.user_id == user.id))
+        if project is None:
+            draft.status = "discarded"
+            db.commit()
+            raise HTTPException(409, "This goal was deleted, so its plan was set aside")
     items = copy.deepcopy(draft.items)
     decide(items, data.decisions)
     batch, deferred = current_batch(items)
+    final = next((item for item in batch if item["kind"] == "final"), None)
+    if final and project and open_task_in(db, user, project, project.final_task_id):
+        raise HTTPException(422, "This goal already has an open final task")
+    chosen = None
     if data.next_item_id:
         chosen = next((item for item in items if item["id"] == data.next_item_id), None)
         if chosen is None:
             raise HTTPException(422, f"No item {data.next_item_id} in this plan")
-        if chosen["kind"] != "step" or not (chosen["task_id"] or chosen in batch):
-            raise HTTPException(422, "The next step must be a step that is in the list or written now")
+        written = chosen["task_id"] and project and open_task_in(db, user, project, chosen["task_id"])
+        if chosen["kind"] != "step" or not (written or chosen in batch):
+            raise HTTPException(422, "The next step must be an open step in the list or one written now")
 
-    if draft.project_id:
-        project = owned(db, Project, draft.project_id, user)
-    else:
+    if project is None:
         project = Project(
             id=str(uuid4()),
             user_id=user.id,
@@ -312,41 +377,31 @@ def apply_plan(
 
     created = []
     for item in batch:
-        task = insert_task(
-            db,
-            user,
-            TaskCreate(
-                title=item["title"],
-                description=item["description"],
-                project_id=project.id,
-                due_date=item["due_date"],
-                due_time=item["due_time"],
-                priority=item["priority"],
-                checklist=item["checklist"],
-                cue=item["cue"],
-                effort_minutes=item["effort_minutes"],
-                origin=draft.id,
-            ),
-            source,
-        )
+        task_id = item_task_id(draft.id, item["id"])
+        task = db.get(Task, task_id)
+        if task is None:
+            try:
+                fields = task_fields(item, id=UUID(task_id), project_id=project.id, origin=draft.id)
+                task = insert_task(db, user, fields, source)
+            except IntegrityError:
+                # Another apply of the same draft wrote it first.
+                db.rollback()
+                task = db.get(Task, task_id)
+            created.append(task)
+        if task is None or task.user_id != user.id:
+            raise HTTPException(409, "This plan could not be applied. Try again.")
         item["task_id"] = task.id
-        created.append(task)
-        # Record each write as it happens, so a retry after a failure does not write it twice.
         save_items(draft, items)
         db.commit()
 
-    final = next((item for item in batch if item["kind"] == "final"), None)
     if final:
         project.final_task_id = final["task_id"]
-    chosen = next((item for item in items if item["id"] == data.next_item_id), None)
-    current = db.get(Task, project.next_task_id) if project.next_task_id else None
     first_step = next((item for item in batch if item["kind"] == "step"), None)
     if chosen:
         project.next_task_id = chosen["task_id"]
-    elif first_step and (current is None or current.completed):
+    elif first_step and not open_task_in(db, user, project, project.next_task_id):
         project.next_task_id = first_step["task_id"]
-    remaining = any(item["status"] in {"accepted", "edited"} and not item["task_id"] for item in items)
-    if not remaining and all(item["status"] != "proposed" for item in items):
+    if not waiting(items) and all(item["status"] != "proposed" for item in items):
         draft.status = "applied"
     if created:
         draft.applied_at = now()

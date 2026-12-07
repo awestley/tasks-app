@@ -657,7 +657,7 @@ async def propose_plan(
 async def apply_plan(
     ctx: Context, plan_id: str, decisions: list[PlanDecision], next_item_id: str | None = None
 ) -> dict:
-    """Write a plan draft into the list after the user decided on each item: decision 'accept', 'edit' (with changes, such as a new title or cue) or 'reject'. Only the user's decisions go here; never accept for them. Writes the accepted steps of the first milestone and the final task as tasks in the goal's project (making the project if the draft has none), marks the first written step (or next_item_id) as the next step, and keeps accepted items of later milestones in the draft: call again with no decisions when the user is ready for the next milestone. Returns the project, the created tasks and the deferred item ids."""
+    """Write a plan draft into the list after the user decided on each item: decision 'accept', 'edit' (with changes, such as a new title or cue) or 'reject'. Only the user's decisions go here; never accept for them. Writes the accepted steps of the first milestone that has any waiting, and the final task, as tasks in the goal's project (making the project if the draft has none). next_item_id (an item id) becomes the goal's next step; without it, the first step written becomes the next step only when the goal has no open one. Accepted steps of later milestones stay in the draft: call again with no decisions when the user is ready for the next milestone. Returns the project, the created tasks and the deferred item ids."""
     if not re.fullmatch(r"[0-9a-fA-F-]{36}", plan_id):
         raise ValueError("plan_id must be the id propose_plan returned")
     body = {
