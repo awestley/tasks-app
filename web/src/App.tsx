@@ -30,6 +30,7 @@ import {
   RefreshCw,
   RotateCcw,
   Trash2,
+  Hourglass,
 } from "lucide-react";
 
 import {
@@ -51,6 +52,8 @@ import {
   type Task,
 } from "./api";
 import { ContextMenu, type MenuEntry, type MenuRequest } from "./ContextMenu";
+import { GoalHeader } from "./GoalHeader";
+import { completionLine, isActiveGoal, isWaiting } from "./goals";
 import { AddHeading, HeadingRow } from "./HeadingRow";
 import { clearStaleNotifications, disableBrowserPush } from "./PushSettings";
 import { MainColumn, PhonePage } from "./layouts";
@@ -186,6 +189,8 @@ function Workspace({
   const allProjects = S.useStore((s) => s.projects);
   // Work and personal are never shown together: everything below sees only the current space.
   const space = S.useStore((s) => s.space);
+  // Deep think plans show in the app from phase 2: next steps, progress, Stuck and waiting.
+  const planning = S.useStore((s) => s.planning) >= 2;
   const tasks = useMemo(
     () => allTasks.filter((t) => spaceOf(t) === space),
     [allTasks, space],
@@ -307,7 +312,7 @@ function Workspace({
     [tasks, hosted, pc, notify],
   );
   // Pushed notifications for tasks finished elsewhere go away, and the app badge follows the list.
-  useEffect(() => clearStaleNotifications(tasks), [tasks]);
+  useEffect(() => clearStaleNotifications(tasks, planning), [tasks, planning]);
 
   /* ---------- routes ---------- */
 
@@ -419,7 +424,13 @@ function Workspace({
     openTask && !detailModal ? openTask.title : companion ? null : title,
   );
 
-  const { shown, overdue, groups, flat } = useTaskGroups({
+  const {
+    shown,
+    overdue,
+    groups,
+    flat,
+    waiting: waitingCount,
+  } = useTaskGroups({
     tasks,
     view,
     search,
@@ -428,6 +439,8 @@ function Workspace({
     today,
     finishing,
     selectedProject,
+    projects,
+    planning,
   });
   const pickedSet = useMemo(() => new Set(picked), [picked]);
   const chosen = flat.filter((t) => pickedSet.has(t.id));
@@ -534,10 +547,16 @@ function Workspace({
       900,
     );
     if (openId === task.id && !detailModal) setOpenId(null);
+    // In a goal, one factual line says what moved and what is next.
+    const goal = planning
+      ? projects.find((p) => p.id === task.project_id && isActiveGoal(p))
+      : undefined;
     notify(
-      task.recurrence
-        ? `Completed. Next: ${recurrenceLabel[task.recurrence].toLowerCase()}`
-        : "Task completed",
+      goal
+        ? completionLine(goal, tasks, task)
+        : task.recurrence
+          ? `Completed. Next: ${recurrenceLabel[task.recurrence].toLowerCase()}`
+          : "Task completed",
       () => S.patchTask(task.id, { completed: false, undo: true }),
     );
   }
@@ -605,6 +624,8 @@ function Workspace({
       checklist: task.checklist,
       completed: task.completed,
       completed_at: task.completed_at,
+      cue: task.cue ?? null,
+      effort_minutes: task.effort_minutes ?? null,
     });
   const removeTask = (task: Task) => {
     S.deleteTask(task.id);
@@ -997,7 +1018,9 @@ function Workspace({
   };
 
   const counts = {
-    today: active.filter((t) => t.due_date && t.due_date <= today).length,
+    today: active.filter(
+      (t) => t.due_date && t.due_date <= today && !(planning && isWaiting(t)),
+    ).length,
     inbox: active.filter((t) => !t.project_id).length,
     upcoming: active.filter((t) => t.due_date && t.due_date > today).length,
     all: active.length,
@@ -1017,6 +1040,7 @@ function Workspace({
     user,
     space,
     switchSpace,
+    planning,
     projects,
     active,
     labels,
@@ -1097,6 +1121,9 @@ function Workspace({
   const sections = (
     <>
       {picking && (phone || companion) && <SelectionBar w={w} />}
+      {planning && selectedProject && !search && (
+        <GoalHeader project={selectedProject} tasks={tasks} />
+      )}
       <div className="task-groups" ref={listRef} role="list">
         {groups.map((g) => {
           const isUpcomingDay = view === "upcoming" && !g.overdue && !!g.add;
@@ -1191,7 +1218,20 @@ function Workspace({
             add={(name) => S.createHeading(selectedProject.id, name)}
           />
         )}
-        {!shown.length && !headingsOf(selectedProject).length && (
+        {view === "today" && waitingCount > 0 && (
+          <button
+            className="waiting-line"
+            onClick={() =>
+              navigate(
+                `label:${labels.find((l) => l.toLowerCase() === "waiting") ?? "waiting"}`,
+              )
+            }
+          >
+            <Hourglass size={14} />
+            {waitingCount} waiting
+          </button>
+        )}
+        {!flat.length && !headingsOf(selectedProject).length && (
           <div className="empty-state">
             <div>
               <CheckCheck size={30} />
@@ -1405,7 +1445,8 @@ function Workspace({
           kind={projectEditor === "new-list" ? "list" : "project"}
           close={() => setProjectEditor(null)}
           space={space}
-          save={(name, color, projectSpace, kind) => {
+          planning={planning}
+          save={(name, color, projectSpace, kind, goal) => {
             if (typeof projectEditor === "string") {
               const p = S.createProject(name, color, projectSpace, kind);
               if (projectSpace !== space) S.setSpace(projectSpace);
@@ -1416,6 +1457,7 @@ function Workspace({
                 color,
                 space: projectSpace,
                 kind,
+                ...goal,
               });
               // The project and its tasks left this space.
               if (projectSpace !== spaceOf(projectEditor)) {

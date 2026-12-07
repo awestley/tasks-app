@@ -11,6 +11,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from . import coaching
 from .schemas import ChecklistItem
 
 
@@ -33,12 +34,45 @@ class NewTask(BaseModel):
     recurrence: str | None = None
     checklist: list[ChecklistItem] = []
     alert_style: str = "notification"
+    cue: str | None = None
+    effort_minutes: int | None = None
     id: str | None = Field(default=None, description="A UUID you choose, so a retry returns this task again")
 
     @field_validator("project_id")
     @classmethod
     def project_ref(cls, value):
         return project_id_of(value)
+
+
+class PlanItem(BaseModel):
+    """One item of a proposed plan."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str
+    kind: str = Field(
+        default="step",
+        description="step (something to do), final (the goal's final task: finishing it is the done) or milestone (a later milestone, kept coarse)",
+    )
+    milestone: str | None = Field(default=None, description="The milestone a step belongs to; none means the first")
+    description: str = ""
+    due_date: str | None = None
+    due_time: str | None = None
+    cue: str | None = Field(default=None, description="If-then cue, such as 'After lunch, I send the NDA'")
+    effort_minutes: int | None = Field(default=None, description="A guess, 1 to 1440")
+    priority: int = 4
+    checklist: list[ChecklistItem] = []
+    id: str | None = Field(default=None, description="Your id for the item; one is made up if omitted")
+
+
+class PlanDecision(BaseModel):
+    """The user's decision on one item of a plan draft."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    item_id: str
+    decision: str = Field(description="accept, edit or reject")
+    changes: dict | None = Field(default=None, description="With edit: the item fields the user changed")
 
 
 class TaskVersion(BaseModel):
@@ -64,7 +98,11 @@ mcp = FastMCP(
         "or to web pages, with link_item or by writing [[note:<id>|Title]] in a task's description. "
         "find_linked finds both kinds. Every task and project has its own ref; when you write about one in "
         "another app, use [[task:<id>|Title]] or [[project:<id>|Name]]. The prompts flesh_out_task, "
-        "plan_project and capture_in_notebook describe common workflows across servers."
+        "plan_project and capture_in_notebook describe common workflows across servers. "
+        "Deep think (opt-in): a goal is a project with an outcome, a final task and one next step with an "
+        "if-then cue. Plans you write go through propose_plan and are applied only with the user's decision on "
+        "each item (apply_plan); the user's own direct changes apply at once with the normal tools. The prompts "
+        "deep_think, unstick_task and daily_checkin run those conversations."
     ),
     stateless_http=True,
     json_response=True,
@@ -201,6 +239,8 @@ TASK_FIELDS = {
     "completed",
     "checklist",
     "alert_style",
+    "cue",
+    "effort_minutes",
 }
 # What the apps change on several selected tasks at once.
 BULK_FIELDS = {"completed", "due_date", "due_time", "priority", "project_id", "heading_id", "space", "labels"}
@@ -304,12 +344,16 @@ async def update_project(
     color: str | None = None,
     space: str | None = None,
     kind: str | None = None,
+    outcome: str | None = None,
+    why: str | None = None,
+    state: str | None = None,
 ) -> dict:
-    """Rename a project or list, change its color (six-digit hexadecimal including #), move it and its tasks to the 'work' or 'personal' space, or turn it into a list or a project (kind 'list' or 'project')."""
-    fields = {"name": name, "color": color, "space": space, "kind": kind}
+    """Rename a project or list, change its color (six-digit hexadecimal including #), move it and its tasks to the 'work' or 'personal' space, or turn it into a list or a project (kind 'list' or 'project'). For a goal: outcome (what is true when it is done), why (one line) and state (active, someday or dropped); giving an outcome makes a project a goal. Pass an empty string to clear outcome or why."""
+    fields = {"name": name, "color": color, "space": space, "kind": kind, "state": state}
     changes = {k: v for k, v in fields.items() if v is not None}
+    changes.update({k: v or None for k, v in {"outcome": outcome, "why": why}.items() if v is not None})
     if not changes:
-        raise ValueError("Give a name, a color, a space or a kind")
+        raise ValueError("Give a name, a color, a space, a kind, an outcome, a why or a state")
     return await call(ctx, project_path(project_id), "PATCH", changes)
 
 
@@ -421,8 +465,10 @@ async def create_task(
     checklist: list[ChecklistItem] | None = None,
     alert_style: str = "notification",
     id: str | None = None,
+    cue: str | None = None,
+    effort_minutes: int | None = None,
 ) -> dict:
-    """Create a task. space is 'work' or 'personal' (a task in a project takes the project's space). heading_id puts it under a heading of its project or list, and alone also picks the project. Priority 1 is urgent, 4 normal. Recurrence: daily, weekly, monthly; requires a due date. Checklist items have title, optional id, and completed. A reminder needs due_date and due_time (HH:MM) with an IANA time_zone; reminder_minutes=0 means at due time. alert_style 'alarm' rings the reminder as an alarm on iPhone; other devices get a notification. Clients must opt into push on each device. To make a retry safe, give id, a UUID you choose: repeating the call with the same id returns the task created the first time."""
+    """Create a task. space is 'work' or 'personal' (a task in a project takes the project's space). heading_id puts it under a heading of its project or list, and alone also picks the project. Priority 1 is urgent, 4 normal. Recurrence: daily, weekly, monthly; requires a due date. Checklist items have title, optional id, and completed. A reminder needs due_date and due_time (HH:MM) with an IANA time_zone; reminder_minutes=0 means at due time. alert_style 'alarm' rings the reminder as an alarm on iPhone; other devices get a notification. Clients must opt into push on each device. cue is an if-then plan for starting it ("After lunch, I send the NDA"); effort_minutes is an estimate, a guess. To make a retry safe, give id, a UUID you choose: repeating the call with the same id returns the task created the first time."""
     return await call(
         ctx,
         "/tasks",
@@ -443,6 +489,8 @@ async def create_task(
             "recurrence": recurrence,
             "checklist": [item.model_dump() for item in checklist or []],
             "alert_style": alert_style,
+            **({"cue": cue} if cue is not None else {}),
+            **({"effort_minutes": effort_minutes} if effort_minutes is not None else {}),
         },
     )
 
@@ -454,7 +502,8 @@ async def create_tasks(ctx: Context, tasks: list[NewTask]) -> dict:
         raise ValueError(f"Give 1 to {MAX_BULK} tasks")
     items = [
         {
-            **item.model_dump(exclude={"id", "checklist"}),
+            **item.model_dump(exclude={"id", "checklist", "cue", "effort_minutes"}),
+            **item.model_dump(include={"cue", "effort_minutes"}, exclude_none=True),
             **chosen_id(item.id),
             "checklist": [c.model_dump() for c in item.checklist],
         }
@@ -469,7 +518,7 @@ async def create_tasks(ctx: Context, tasks: list[NewTask]) -> dict:
 
 @mcp.tool(annotations=write)
 async def update_task(ctx: Context, task_id: str, version: int, changes: dict, undo: bool = False) -> dict:
-    """Edit a task using its current version. Changes may include title, description, project_id, heading_id (a heading of the project; null takes the task out of its heading, and moving to another project without one clears it), space (work or personal; changing only space takes the task out of its project), due_date, due_time (HH:MM), time_zone (IANA), reminder_minutes (0 at due time, null disabled), alert_style (notification or alarm), priority, labels, recurrence, completed, checklist. Checklist arrays replace the full list; preserve item IDs. Null clears optional fields. To reverse a completion you just made, send completed=false with undo=true: a recurring task's new next occurrence is then removed too, if it hasn't been changed. On 409, reread before retrying."""
+    """Edit a task using its current version. Changes may include title, description, project_id, heading_id (a heading of the project; null takes the task out of its heading, and moving to another project without one clears it), space (work or personal; changing only space takes the task out of its project), due_date, due_time (HH:MM), time_zone (IANA), reminder_minutes (0 at due time, null disabled), alert_style (notification or alarm), priority, labels, recurrence, completed, checklist, cue (if-then text), effort_minutes (a guess). Checklist arrays replace the full list; preserve item IDs. Null clears optional fields. To reverse a completion you just made, send completed=false with undo=true: a recurring task's new next occurrence is then removed too, if it hasn't been changed. On 409, reread before retrying."""
     if not changes or not set(changes).issubset(TASK_FIELDS):
         raise ValueError("Supply at least one supported task field")
     body = {**with_project_id(changes), "version": version}
@@ -560,6 +609,80 @@ async def parse_tasks(ctx: Context, text: str, time_zone: str, space: str = "per
     return await call(ctx, "/voice/parse", "POST", {"transcript": text, "time_zone": time_zone, "space": space})
 
 
+# Deep think. The API refuses these until the user turns on planning phase 1.
+
+
+@mcp.tool(annotations=read_only)
+async def get_planning_context(
+    ctx: Context, project_id: str | None = None, space: str | None = None, days: int = 14, similar_to: str = ""
+) -> dict:
+    """What a planning conversation needs, from the user's own data. With project_id (a goal): the project with its outcome, why, state, final task and next step; its open tasks with push counts and cues; completions in the last `days` days; stuck tasks; open plan drafts. Without project_id: every active goal in space ('work' or 'personal', or both when omitted) with its next step and counts. Both give durations (median days from creation to completion over 180 days) and, with similar_to (a step's words), finished tasks with similar titles and how long each took. Use these to check estimates instead of guessing."""
+    params = {"project_id": project_id_of(project_id), "space": space, "days": days, "similar_to": similar_to}
+    return await call(ctx, "/planning/context", params={k: v for k, v in params.items() if v not in (None, "")})
+
+
+@mcp.tool(annotations=write)
+async def propose_plan(
+    ctx: Context,
+    items: list[PlanItem],
+    project_id: str | None = None,
+    name: str | None = None,
+    space: str = "personal",
+    outcome: str | None = None,
+    why: str | None = None,
+    confidence: int | None = None,
+    obstacle: str | None = None,
+    assumptions: list[str] | None = None,
+    kind: str = "deep_think",
+    id: str | None = None,
+) -> dict:
+    """Save a proposed plan as a draft. Nothing in the user's list changes. items: the final task (kind 'final', required for a new goal), the steps of the first milestone (kind 'step', first one with its cue), and later milestones (kind 'milestone'). Detail only the next one to three steps. Give project_id for an existing goal, or name, space and outcome for a new one. why is one line; confidence 0 to 10; obstacle is what the user said may get in the way; assumptions are what you assumed (estimates are guesses). kind is 'deep_think' or 'unstick'. Show the returned draft to the user as a numbered list and ask them to accept, edit or reject each item, then call apply_plan."""
+    body = {
+        **chosen_id(id),
+        "kind": kind,
+        "project_id": project_id_of(project_id),
+        "name": name,
+        "space": space,
+        "outcome": outcome,
+        "why": why,
+        "confidence": confidence,
+        "obstacle": obstacle,
+        "assumptions": assumptions or [],
+        "items": [item.model_dump(exclude_none=True) for item in items],
+    }
+    return await call(ctx, "/plans", "POST", {k: v for k, v in body.items() if v is not None})
+
+
+@mcp.tool(annotations=write)
+async def apply_plan(
+    ctx: Context, plan_id: str, decisions: list[PlanDecision], next_item_id: str | None = None
+) -> dict:
+    """Write a plan draft into the list after the user decided on each item: decision 'accept', 'edit' (with changes, such as a new title or cue) or 'reject'. Only the user's decisions go here; never accept for them. Writes the accepted steps of the first milestone that has any waiting, and the final task, as tasks in the goal's project (making the project if the draft has none). next_item_id (an item id) becomes the goal's next step; without it, the first step written becomes the next step only when the goal has no open one. Accepted steps of later milestones stay in the draft: call again with no decisions when the user is ready for the next milestone. Returns the project, the created tasks and the deferred item ids."""
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}", plan_id):
+        raise ValueError("plan_id must be the id propose_plan returned")
+    body = {
+        "decisions": [d.model_dump(exclude_none=True) for d in decisions],
+        **({"next_item_id": next_item_id} if next_item_id else {}),
+    }
+    return await call(ctx, "/plans/" + plan_id + "/apply", "POST", body)
+
+
+@mcp.tool(annotations=write)
+async def set_next_step(ctx: Context, task_id: str, cue: str | None = None, clear_cue: bool = False) -> dict:
+    """Mark an open task as its goal's single next step, the one Today shows, replacing the previous next step. cue is the if-then plan for starting it, such as 'After lunch, I send the NDA'; omit it to keep the task's cue, or set clear_cue to remove it. The task must be in a project; a plain project becomes a goal. No version needed. Returns the project and the task."""
+    body = {"cue": None} if clear_cue else ({"cue": cue} if cue is not None else {})
+    return await call(ctx, task_path(task_id, "/next-step"), "POST", body)
+
+
+@mcp.tool(annotations=read_only)
+async def list_stuck_tasks(
+    ctx: Context, space: str | None = None, project_id: str | None = None, min_pushes: int = 3, limit: int = 50
+) -> list[dict]:
+    """Open tasks whose due date has been moved later at least min_pushes times (default 3), most pushed first, each with its push_count. space is 'work' or 'personal'; both when omitted. A small task here is usually unpleasant rather than too big: the unstick_task prompt covers what to do."""
+    params = {"space": space, "project_id": project_id_of(project_id), "min_pushes": min_pushes, "limit": limit}
+    return await call(ctx, "/tasks/stuck", params={k: v for k, v in params.items() if v is not None})
+
+
 NOTEBOOK_HINT = (
     "If a Notebook server is connected (tools such as search_notes, get_note, create_note), use it: "
     "read linked notes with get_note, search for related notes, and keep cross-links in both directions. "
@@ -607,6 +730,24 @@ def capture_in_notebook(task_id: str, notebook_id: str = "") -> str:
         "description and checklist as context. Then call link_item with the note's ref and title so the task "
         "points back at the note. Report what you created or changed."
     )
+
+
+@mcp.prompt(title="Deep think")
+def deep_think(project_id: str = "", goal: str = "", space: str = "") -> str:
+    """Plan a goal in a short conversation that ends in one concrete first step with an if-then cue. Give project_id for an existing goal, or describe a new one in goal and name its space (work or personal)."""
+    return coaching.deep_think(project_id_of(project_id) or "", goal, space)
+
+
+@mcp.prompt(title="Unstick a task")
+def unstick_task(task_id: str) -> str:
+    """Find out what is hard about a task that keeps moving, and pick a fix: split it, draft the message, bound the time, or set a cue."""
+    return coaching.unstick_task(own_id(task_id, "task"))
+
+
+@mcp.prompt(title="Daily check-in")
+def daily_checkin(space: str = "", time_zone: str = "") -> str:
+    """What got done, what is next for each goal, and any changes to priorities, applied at once and listed so each can be undone. space is work or personal; both when omitted."""
+    return coaching.daily_checkin(space, time_zone)
 
 
 if __name__ == "__main__":
