@@ -28,7 +28,8 @@ export type Conversation = {
   status: "thinking" | "your_turn" | "closed" | "failed";
   error?: string | null;
   title: string;
-  space: "personal" | "work";
+  /** None for the check-in, which covers both spaces. */
+  space: "personal" | "work" | null;
   project_id: string | null;
   task_id: string | null;
   updated_at: string;

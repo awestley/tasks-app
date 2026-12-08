@@ -530,6 +530,26 @@ test.describe("deep think conversation", () => {
       "Deep think needs the assistant set up on the server.",
     );
     await expect(panel.getByLabel("Message")).toHaveCount(0);
+
+    // The conversation server says the same with a 503.
+    await page.keyboard.press("Escape");
+    await page.unrouteAll();
+    await page.route(/\/api\/v1\/agent$/, (route) =>
+      route.fulfill({ json: { available: true, servers: [] } }),
+    );
+    await page.route(/\/api\/v1\/conversations/, (route) =>
+      route.fulfill({
+        status: 503,
+        json: {
+          detail: "Deep think needs the assistant set up on the server.",
+        },
+      }),
+    );
+    await page.reload();
+    await page.getByRole("button", { name: "Deep think" }).click();
+    await expect(panel.locator(".think-note")).toHaveText(
+      "Deep think needs the assistant set up on the server.",
+    );
   });
 
   test("under 900 px: full screen with Conversation and Plan (N)", async ({

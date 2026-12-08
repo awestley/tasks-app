@@ -110,8 +110,8 @@ export function DeepThink({
       })
       .catch((e) => {
         if (!alive) return;
-        // A server from before conversations has no route for them: the same as not set up.
-        if ([404, 405].includes((e as APIError).status)) setSetUp(false);
+        // 503: the assistant is not set up. A server from before conversations has no route for them.
+        if ([404, 405, 503].includes((e as APIError).status)) setSetUp(false);
         else setError((e as Error).message);
       });
     return () => {
@@ -230,7 +230,8 @@ export function DeepThink({
       return true;
     } catch (e) {
       setConv(conv);
-      setError((e as Error).message);
+      if ((e as APIError).status === 503) setSetUp(false);
+      else setError((e as Error).message);
       return false;
     } finally {
       setSending(false);
@@ -257,17 +258,21 @@ export function DeepThink({
     setError("");
     try {
       const result = await api<{
-        project: Project;
+        /** None only when a split of an Inbox task stays in the Inbox. */
+        project: Project | null;
         created: { id: string; title: string }[];
         next_task_id: string | null;
       }>(`/plans/${draft.id}/apply`, "POST", applyBody(draft, edits));
       const next = result.created.find((t) => t.id === result.next_task_id);
+      const count = result.created.length;
       notify(
-        next
-          ? `${result.project.name}: goal set. Next: ${next.title}`
-          : `${result.project.name}: goal set`,
+        result.project
+          ? next
+            ? `${result.project.name}: goal set. Next: ${next.title}`
+            : `${result.project.name}: goal set`
+          : `${count} ${count === 1 ? "task" : "tasks"} added to Inbox`,
       );
-      setApplied(result.project.id);
+      setApplied(result.project?.id ?? null);
       setEdits({});
       await S.refresh();
       setDraft(await api<PlanDraft>(`/plans/${draft.id}`));
