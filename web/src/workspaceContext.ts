@@ -4,7 +4,7 @@ import type React from "react";
 import type { usePc } from "@awestley/pc-runtime/react";
 import type { Profile, Project, Space, Task } from "./api";
 import type { MenuEntry, MenuRequest } from "./ContextMenu";
-import type { ThinkTarget } from "./deepthink";
+import type { ThinkTarget } from "./deepThinkApi";
 import type { Toast } from "./pieces";
 import type { QuickDefaults } from "./QuickAdd";
 import type { Permission } from "./reminders";
