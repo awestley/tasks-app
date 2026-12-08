@@ -16,7 +16,7 @@ from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from . import events, followups
+from . import events, followups, replica
 from .agent import interrupted_runs
 from .agent import router as agent_router
 from .auth import (
@@ -43,6 +43,7 @@ from .db import (
     Project,
     SessionLocal,
     Task,
+    engine,
     get_db,
     now,
     uid,
@@ -101,6 +102,8 @@ from .voice import router as voice_router
 async def lifespan(app):
     if not settings.production:
         upgrade_local_database()
+    if settings.replicated:
+        replica.start_guard(engine)
     interrupted_runs()
     stop = asyncio.Event()
     worker = asyncio.create_task(background_work(stop))
@@ -110,11 +113,12 @@ async def lifespan(app):
     finally:
         stop.set()
         await worker
+        replica.stop_guard()
 
 
 app = FastAPI(
     title="Tasks API",
-    version="0.4.0",
+    version="0.5.0",
     lifespan=lifespan,
     description="Private task management. Authenticate with a revocable personal access token or a session.",
     # The web build serves the reference page at /docs with a bundled Swagger UI, so FastAPI's
@@ -251,6 +255,12 @@ app.add_middleware(BasePath)
 
 # Added last so it runs first, before any other middleware or handler reads the body.
 app.add_middleware(BodyLimit)
+
+
+@app.exception_handler(replica.HandingOver)
+def handing_over(request: Request, error: replica.HandingOver):
+    # A new version of the server is taking over the database. It is ready within a minute.
+    return JSONResponse({"detail": "The server is restarting. Try again in a moment."}, 503, {"Retry-After": "5"})
 
 
 @app.exception_handler(DataError)

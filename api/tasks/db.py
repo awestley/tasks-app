@@ -51,6 +51,9 @@ if url.startswith("sqlite"):
     def sqlite_foreign_keys(connection, _):
         connection.execute("PRAGMA foreign_keys=ON")
         connection.execute("PRAGMA busy_timeout=5000")
+        if settings.replicated:
+            # Litestream reads changes from the write-ahead log.
+            connection.execute("PRAGMA journal_mode=WAL")
 
 
 SessionLocal = sessionmaker(engine, expire_on_commit=False)

@@ -4,7 +4,7 @@
 
 ```sh
 scripts/apple-release.sh ios   # archive and upload to TestFlight
-scripts/apple-release.sh mac   # Developer ID signed, notarized Tasks.app and zip in apple/build/release
+scripts/apple-release.sh mac   # Developer ID signed, notarized Tasks.app and zip in apple/build.noindex/release
 scripts/apple-release.sh all
 ```
 
@@ -40,4 +40,4 @@ The API key cannot use Xcode's cloud-managed Developer ID certificate, so `scrip
 
 ## After a build
 
-Attach `apple/build/release/Tasks-<version>.zip` to the GitHub release. TestFlight shows the iPhone build once App Store Connect has processed it, usually 5 to 30 minutes.
+Attach `apple/build.noindex/release/Tasks-<version>.zip` to the GitHub release. TestFlight shows the iPhone build once App Store Connect has processed it, usually 5 to 30 minutes.

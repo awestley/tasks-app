@@ -27,3 +27,4 @@ DerivedData-*/
 
 # Release builds (scripts/apple-release.sh)
 apple/build/
+*.noindex/

@@ -344,3 +344,23 @@ Added Phase 3 follow-ups: start checks, stuck, almost done and a daily check-in,
 Not verified: the Apple changes were not run, the iOS settings UI test was not run, live Web Push and APNs delivery of the new categories and actions (APNs credentials are not set up), how many buttons each browser shows, and the web settings layout in a browser. The Apple settings screen saves `checkin_time` and every kind's on/off from its loaded copy, so a stale screen can undo a change made on another device, as it already can for the summary settings. Several follow-ups of one kind sent at the same moment count separately toward the pause.
 
 Not verified: removal of stray app copies (none existed), removal of real older archives (none existed), and `scripts/start.sh` calling the script end to end.
+
+## Stale app copies in Spotlight, December 8, 2026
+
+Spotlight still listed four Tasks apps after the first cleanup: the installed app, an old Debug build in the main checkout's `apple/DerivedData`, and two iOS Simulator builds (shown as broken icons) in `apple/DerivedData-iOS` and Xcode's own DerivedData. The first script skipped DerivedData folders and the main checkout. Now build folders are named `*.noindex` so Spotlight skips them, the script removes old-named build folders everywhere, Xcode's Tasks DerivedData, and every other Tasks app copy that Spotlight or LaunchServices knows about, and a build phase on both app targets runs it after every build.
+
+Verified on the owner's Mac: the real run freed 800 MB and removed eight stale LaunchServices records. Afterwards `mdfind` lists only `~/Applications/Tasks.app` and the two 0.3.0 (122) archives, which Spotlight did not show as apps before either. A macOS Debug build with `xcodebuild` into `apple/DerivedData.noindex` ran the build phase, the background cleanup finished after the build and kept the new build, and the new `Tasks.app` did not appear in `mdfind`.
+
+Not verified: the build phase from the Xcode app itself, during an archive, or in CI (it exits when `CI` is set); the iOS Simulator build path through `start.sh` and `test-ios.sh`; and the Launchpad view itself, which was checked through `mdfind` only. The release worktree is still marked to keep its builds, so its four registered app copies remain until the mark is removed.
+
+## Hosting on DigitalOcean with the database in a Space, December 8, 2026
+
+App Platform spec for `awestley/tasks-app` on `main`, SQLite kept in a Space by Litestream 0.5.19, a lease that hands the database from one container to the next, `scripts/upload_database.py` for moving existing data, and Sign in with Apple in the apps without a Services ID (`apple_native_enabled` in `/auth/config`).
+
+- 14 tests in `api/tests/test_replica.py`: first start, a confirmed copy becoming the source, waiting for the old container to release its copy, failing the handover when the old one cannot finish sending, not waiting for a stopped container, a container that fails before confirming losing nothing, pruning old copies, starting from an uploaded database and keeping it until confirmed, the old container taking the lease back, a container that never owned the database restarting, refusing writes while the Space is unreachable and during a handover (reads still work), the 503 response, and the production rules for SQLite with a Space and native-only Apple sign-in.
+- `python -m tasks.replica boot` ran against a local S3-compatible server (moto) with a stand-in `litestream` that writes to standard output: standard output held only the configuration path, real migrations ran on the first start, and a failed migration exited non-zero. `scripts/upload_database.py` uploaded a migrated database to the same server.
+- The Litestream 0.5.19 source confirms the `logging.stderr` and `socket` settings and `litestream sync -wait -socket`. The Dockerfile's checksums match the release's `checksums.txt` (checked in review).
+- The full API suite passed on SQLite, including the Dockerfile shutdown test.
+- A separate review of the change found that Litestream's restore logs reach standard output, that an early failure could start empty and delete the good copy, and that releasing after a fixed delay could drop the last writes. All three are fixed and covered above.
+
+Not verified: the Docker image build, Litestream itself (this environment could not run the downloaded binary), a real Space, App Platform's deploy overlap and the handover timing on it, `do-connecting-ip`, the iPhone and Mac builds with the `AuthConfig` change, and the PostgreSQL test run (CI covers it).

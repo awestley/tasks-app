@@ -329,7 +329,12 @@ def config():
     if settings.shell_mode:
         # Sign in happens in the shell; the web app sends people there.
         return {"apple_enabled": False, "dev_login": False, "shell": True}
-    return {"apple_enabled": settings.apple_ready, "dev_login": settings.dev_login and not settings.production}
+    # The web app reads apple_enabled; the iPhone and Mac apps read apple_native_enabled when the server sends it.
+    return {
+        "apple_enabled": settings.apple_ready,
+        "apple_native_enabled": settings.apple_native_ready,
+        "dev_login": settings.dev_login and not settings.production,
+    }
 
 
 def own_sign_in():
@@ -430,7 +435,7 @@ class NativeExchange(Model):
 @router.post("/apple/challenge")
 def native_challenge(data: NativeChallenge, db: Session = Depends(get_db)):
     own_sign_in()
-    if not settings.apple_ready:
+    if not settings.apple_native_ready:
         raise HTTPException(503, "Sign in with Apple is not configured")
     if data.client_id not in settings.native_client_ids:
         raise HTTPException(400, "This app is not registered for Sign in with Apple on this server.")

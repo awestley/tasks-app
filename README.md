@@ -69,8 +69,8 @@ This removes old builds, installs dependencies, builds the web app, builds the m
 Build output:
 
 - Web: `web/dist`
-- macOS: `apple/DerivedData/Build/Products/Debug/Tasks.app` (unsigned, because its entitlements need a development certificate)
-- iOS Simulator: `apple/DerivedData-iOS/Build/Products/Debug-iphonesimulator/Tasks.app` (ad hoc signed so the Keychain works)
+- macOS: `apple/DerivedData.noindex/Build/Products/Debug/Tasks.app` (unsigned, because its entitlements need a development certificate)
+- iOS Simulator: `apple/DerivedData-iOS.noindex/Build/Products/Debug-iphonesimulator/Tasks.app` (ad hoc signed so the Keychain works)
 
 In the Mac app or iOS Simulator, connect to `http://localhost:8000`.
 
@@ -122,7 +122,7 @@ Debug builds connected to a local development server, such as `http://localhost:
 
 [Apple setup](docs/apple-auth.md) covers identifiers, app grouping, return URLs, keys, and distribution.
 
-Run the iOS UI test with `bash scripts/test-ios.sh SIMULATOR_UDID` (find a device with `xcrun simctl list devices`). It starts an isolated backend on port 8002, uses a temporary session, and removes its database when finished, including after a failed test. Test results are in `apple/DerivedData-iOS/Logs/Test`.
+Run the iOS UI test with `bash scripts/test-ios.sh SIMULATOR_UDID` (find a device with `xcrun simctl list devices`). It starts an isolated backend on port 8002, uses a temporary session, and removes its database when finished, including after a failed test. Test results are in `apple/DerivedData-iOS.noindex/Logs/Test`.
 
 ## API and MCP
 
