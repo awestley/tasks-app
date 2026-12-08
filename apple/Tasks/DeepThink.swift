@@ -199,6 +199,8 @@ extension Store {
     @Published var titles: [String: String] = [:]
     /// Set by the view while the plan is visible, so changes there need no dot.
     var planVisible = false
+    /// False once the sheet closes, so polling started by a reply stops with it.
+    var active = true
     private var draftStamp: Int?
 
     init(target: DeepThinkTarget) { self.target = target }
@@ -216,7 +218,7 @@ extension Store {
             var opened = try await client.open(target)
             if DeepThinkStub.enabled, opened.messages.count == 1 { opened = DeepThinkStub.shared.play(opened.id) }
             conversation = opened
-            await loadDraft(client)
+            await loadDraft(client, initial: true)
             await store.reloadOpenConversations()
             await follow(client, store: store)
         } catch {
@@ -242,7 +244,7 @@ extension Store {
     /// Polls about once a second while the assistant works. Gives up after half a minute of failed reads.
     func follow(_ client: DeepThinkClient, store: Store) async {
         var failures = 0
-        while let current = conversation, current.thinking, !Task.isCancelled, failures < 30 {
+        while let current = conversation, current.thinking, active, !Task.isCancelled, failures < 30 {
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled else { return }
             do {
@@ -264,11 +266,12 @@ extension Store {
     static func undoneCount(_ value: Conversation?) -> Int {
         value?.messages.reduce(0) { $0 + ($1.changes?.filter(\.undone).count ?? 0) } ?? 0
     }
-    func loadDraft(_ client: DeepThinkClient) async {
+    /// A draft that appears or changes after opening marks the Plan segment, unless the plan is on screen.
+    func loadDraft(_ client: DeepThinkClient, initial: Bool = false) async {
         guard let id = conversation?.draft_id else { return }
         guard let next = try? await client.draft(id) else { return }
         let stamp = next.hashValue
-        if draft != nil, stamp != draftStamp, !planVisible { planChanged = true }
+        if !initial, stamp != draftStamp, !planVisible { planChanged = true }
         draftStamp = stamp
         draft = next
     }
@@ -446,7 +449,10 @@ struct DeepThinkView: View {
             if value == .plan { session.planChanged = false }
         }
         .onAppear { session.planVisible = twoColumns }
-        .onDisappear { Task { await recorder.cancel() } }
+        .onDisappear {
+            session.active = false
+            Task { await recorder.cancel() }
+        }
         .accessibilityIdentifier("deep-think")
     }
 
