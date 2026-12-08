@@ -31,7 +31,7 @@ import { SpaceSwitch } from "./SpaceSwitch";
 import { PushSettings } from "./PushSettings";
 import { autoReminder, setAutoReminder } from "./reminders";
 import { appearance, setAppearance, type Appearance } from "./appearance";
-import { flush, setPlanning, useStore } from "./store";
+import { flush } from "./store";
 import { reminderChoices } from "./ui";
 
 export function Modal({
@@ -143,7 +143,6 @@ export function ProjectEditor({
   project,
   kind: newKind = "project",
   space: currentSpace,
-  planning = false,
   close,
   save,
   remove,
@@ -162,8 +161,6 @@ export function ProjectEditor({
   kind?: ProjectKind;
   /** The space shown, where a new project goes unless another is chosen. */
   space: Space;
-  /** Plans show in the app, so a project can be made a goal here. */
-  planning?: boolean;
   close: () => void;
   save: (
     name: string,
@@ -190,15 +187,14 @@ export function ProjectEditor({
   const noun = kind === "list" ? "list" : "project";
   const goalChanges = () => {
     const changes: Partial<Pick<Project, "outcome" | "why" | "state">> = {};
-    if (!planning || !project) return changes;
     // A list is never a goal.
-    if (kind === "list") return project.state ? { state: null } : changes;
-    if (state !== (project.state ?? null)) changes.state = state;
+    if (kind === "list") return project?.state ? { state: null } : changes;
+    if (state !== (project?.state ?? null)) changes.state = state;
     // A project that stops being a goal keeps its outcome and why for later.
     if (state) {
-      if (outcome.trim() !== (project.outcome ?? ""))
+      if (outcome.trim() !== (project?.outcome ?? ""))
         changes.outcome = outcome.trim() || null;
-      if (why.trim() !== (project.why ?? "")) changes.why = why.trim() || null;
+      if (why.trim() !== (project?.why ?? "")) changes.why = why.trim() || null;
     }
     return changes;
   };
@@ -265,7 +261,7 @@ export function ProjectEditor({
             label={`${Noun} space`}
           />
         </div>
-        {planning && project && kind === "project" && (
+        {kind === "project" && (
           <div className="field-label goal-fields">
             <span>
               <Target size={14} /> Goal
@@ -394,43 +390,6 @@ export function ShortcutsDialog({ close }: { close: () => void }) {
         ))}
       </dl>
     </Modal>
-  );
-}
-
-/** How much of deep think planning is on, turned on one phase at a time. */
-function PlanningSetting() {
-  const phase = useStore((s) => s.planning);
-  const [error, setError] = useState("");
-  return (
-    <section className="settings-block">
-      <div className="settings-title">
-        <Target size={18} />
-        <div>
-          <h3>Planning</h3>
-          <p>Turn on one step at a time. History is always recorded.</p>
-        </div>
-      </div>
-      <select
-        aria-label="Planning"
-        value={phase}
-        onChange={(e) =>
-          setPlanning(Number(e.target.value)).then(
-            () => setError(""),
-            (err) => setError((err as Error).message),
-          )
-        }
-      >
-        <option value={0}>History only</option>
-        <option value={1}>Goals in Claude</option>
-        <option value={2}>Plans in the app</option>
-        <option value={3}>Follow-ups</option>
-      </select>
-      {error && (
-        <p className="error-text" role="alert">
-          {error}
-        </p>
-      )}
-    </section>
   );
 }
 
@@ -566,7 +525,6 @@ export function SettingsPanel({
           </select>
         </section>
       )}
-      <PlanningSetting />
       <PushSettings />
       {!shell && (
         <section className="token-group">

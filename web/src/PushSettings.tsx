@@ -4,33 +4,27 @@ import { isWaiting } from "./goals";
 
 type Device = { id: string; kind: string; name: string };
 type Config = { web_enabled: boolean; vapid_public_key: string | null };
-type FollowUpKind = "start" | "stuck" | "almost" | "checkin";
+type FollowUpKind = "start" | "stuck" | "almost";
 type FollowUpState = { on: boolean; paused: boolean; paused_at: string | null };
 type Preferences = {
   summary_time: string | null;
   summary_zone: string;
   overdue_minutes: number | null;
   time_sensitive_priority: number;
-  checkin_time: string | null;
   followups: Partial<Record<FollowUpKind, FollowUpState>>;
-  /** Read-only: follow-ups are sent from planning phase 3. */
-  followups_active: boolean;
 };
 /** What a save may change. Follow-up kinds take only on, and paused: false to resume. */
 type PreferencesChange = Partial<
   Pick<
     Preferences,
-    | "summary_time"
-    | "overdue_minutes"
-    | "time_sensitive_priority"
-    | "checkin_time"
+    "summary_time" | "overdue_minutes" | "time_sensitive_priority"
   >
 > & {
   followups?: Partial<Record<FollowUpKind, { on: boolean; paused?: false }>>;
 };
 const FOLLOWUP_KINDS: { kind: FollowUpKind; label: string }[] = [
   { kind: "start", label: "Start checks" },
-  { kind: "stuck", label: "Stuck tasks" },
+  { kind: "stuck", label: "Stuck" },
   { kind: "almost", label: "Almost done" },
 ];
 
@@ -39,7 +33,7 @@ let lastSent = "";
 
 /** Removes this browser's notifications for tasks that are no longer open, and updates the app badge.
  * Only where this browser may show notifications; otherwise there is nothing to remove. */
-export function clearStaleNotifications(tasks: Task[], planning = false) {
+export function clearStaleNotifications(tasks: Task[]) {
   if (!("serviceWorker" in navigator) || !("Notification" in window)) return;
   if (Notification.permission !== "granted") return;
   const open = tasks.filter((t) => !t.completed);
@@ -47,9 +41,9 @@ export function clearStaleNotifications(tasks: Task[], planning = false) {
   const message = {
     type: "open-tasks",
     ids: open.map((t) => t.id),
-    // Like Today's count: with plans shown, waiting tasks stay out of it.
+    // Like Today's count: waiting tasks stay out of it.
     badge: open.filter(
-      (t) => t.due_date && t.due_date <= today && !(planning && isWaiting(t)),
+      (t) => t.due_date && t.due_date <= today && !isWaiting(t),
     ).length,
   };
   const key = JSON.stringify(message);
@@ -82,8 +76,7 @@ export function NotificationPreferences() {
     }
     setValue({ ...value, ...change, summary_zone, followups });
     setError("");
-    // Check-in time and follow-ups keep their saved values when left out, so only changes are sent.
-    // followups_active is read-only, and the server refuses fields it does not take.
+    // Follow-ups keep their saved values when left out, so only changes are sent.
     api<Preferences>("/notifications/settings", "PUT", {
       summary_time: value.summary_time,
       overdue_minutes: value.overdue_minutes,
@@ -96,12 +89,10 @@ export function NotificationPreferences() {
   };
   if (!value) return error ? <p className="error-text">{error}</p> : null;
   const followups = value.followups ?? {};
-  const checkinOn =
-    (followups.checkin?.on ?? true) && value.checkin_time !== null;
   const paused = (kind: FollowUpKind) =>
     followups[kind]?.paused && (
       <p className="muted followup-paused">
-        Paused after 3 unanswered{" "}
+        Paused after 3 unanswered
         <button
           type="button"
           className="secondary"
@@ -113,31 +104,57 @@ export function NotificationPreferences() {
         </button>
       </p>
     );
+  const checkinOn = value.summary_time !== null;
   return (
     <div className="notification-preferences">
       <label className="check">
         <input
           type="checkbox"
-          checked={value.summary_time !== null}
+          checked={checkinOn}
           onChange={(e) =>
             save({ summary_time: e.target.checked ? "08:00" : null })
           }
         />
-        Morning summary
+        Daily check-in
       </label>
-      {value.summary_time !== null && (
+      {checkinOn && (
         <label>
-          Summary time
+          Check-in time
           <input
             type="time"
-            aria-label="Summary time"
-            value={value.summary_time}
+            aria-label="Check-in time"
+            value={value.summary_time ?? ""}
             onChange={(e) =>
               e.target.value && save({ summary_time: e.target.value })
             }
           />
         </label>
       )}
+      <div
+        className="followup-preferences"
+        role="group"
+        aria-label="Follow-ups"
+      >
+        {FOLLOWUP_KINDS.map(({ kind, label }) => (
+          <div className="followup-kind" key={kind}>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={followups[kind]?.on ?? true}
+                onChange={(e) =>
+                  save({ followups: { [kind]: { on: e.target.checked } } })
+                }
+              />
+              {label}
+            </label>
+            {(followups[kind]?.on ?? true) && paused(kind)}
+          </div>
+        ))}
+      </div>
+      <p className="muted">
+        The check-in leads with each goal's next step. Start checks, Stuck and
+        Almost done each name one task or goal.
+      </p>
       <label>
         Overdue follow-up
         <select
@@ -171,65 +188,9 @@ export function NotificationPreferences() {
         </select>
       </label>
       <p className="muted">
-        The summary lists tasks due today and overdue, and is not sent when
-        there are none. Follow-ups apply to tasks with a reminder. Settings
-        apply to every device.
+        Overdue follow-ups apply to tasks with a reminder. Settings apply to
+        every device.
       </p>
-      <fieldset className="followup-preferences">
-        <legend>Follow-ups</legend>
-        {!value.followups_active && (
-          <p className="muted">Follow-ups start in planning phase 3.</p>
-        )}
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={checkinOn}
-            onChange={(e) =>
-              save(
-                e.target.checked
-                  ? {
-                      checkin_time: value.checkin_time ?? "17:00",
-                      followups: { checkin: { on: true } },
-                    }
-                  : {
-                      checkin_time: null,
-                      followups: { checkin: { on: false } },
-                    },
-              )
-            }
-          />
-          Daily check-in
-        </label>
-        {checkinOn && (
-          <label>
-            Check-in time
-            <input
-              type="time"
-              aria-label="Check-in time"
-              value={value.checkin_time ?? ""}
-              onChange={(e) =>
-                e.target.value && save({ checkin_time: e.target.value })
-              }
-            />
-          </label>
-        )}
-        {checkinOn && paused("checkin")}
-        {FOLLOWUP_KINDS.map(({ kind, label }) => (
-          <div className="followup-kind" key={kind}>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={followups[kind]?.on ?? true}
-                onChange={(e) =>
-                  save({ followups: { [kind]: { on: e.target.checked } } })
-                }
-              />
-              {label}
-            </label>
-            {(followups[kind]?.on ?? true) && paused(kind)}
-          </div>
-        ))}
-      </fieldset>
       {error && (
         <p role="alert" className="error-text">
           {error}

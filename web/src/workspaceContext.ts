@@ -4,6 +4,7 @@ import type React from "react";
 import type { usePc } from "@awestley/pc-runtime/react";
 import type { Profile, Project, Space, Task } from "./api";
 import type { MenuEntry, MenuRequest } from "./ContextMenu";
+import type { ThinkTarget } from "./deepthink";
 import type { Toast } from "./pieces";
 import type { QuickDefaults } from "./QuickAdd";
 import type { Permission } from "./reminders";
@@ -29,8 +30,6 @@ export type W = {
   /** The space shown. `projects`, `active` and every list below hold only its tasks. */
   space: Space;
   switchSpace: (space: Space) => void;
-  /** Deep think plans show in the app: next steps, goal progress, Stuck and the waiting filter. */
-  planning: boolean;
   projects: Project[];
   active: Task[];
   labels: string[];
@@ -110,6 +109,10 @@ export type W = {
   copy: (text: string, message: string) => unknown;
   removeTask: (task: Task) => void;
   goToProject: (task: Task) => void;
+  /** Opens the deep think conversation for a project, a task, a stuck task or the check-in. */
+  deepThink: (target: ThinkTarget) => void;
+  /** "Deep think", or "Resume deep think" when one is open for the target. */
+  thinkLabel: (target: ThinkTarget) => string;
   menuFor: ReturnType<typeof usePressMenu>["menuFor"];
   openMenuAt: (
     e: React.MouseEvent,

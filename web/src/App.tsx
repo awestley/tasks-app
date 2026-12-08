@@ -12,6 +12,7 @@ import React, {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import {
   ArrowDownWideNarrow,
@@ -52,6 +53,16 @@ import {
   type Task,
 } from "./api";
 import { ContextMenu, type MenuEntry, type MenuRequest } from "./ContextMenu";
+import { DeepThink } from "./DeepThink";
+import {
+  openConversations,
+  openFor,
+  readThinkParam,
+  setOpenConversations,
+  subscribeOpen,
+  type OpenConversation,
+  type ThinkTarget,
+} from "./deepthink";
 import { GoalHeader } from "./GoalHeader";
 import { completionLine, isActiveGoal, isWaiting } from "./goals";
 import { AddHeading, HeadingRow } from "./HeadingRow";
@@ -189,8 +200,6 @@ function Workspace({
   const allProjects = S.useStore((s) => s.projects);
   // Work and personal are never shown together: everything below sees only the current space.
   const space = S.useStore((s) => s.space);
-  // Deep think plans show in the app from phase 2: next steps, progress, Stuck and waiting.
-  const planning = S.useStore((s) => s.planning) >= 2;
   const tasks = useMemo(
     () => allTasks.filter((t) => spaceOf(t) === space),
     [allTasks, space],
@@ -247,6 +256,11 @@ function Workspace({
   const [addingHeading, setAddingHeading] = useState(false);
   const [renamingHeading, setRenamingHeading] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
+  // The deep think conversation shown, if any. A notification can ask for one (?deepthink=).
+  const [think, setThink] = useState<ThinkTarget | null>(() =>
+    readThinkParam(location.search),
+  );
+  const thinking = useSyncExternalStore(subscribeOpen, openConversations);
   const [finishing, setFinishing] = useState<Set<string>>(new Set());
   const [focusKey, setFocusKey] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -312,7 +326,7 @@ function Workspace({
     [tasks, hosted, pc, notify],
   );
   // Pushed notifications for tasks finished elsewhere go away, and the app badge follows the list.
-  useEffect(() => clearStaleNotifications(tasks, planning), [tasks, planning]);
+  useEffect(() => clearStaleNotifications(tasks), [tasks]);
 
   /* ---------- routes ---------- */
 
@@ -440,7 +454,6 @@ function Workspace({
     finishing,
     selectedProject,
     projects,
-    planning,
   });
   const pickedSet = useMemo(() => new Set(picked), [picked]);
   const chosen = flat.filter((t) => pickedSet.has(t.id));
@@ -490,6 +503,19 @@ function Workspace({
 
   /* ---------- actions ---------- */
 
+  const thinkTask = (t: ThinkTarget) =>
+    t.task_id ? allTasks.find((x) => x.id === t.task_id) : undefined;
+  const thinkName = (t: ThinkTarget) =>
+    t.kind === "checkin"
+      ? "Daily check-in"
+      : t.task_id
+        ? (thinkTask(t)?.title ?? "")
+        : (allProjects.find((p) => p.id === t.project_id)?.name ?? "");
+  const thinkSpace = (t: ThinkTarget): Space | null => {
+    if (t.kind === "checkin") return null;
+    const item = thinkTask(t) ?? allProjects.find((p) => p.id === t.project_id);
+    return item ? spaceOf(item) : null;
+  };
   const projectName = (id: string | null) =>
     projects.find((p) => p.id === id)?.name || "Inbox";
   function addTask(fields: NewTask) {
@@ -548,9 +574,9 @@ function Workspace({
     );
     if (openId === task.id && !detailModal) setOpenId(null);
     // In a goal, one factual line says what moved and what is next.
-    const goal = planning
-      ? projects.find((p) => p.id === task.project_id && isActiveGoal(p))
-      : undefined;
+    const goal = projects.find(
+      (p) => p.id === task.project_id && isActiveGoal(p),
+    );
     notify(
       goal
         ? completionLine(goal, tasks, task)
@@ -644,6 +670,33 @@ function Workspace({
     );
   const goToProject = (task: Task) =>
     navigate(task.project_id ? `project:${task.project_id}` : "inbox");
+  /** Opens the conversation for a project, a task, a stuck task or the day, resuming an open one. */
+  const deepThink = (next: ThinkTarget) => {
+    setMenu(null);
+    setThink(next);
+  };
+  /** "Resume deep think" when an open conversation has the same target. */
+  const thinkLabel = (next: ThinkTarget) =>
+    openFor(thinking, next) ? "Resume deep think" : "Deep think";
+  // Which conversations are open, for the Resume labels. A server without them has none.
+  useEffect(() => {
+    api<OpenConversation[]>("/conversations?open=true").then(
+      setOpenConversations,
+      () => {},
+    );
+  }, []);
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (!params.has("deepthink")) return;
+    params.delete("deepthink");
+    params.delete("project");
+    const query = params.toString();
+    history.replaceState(
+      null,
+      "",
+      location.pathname + (query ? "?" + query : "") + location.hash,
+    );
+  }, []);
   const rescheduleOverdue = () => {
     const moved = overdue.map((t) => ({ id: t.id, due: t.due_date }));
     for (const t of overdue) S.patchTask(t.id, { due_date: today });
@@ -966,6 +1019,7 @@ function Workspace({
   const target = () =>
     flat.find((t) => t.id === (selected || hovered.current)) || null;
   const modalOpen = !!(
+    think ||
     quick ||
     voice ||
     settings ||
@@ -1019,7 +1073,7 @@ function Workspace({
 
   const counts = {
     today: active.filter(
-      (t) => t.due_date && t.due_date <= today && !(planning && isWaiting(t)),
+      (t) => t.due_date && t.due_date <= today && !isWaiting(t),
     ).length,
     inbox: active.filter((t) => !t.project_id).length,
     upcoming: active.filter((t) => t.due_date && t.due_date > today).length,
@@ -1040,7 +1094,6 @@ function Workspace({
     user,
     space,
     switchSpace,
-    planning,
     projects,
     active,
     labels,
@@ -1104,6 +1157,8 @@ function Workspace({
     copy,
     removeTask,
     goToProject,
+    deepThink,
+    thinkLabel,
     menuFor,
     openMenuAt,
     rowHandlers,
@@ -1121,7 +1176,7 @@ function Workspace({
   const sections = (
     <>
       {picking && (phone || companion) && <SelectionBar w={w} />}
-      {planning && selectedProject && !search && (
+      {selectedProject && !search && (
         <GoalHeader project={selectedProject} tasks={tasks} />
       )}
       <div className="task-groups" ref={listRef} role="list">
@@ -1361,6 +1416,7 @@ function Workspace({
           : undefined
       }
       linked={<Linked text={openTask.description} />}
+      think={companion ? undefined : deepThink}
     />
   );
 
@@ -1439,16 +1495,33 @@ function Workspace({
         </Modal>
       )}
       {voiceDialog}
+      {think && (
+        <DeepThink
+          key={`${think.kind}:${think.project_id ?? ""}:${think.task_id ?? ""}`}
+          target={think}
+          name={thinkName(think)}
+          space={thinkSpace(think)}
+          full={phone || width < 900}
+          close={() => setThink(null)}
+          notify={(text) => notify(text)}
+          openProject={(id) => {
+            setThink(null);
+            const p = allProjects.find((x) => x.id === id);
+            if (p && spaceOf(p) !== space) S.setSpace(spaceOf(p));
+            navigate(`project:${id}`);
+          }}
+        />
+      )}
       {projectEditor && (
         <ProjectEditor
           project={typeof projectEditor === "string" ? null : projectEditor}
           kind={projectEditor === "new-list" ? "list" : "project"}
           close={() => setProjectEditor(null)}
           space={space}
-          planning={planning}
           save={(name, color, projectSpace, kind, goal) => {
             if (typeof projectEditor === "string") {
               const p = S.createProject(name, color, projectSpace, kind);
+              if (Object.keys(goal).length) S.patchProject(p.id, goal);
               if (projectSpace !== space) S.setSpace(projectSpace);
               navigate(`project:${p.id}`);
             } else {
