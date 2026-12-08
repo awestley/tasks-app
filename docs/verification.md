@@ -373,6 +373,17 @@ The released Mac app is signed with Developer ID and cannot use native Sign in w
 
 Not verified: the Swift change was not compiled here (CI builds both apps), and the sheet, the `com.westley.tasks` callback and Keychain storage were not tried on a Mac against the hosted server.
 
+## Deep think always on, with one daily check-in, December 8, 2026
+
+There is no planning phase any more. Every deep think route, tool and follow-up works for everyone, and the morning summary and the check-in are one notification at `summary_time`.
+
+- `GET /planning/settings` answers `{phase: 3}` and `PUT` is accepted and ignored, so 0.5.1 apps show everything; a phase stored earlier turns nothing off (tests in `test_progress.py`, `test_planning.py`, `test_followups.py`).
+- The daily check-in at the summary time leads with each goal's next step, names two and counts the rest, adds the day's counts, has no separate summary, stays Passive without goals, is not sent when it has nothing to say or no summary time is set, and never pauses; `checkin_time` and `followups.checkin` are ignored; a summary queued before the change is cancelled.
+- Payloads carry `open` (check-in conversation, unstick conversation for the task, the goal, or the task) and `answers` on start checks, in both APNs and Web Push.
+- The full API suite passed on SQLite; ruff check and format passed; `docs/openapi.json` regenerated.
+- Web unit tests and all 43 browser tests passed against a test backend with these changes. The browser test for "planning off" was removed, since planning can no longer be off. The service worker now shows a passive notification silently.
+
+Not verified: the PostgreSQL test run and `scripts/check_mcp.py` (CI covers both), real APNs or Web Push delivery, and the clients' handling of `open` and `answers`, which the web and Apple work builds. The web service worker still opens the task or Today on a tap until then.
 ## Deep think on the web, one approach, December 8, 2026
 
 Built the web side of the single deep think experience (the shared design is the "one approach" spec that replaces the phased one): the Planning setting and every phase check are gone, so goal views, the Next steps group, chips, the completion line and the waiting rules are always on. New: the deep think conversation (`web/src/DeepThink.tsx`, rules in `web/src/deepthink.ts`) as a right-side drawer with the Plan column, full screen with a Conversation and Plan (N) switch under 900 px; entry points in the project header, the task More menu, the "Pushed N times" chip and the task detail's Stuck line ("Talk it through", replacing the three Stuck buttons); "Resume deep think" when one is open; the not-set-up line; Settings' Daily check-in (the morning summary renamed) with Start checks, Stuck and Almost done; the "Waiting on someone" toggle; and notification clicks routed to the check-in or unstick conversation, or the goal (`?deepthink=checkin`, `?deepthink=unstick&task=<id>`).

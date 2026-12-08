@@ -62,10 +62,8 @@ def test_settings_defaults_validation_and_ownership(workspace):
         "overdue_minutes": None,
         "time_sensitive_priority": 1,
         "checkin_time": None,
-        "followups": {
-            kind: {"on": True, "paused": False, "paused_at": None} for kind in ("start", "stuck", "almost", "checkin")
-        },
-        "followups_active": False,
+        "followups": {kind: {"on": True, "paused": False, "paused_at": None} for kind in ("start", "stuck", "almost")},
+        "followups_active": True,
     }
     saved = save_settings(
         client, summary_time="08:00", summary_zone="Europe/London", overdue_minutes=60, time_sensitive_priority=2
@@ -216,33 +214,36 @@ def test_time_sensitive_follows_the_setting(workspace, pushes):
 
 
 def test_summary_at_local_time_and_skipped_when_empty(workspace, pushes):
+    # The morning summary is the daily check-in. With no goals it reads and behaves as the summary did.
     client, _, sessions = workspace
     register_apns(client)
     save_settings(client, summary_time="08:00", summary_zone="America/New_York")
     winter = datetime(2099, 1, 15, 13, 0)  # 08:00 EST
     tick(sessions, winter)
-    assert deliveries(sessions, "summary") == [("summary", winter, "cancelled")]
+    assert deliveries(sessions, "checkin") == [("checkin", winter, "cancelled")]
     client.post("/api/v1/tasks", json={"title": "Today", "due_date": "2099-07-15"})
     client.post("/api/v1/tasks", json={"title": "Late", "due_date": "2099-07-10"})
     summer = datetime(2099, 7, 15, 12, 0)  # 08:00 EDT
     tick(sessions, summer - timedelta(seconds=1))
     tick(sessions, summer)
     tick(sessions, summer + timedelta(minutes=1))
-    assert deliveries(sessions, "summary")[-1] == ("summary", summer, "sent")
+    assert deliveries(sessions, "checkin")[-1] == ("checkin", summer, "sent")
+    assert deliveries(sessions, "summary") == []
     payload = alerts(pushes)[-1]
     aps = payload["payload"]["aps"]
-    assert aps["alert"] == {"title": "Today", "body": "1 due today, 1 overdue"}
+    assert aps["alert"] == {"title": "Today", "body": "1 due today, 1 overdue."}
     assert (aps["interruption-level"], aps["thread-id"], aps["category"], aps["badge"]) == (
         "passive",
         "summary",
-        "TASK_SUMMARY",
+        "FOLLOWUP_OPEN",
         2,
     )
     assert "sound" not in aps and "task_id" not in payload["payload"]
+    assert payload["payload"]["open"] == {"conversation": "checkin"}
     assert payload["headers"]["apns-priority"] == "5"
     # Too late to be useful: more than two hours after the time.
     tick(sessions, datetime(2099, 7, 16, 14, 1))
-    assert len(deliveries(sessions, "summary")) == 2
+    assert len(deliveries(sessions, "checkin")) == 2
 
 
 def test_summary_moves_past_a_spring_forward_gap(workspace, pushes):
@@ -258,7 +259,7 @@ def test_summary_moves_past_a_spring_forward_gap(workspace, pushes):
     save_settings(client, summary_time="02:30", summary_zone="America/New_York")
     instant = datetime(day.year, day.month, day.day, 7, 30)  # 03:30 EDT
     tick(sessions, instant)
-    assert deliveries(sessions, "summary") == [("summary", instant, "sent")]
+    assert deliveries(sessions, "checkin") == [("checkin", instant, "sent")]
 
 
 def test_armed_alarm_suppresses_only_that_device(workspace, pushes):
