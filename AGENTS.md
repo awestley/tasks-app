@@ -6,7 +6,7 @@ Deployment and Apple Developer credentials will be provided later. Continue loca
 
 Never use an em dash in responses to the user.
 
-Do not show a product name in the interface. Keep the stacked checkmark (`design/app-icon/task-stack.svg`) as the app icon and favicon only; do not show it inside the app. Use generic labels such as Tasks only where a browser tab or installed app requires a name.
+Do not show a product name in the interface. Keep the checklist book (`design/app-icon/tasks-book-light.svg` and `tasks-book-dark.svg`) as the app icon and favicon only; do not show it inside the app. Use generic labels such as Tasks only where a browser tab or installed app requires a name.
 
 ## Use sub-agents whenever possible
 

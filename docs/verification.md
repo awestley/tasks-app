@@ -240,6 +240,13 @@ Replaced the blue checkbox app icon with the red-orange stacked checkmark from `
 - Checked: the generator runs; the light and dark grid renders, tiles and favicon (on light and dark tab colours) were inspected as PNGs; web production build.
 - Not verified: the Xcode build and the system's Liquid Glass render of `AppIcon.icon` in Icon Composer, the Home Screen, Dock and Clear and Tinted appearances. Those need a Mac.
 
+## Checklist book app icon, December 8, 2026
+
+Replaced the stacked checkmark with a full-face planner cover holding two checked task lines: red in light (`design/app-icon/tasks-book-light.svg`) and charcoal with red marks in dark (`tasks-book-dark.svg`). Each drawing brings its own background. `design/app-icon/tasks-book.mjs` replaces `task-stack.mjs` and writes the Icon Composer bundle (one layer per appearance, the other hidden with `hidden-specializations`), flattened SVGs, 1024 PNGs, `web/public/favicon.svg` and the 192 and 512 web icons. The favicon is a squircle crop that switches between the two drawings with `prefers-color-scheme`.
+
+- Checked: the generator runs; the light and dark grid renders, tiles and favicon at 64 and 32 px were inspected as PNGs; web production build.
+- Not verified: the Xcode build and how Icon Composer and the system read `hidden-specializations` (the key comes from third-party documentation of the `.icon` format, not Apple's), the Home Screen, Dock and Clear and Tinted appearances. Those need a Mac.
+
 ## Lists and headings, December 7, 2026
 
 Lists (packing, meeting prep, gifts) are projects with `kind: "list"`, shown in their own Lists section on web, Mac and iPhone, each with a pie that fills as items are checked. List pages keep checked items in view, and Uncheck all resets them. Headings group tasks in any project or list, with a "..." menu to rename or delete and an add per heading. Migration `0010` adds `projects.kind`, the `headings` table and `tasks.heading_id`. MCP has `add_heading`, `update_heading` and `delete_heading`, and task and project tools take `heading_id` and `kind`. Siri's Create List makes a list, and reminder sections map to headings.
