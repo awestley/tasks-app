@@ -934,27 +934,22 @@ private struct CopyBlock: View {
     let text: String
     @State private var copied = false
     var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            Rectangle().fill(Clean.borderStrong).frame(width: 3)
-            VStack(alignment: .leading, spacing: 10) {
+        HStack(alignment: .top, spacing: 12) {
+            Capsule().fill(Clean.borderStrong).frame(width: 3)
+            VStack(alignment: .leading, spacing: 6) {
                 Text(text).font(.body).foregroundStyle(Clean.text).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                 Button(action: copy) {
                     Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
                         .font(.subheadline.weight(.medium))
-                        .foregroundStyle(copied ? Clean.success : Clean.text)
-                        .padding(.horizontal, 10).padding(.vertical, 5)
-                        .background(Clean.surface, in: RoundedRectangle(cornerRadius: Clean.radiusSM, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: Clean.radiusSM, style: .continuous).stroke(Clean.borderStrong))
+                        .foregroundStyle(copied ? Clean.success : Clean.accent)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("copy-draft")
             }
-            .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Clean.subtle)
-        .clipShape(RoundedRectangle(cornerRadius: Clean.radiusLG, style: .continuous))
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .contain)
     }
     func copy() {
@@ -1057,13 +1052,17 @@ private struct PlanItemRow: View {
             parts.append(Text("Next").fontWeight(.semibold).foregroundStyle(Clean.accent))
         }
         if session.edited(item) && !added { parts.append(Text("Edited")) }
-        if let cue = item.cue?.trimmingCharacters(in: .whitespacesAndNewlines), !cue.isEmpty { parts.append(Text(cue)) }
-        // No-break spaces keep the guess on one line when the meta line wraps.
+        // No-break spaces keep the guess on one line.
         if let minutes = item.effort_minutes {
             parts.append(Text("about \(Self.effort(minutes)) (guess)".replacingOccurrences(of: " ", with: "\u{00A0}")))
         }
         guard let first = parts.first else { return nil }
         return parts.dropFirst().reduce(first) { Text("\($0)  ·  \($1)") }
+    }
+    /// The if-then cue, on its own line so the meta line never wraps mid-way.
+    var cue: String? {
+        guard let text = item.cue?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        return text
     }
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -1094,6 +1093,9 @@ private struct PlanItemRow: View {
                 }
                 if let meta {
                     meta.font(.caption).foregroundStyle(Clean.textMuted).fixedSize(horizontal: false, vertical: true)
+                }
+                if let cue {
+                    Text(cue).font(.caption).foregroundStyle(Clean.textSecondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
