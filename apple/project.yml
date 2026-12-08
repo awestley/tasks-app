@@ -36,6 +36,12 @@ targets:
         buildPhase: resources
     dependencies:
       - target: Tasks-NotificationService-iOS
+    postBuildScripts: &cleanBuilds
+      # Removes older Tasks builds on this Mac in the background, keeping this one.
+      - name: Remove older Tasks builds
+        basedOnDependencyAnalysis: false
+        showEnvVarsInLog: false
+        script: '"$SRCROOT/../scripts/clean-builds.sh" --after-build "$BUILD_ROOT"'
     info:
       path: Tasks/Info-iOS.plist
       properties:
@@ -47,6 +53,8 @@ targets:
       base:
         PRODUCT_NAME: Tasks
         PRODUCT_BUNDLE_IDENTIFIER: $(TASKS_BUNDLE_ID).ios
+        # The cleanup build phase removes folders outside this build.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
         TARGETED_DEVICE_FAMILY: '1,2'
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
@@ -67,10 +75,13 @@ targets:
       - *appIcon
     dependencies:
       - target: Tasks-NotificationService-macOS
+    postBuildScripts: *cleanBuilds
     settings:
       base:
         PRODUCT_NAME: Tasks
         PRODUCT_BUNDLE_IDENTIFIER: $(TASKS_BUNDLE_ID).macos
+        # The cleanup build phase removes folders outside this build.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
         INFOPLIST_KEY_NSMicrophoneUsageDescription: The microphone is used to add tasks by voice.
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Speech is transcribed on this device to add tasks by voice.

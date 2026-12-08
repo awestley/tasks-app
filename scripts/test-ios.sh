@@ -39,7 +39,7 @@ xcodegen generate --spec apple/project.yml
 # TEST_RUNNER_ variables reach the UI tests as TASKS_TEST_BASE.
 TEST_RUNNER_TASKS_TEST_BASE="http://127.0.0.1:$port" xcodebuild -project apple/Tasks.xcodeproj -scheme Tasks-iOS \
   -configuration Debug -destination "platform=iOS Simulator,id=$device_id" \
-  -derivedDataPath apple/DerivedData-iOS \
+  -derivedDataPath apple/DerivedData-iOS.noindex \
   CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- \
   -parallel-testing-enabled NO -test-timeouts-enabled YES \
   -maximum-test-execution-time-allowance 180 \
