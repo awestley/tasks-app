@@ -1,66 +1,67 @@
-# Replace repository, domain and Apple identifiers before deployment.
+# DigitalOcean App Platform: the API and web app in one service, with the SQLite database kept in a Space.
+# Replace the REPLACE_ values in a private copy or in the control panel, never in this file.
+# Setup and the handover between deploys: docs/deployment.md.
 name: tasks
 region: nyc
 services:
-  - name: app
+  - name: api
     github:
-      repo: YOUR_GITHUB_OWNER/tasks
-      branch: dev
+      repo: awestley/tasks-app
+      # Released versions only. Releases merge dev into main.
+      branch: main
       deploy_on_push: true
     dockerfile_path: Dockerfile
     http_port: 8080
+    # One instance: the database belongs to one container at a time.
     instance_count: 1
-    instance_size_slug: apps-s-1vcpu-1gb
+    instance_size_slug: apps-s-1vcpu-1gb-fixed
     health_check:
       http_path: /health
-      initial_delay_seconds: 20
+      initial_delay_seconds: 30
+      period_seconds: 10
+      failure_threshold: 9
     routes:
       - path: /
     envs:
       - key: ENVIRONMENT
         value: production
-      - key: DATABASE_URL
-        scope: RUN_TIME
-        value: ${tasks-db.DATABASE_URL}
       - key: PUBLIC_URL
-        value: https://tasks.example.com
+        value: ${APP_URL}
+      - key: DATABASE_URL
+        value: sqlite:////data/tasks.db
       - key: DEV_LOGIN
         value: 'false'
       - key: CLIENT_IP_HEADER
         value: do-connecting-ip
-      - key: ALLOWED_APPLE_ACCOUNTS
-        value: REPLACE_WITH_YOUR_APPLE_EMAIL
       - key: SECRET_KEY
         type: SECRET
+        scope: RUN_TIME
         value: REPLACE_WITH_RANDOM_SECRET_AT_LEAST_32_CHARACTERS
+      # The Space that holds the database. Its key needs read and write access to this bucket only.
+      - key: SPACES_BUCKET
+        value: REPLACE_WITH_SPACE_NAME
+      - key: SPACES_REGION
+        value: nyc3
+      - key: SPACES_ACCESS_KEY_ID
+        type: SECRET
+        scope: RUN_TIME
+        value: REPLACE_WITH_SPACES_ACCESS_KEY
+      - key: SPACES_SECRET_ACCESS_KEY
+        type: SECRET
+        scope: RUN_TIME
+        value: REPLACE_WITH_SPACES_SECRET_KEY
+      # Sign in with Apple, limited to these Apple accounts (Apple ID email or subject).
+      - key: ALLOWED_APPLE_ACCOUNTS
+        value: REPLACE_WITH_YOUR_APPLE_EMAIL
       - key: APPLE_TEAM_ID
-        value: REPLACE_WITH_APPLE_TEAM_ID
+        value: 56G4XNC8NZ
       - key: APPLE_KEY_ID
         value: REPLACE_WITH_APPLE_KEY_ID
       - key: APPLE_PRIVATE_KEY
         type: SECRET
+        scope: RUN_TIME
         value: REPLACE_WITH_APPLE_P8_KEY
       - key: APPLE_WEB_CLIENT_ID
         value: com.westley.tasks.web
       - key: APPLE_NATIVE_CLIENT_IDS
         value: com.westley.tasks.ios,com.westley.tasks.macos
-jobs:
-  - name: migrate
-    kind: PRE_DEPLOY
-    github:
-      repo: YOUR_GITHUB_OWNER/tasks
-      branch: dev
-    dockerfile_path: Dockerfile
-    run_command: alembic upgrade head
-    instance_size_slug: apps-s-1vcpu-1gb
-    envs:
-      - key: DATABASE_URL
-        scope: RUN_TIME
-        value: ${tasks-db.DATABASE_URL}
-databases:
-  - name: tasks-db
-    engine: PG
-    production: true
-    cluster_name: tasks-db
-    db_name: tasks
-    db_user: tasks

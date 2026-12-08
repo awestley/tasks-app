@@ -152,7 +152,7 @@ struct LoginView: View {
     }
     /// Matches the web sign-in: Apple when configured, the local workspace on a development server, otherwise a note.
     @ViewBuilder private func signInMethods(_ methods: AuthConfig) -> some View {
-        if methods.apple_enabled {
+        if methods.appleNative {
             if let challenge {
                 SignInWithAppleButton(.signIn) { request in
                     request.requestedScopes = [.email, .fullName]
@@ -178,7 +178,7 @@ struct LoginView: View {
             .buttonStyle(CleanPrimaryButtonStyle()).disabled(store.busy)
         }
         #endif
-        if !methods.apple_enabled {
+        if !methods.appleNative {
             Text("Apple sign-in is not configured.").font(.callout).foregroundStyle(Clean.textSecondary)
         }
     }
@@ -203,7 +203,7 @@ struct LoginView: View {
             }
             config = result
             checkedServer = requested
-            if result.apple_enabled { await loadChallenge() }
+            if result.appleNative { await loadChallenge() }
         } catch {
             if Store.origin(server) == requested { store.error = store.message(for: error) }
         }

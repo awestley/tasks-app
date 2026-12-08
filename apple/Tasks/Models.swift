@@ -179,9 +179,13 @@ struct Profile: Codable {
 }
 /// The sign-in methods a server offers, from GET /auth/config.
 struct AuthConfig: Codable {
+    /// Sign in with Apple on the web.
     let apple_enabled: Bool
+    /// Sign in with Apple in these apps. Older servers leave it out and offer both or neither.
+    let apple_native_enabled: Bool?
     /// Only development servers on this computer offer it.
     let dev_login: Bool
+    var appleNative: Bool { apple_native_enabled ?? apple_enabled }
 }
 struct AppleChallenge: Codable {
     let challenge_id: String
