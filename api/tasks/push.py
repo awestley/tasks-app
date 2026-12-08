@@ -245,6 +245,10 @@ def apns_payload(message):
         body["task_id"] = message.task_id
     if message.followup_id:
         body["followup_id"] = message.followup_id
+    if message.open:
+        body["open"] = message.open
+    if message.answers:
+        body["answers"] = message.answers
     return {"apns-push-type": "alert", "apns-priority": "10" if message.level != "passive" else "5"}, body
 
 
@@ -261,6 +265,10 @@ def web_payload(message, delivery_id, tag=None):
         "actions": message.kind in ("reminder", "snooze", "overdue"),
         "category": message.category,
         "followup_id": message.followup_id,
+        "open": message.open or None,
+        "answers": message.answers,
+        # passive: show it quietly, as the daily check-in is when it names no goal.
+        "level": message.level,
     }
 
 

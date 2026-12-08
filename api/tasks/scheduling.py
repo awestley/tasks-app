@@ -71,17 +71,6 @@ def notification_instants(task, preferences=None):
     return result
 
 
-def summary_instant(preferences, day):
-    """The summary time on a local date, moved forward past a spring-forward gap."""
-    if not preferences or not preferences.summary_time:
-        return None
-    try:
-        clock = recurrence_clock(day, preferences.summary_time, preferences.summary_zone)
-        return due_instant(day, clock, preferences.summary_zone)
-    except (ValueError, OverflowError, LookupError, TypeError):
-        return None
-
-
 def local_today(instant, zone):
     try:
         return instant.replace(tzinfo=timezone.utc).astimezone(ZoneInfo(zone)).date()

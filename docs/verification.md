@@ -372,3 +372,15 @@ The released Mac app is signed with Developer ID and cannot use native Sign in w
 - 4 new tests in `api/tests/test_apple_simulation.py` against the simulated Apple provider: the full Mac flow (no session cookie, the code refused with a wrong secret and after one use), a missing app cookie, a refused account reaching the app as `error=denied`, and a malformed hash. The full API suite passed on SQLite.
 
 Not verified: the Swift change was not compiled here (CI builds both apps), and the sheet, the `com.westley.tasks` callback and Keychain storage were not tried on a Mac against the hosted server.
+
+## Deep think always on, with one daily check-in, December 8, 2026
+
+There is no planning phase any more. Every deep think route, tool and follow-up works for everyone, and the morning summary and the check-in are one notification at `summary_time`.
+
+- `GET /planning/settings` answers `{phase: 3}` and `PUT` is accepted and ignored, so 0.5.1 apps show everything; a phase stored earlier turns nothing off (tests in `test_progress.py`, `test_planning.py`, `test_followups.py`).
+- The daily check-in at the summary time leads with each goal's next step, names two and counts the rest, adds the day's counts, has no separate summary, stays Passive without goals, is not sent when it has nothing to say or no summary time is set, and never pauses; `checkin_time` and `followups.checkin` are ignored; a summary queued before the change is cancelled.
+- Payloads carry `open` (check-in conversation, unstick conversation for the task, the goal, or the task) and `answers` on start checks, in both APNs and Web Push.
+- The full API suite passed on SQLite; ruff check and format passed; `docs/openapi.json` regenerated.
+- Web unit tests and all 43 browser tests passed against a test backend with these changes. The browser test for "planning off" was removed, since planning can no longer be off. The service worker now shows a passive notification silently.
+
+Not verified: the PostgreSQL test run and `scripts/check_mcp.py` (CI covers both), real APNs or Web Push delivery, and the clients' handling of `open` and `answers`, which the web and Apple work builds. The web service worker still opens the task or Today on a tap until then.
