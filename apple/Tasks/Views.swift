@@ -1,6 +1,7 @@
 import AppIntents
 import SwiftUI
 import AuthenticationServices
+import CryptoKit
 #if os(iOS)
 import UIKit
 #else
@@ -152,6 +153,15 @@ struct LoginView: View {
     }
     /// Matches the web sign-in: Apple when configured, the local workspace on a development server, otherwise a note.
     @ViewBuilder private func signInMethods(_ methods: AuthConfig) -> some View {
+        #if os(macOS)
+        if methods.apple_enabled {
+            // Apple allows Sign in with Apple in a Mac app only from the Mac App Store, so this goes through the web.
+            Button { Task { await signInThroughWeb() } } label: {
+                Label("Sign in with Apple", systemImage: "apple.logo").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(CleanPrimaryButtonStyle()).disabled(store.busy)
+        }
+        #else
         if methods.appleNative {
             if let challenge {
                 SignInWithAppleButton(.signIn) { request in
@@ -170,6 +180,7 @@ struct LoginView: View {
                     .buttonStyle(CleanSecondaryButtonStyle())
             }
         }
+        #endif
         #if DEBUG
         if methods.dev_login {
             Button { Task { await openLocalWorkspace() } } label: {
@@ -178,7 +189,7 @@ struct LoginView: View {
             .buttonStyle(CleanPrimaryButtonStyle()).disabled(store.busy)
         }
         #endif
-        if !methods.appleNative {
+        if !appleOffered(methods) {
             Text("Apple sign-in is not configured.").font(.callout).foregroundStyle(Clean.textSecondary)
         }
     }
@@ -203,7 +214,9 @@ struct LoginView: View {
             }
             config = result
             checkedServer = requested
+            #if os(iOS)
             if result.appleNative { await loadChallenge() }
+            #endif
         } catch {
             if Store.origin(server) == requested { store.error = store.message(for: error) }
         }
@@ -243,7 +256,74 @@ struct LoginView: View {
         store.error = nil
         await store.perform { try await store.signInLocally() }
     }
+    private func appleOffered(_ methods: AuthConfig) -> Bool {
+        #if os(macOS)
+        return methods.apple_enabled
+        #else
+        return methods.appleNative
+        #endif
+    }
+    #if os(macOS)
+    /// Signs in through the server's web sign-in in a browser sheet. The server sends back a one-time code that
+    /// only the secret kept here can redeem, so the session never passes through the browser.
+    func signInThroughWeb() async {
+        store.error = nil
+        var bytes = [UInt8](repeating: 0, count: 32)
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
+            store.error = "Apple sign-in did not finish. Please try again."
+            return
+        }
+        let verifier = Data(bytes).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        let hash = SHA256.hash(data: Data(verifier.utf8)).map { String(format: "%02x", $0) }.joined()
+        guard let url = URL(string: store.server + "/auth/apple/start?app=" + hash) else { return }
+        do {
+            let callback = try await WebSignIn.shared.run(url: url)
+            let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            if let code = items.first(where: { $0.name == "code" })?.value {
+                await store.perform { try await store.signIn(handoff: code, verifier: verifier) }
+            } else if items.first(where: { $0.name == "error" })?.value == "denied" {
+                store.error = "This Apple account is not allowed on this server."
+            } else {
+                store.error = "Apple sign-in was interrupted or expired. Please try again."
+            }
+        } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
+            // Closing the sign-in window is a choice, not an error.
+        } catch {
+            store.error = "Apple sign-in did not finish. Please try again."
+        }
+    }
+    #endif
 }
+#if os(macOS)
+/// Runs one web sign-in in a browser sheet over the app's window and returns the address it ends on.
+@MainActor
+final class WebSignIn: NSObject, ASWebAuthenticationPresentationContextProviding {
+    static let shared = WebSignIn()
+    private var session: ASWebAuthenticationSession?
+    func run(url: URL) async throws -> URL {
+        try await withCheckedThrowingContinuation { continuation in
+            let session = ASWebAuthenticationSession(url: url, callback: .customScheme("com.westley.tasks")) { callback, error in
+                if let callback {
+                    continuation.resume(returning: callback)
+                } else {
+                    continuation.resume(throwing: error ?? APIError(message: "Apple sign-in did not finish."))
+                }
+            }
+            session.presentationContextProvider = self
+            // Signs in fresh each time instead of reusing whoever is signed in to Apple in Safari.
+            session.prefersEphemeralWebBrowserSession = true
+            self.session = session
+            if !session.start() {
+                continuation.resume(throwing: APIError(message: "The sign-in window could not open."))
+            }
+        }
+    }
+    nonisolated func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        MainActor.assumeIsolated { NSApplication.shared.keyWindow ?? NSApplication.shared.windows.first ?? ASPresentationAnchor() }
+    }
+}
+#endif
 private struct TaskEditorSelection: Identifiable {
     let task: TodoTask?
     /// A new task's heading, when added under one.

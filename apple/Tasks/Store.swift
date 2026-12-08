@@ -134,6 +134,12 @@ import Combine
         try Keychain.save(result.access_token, server: server)
         try await refresh()
     }
+    /// Finishes the Mac app's web sign-in with the one-time code from the browser and the secret that started it.
+    func signIn(handoff code: String, verifier: String) async throws {
+        let result: AccessToken = try await api.request("/auth/apple/handoff", method: "POST", body: API.body(["code": code, "verifier": verifier]))
+        try Keychain.save(result.access_token, server: server)
+        try await refresh()
+    }
     /// Signs in to the local development workspace. Development servers offer this to this computer only.
     func signInLocally() async throws {
         let result: AccessToken = try await api.request("/auth/dev/native", method: "POST")

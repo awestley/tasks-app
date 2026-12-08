@@ -72,12 +72,43 @@
         ],
         "summary": "Apple Start",
         "operationId": "apple_start_auth_apple_start_get",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "For the Mac app: SHA-256 of its secret",
+              "title": "App"
+            },
+            "description": "For the Mac app: SHA-256 of its secret"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }
@@ -97,6 +128,46 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/apple/handoff": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "App Handoff",
+        "description": "Finishes the Mac app's web sign-in: the one-time code from the redirect plus the app's secret.",
+        "operationId": "app_handoff_auth_apple_handoff_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppHandoff"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }
@@ -4311,6 +4382,28 @@
           "finished_at"
         ],
         "title": "AgentRunOut"
+      },
+      "AppHandoff": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 100,
+            "title": "Code"
+          },
+          "verifier": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 32,
+            "title": "Verifier"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code",
+          "verifier"
+        ],
+        "title": "AppHandoff"
       },
       "ApplyIn": {
         "properties": {

@@ -364,3 +364,11 @@ App Platform spec for `awestley/tasks-app` on `main`, SQLite kept in a Space by 
 - A separate review of the change found that Litestream's restore logs reach standard output, that an early failure could start empty and delete the good copy, and that releasing after a fixed delay could drop the last writes. All three are fixed and covered above.
 
 Not verified: the Docker image build, Litestream itself (this environment could not run the downloaded binary), a real Space, App Platform's deploy overlap and the handover timing on it, `do-connecting-ip`, the iPhone and Mac builds with the `AuthConfig` change, and the PostgreSQL test run (CI covers it).
+
+## Mac app sign-in through the web, December 8, 2026
+
+The released Mac app is signed with Developer ID and cannot use native Sign in with Apple (Apple allows it only for Mac App Store apps), so its button now opens the server's web sign-in in an `ASWebAuthenticationSession` sheet. The server hands back a one-time code, redeemed at `POST /auth/apple/handoff` with the app's secret.
+
+- 4 new tests in `api/tests/test_apple_simulation.py` against the simulated Apple provider: the full Mac flow (no session cookie, the code refused with a wrong secret and after one use), a missing app cookie, a refused account reaching the app as `error=denied`, and a malformed hash. The full API suite passed on SQLite.
+
+Not verified: the Swift change was not compiled here (CI builds both apps), and the sheet, the `com.westley.tasks` callback and Keychain storage were not tried on a Mac against the hosted server.
