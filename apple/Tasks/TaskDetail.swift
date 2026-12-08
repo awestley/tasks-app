@@ -27,6 +27,8 @@ struct TaskDetailView: View {
     @State private var showDate = false
     @State private var confirmDelete = false
     @State private var pendingSave: Task<Void, Never>?
+    /// The unstick conversation, over the task.
+    @State private var deepThink: DeepThinkTarget?
     @FocusState private var focus: Field?
 
     enum Field: Hashable { case title, notes, item(String), label, cue }
@@ -66,6 +68,12 @@ struct TaskDetailView: View {
         .confirmationDialog("Permanently delete this task?", isPresented: $confirmDelete) {
             Button("Delete task", role: .destructive) { deleteTask() }
         }
+        .deepThinkSheet(item: $deepThink)
+    }
+    /// Waiting on someone is the "waiting" label: it keeps the task out of Today.
+    func setWaiting(_ on: Bool, _ task: TodoTask) {
+        let others = task.labels.filter { $0.caseInsensitiveCompare(TodoTask.waitingLabel) != .orderedSame }
+        patch(["labels": on ? others + [TodoTask.waitingLabel] : others])
     }
     /// Loads the task, saves when leaving a field or the task, and follows changes from other
     /// devices and the agent, except in the field being typed in.
@@ -229,8 +237,8 @@ struct TaskDetailView: View {
             }
             checklistSection(task).padding(.leading, Self.gutter + 12)
             DetailLinks(owner: "/api/v1/tasks/\(task.id)").padding(.leading, Self.gutter + 12)
-            if store.showsPlan && task.isStuck {
-                StuckSection(task: task).padding(.leading, Self.gutter + 12)
+            if task.isStuck {
+                StuckLine(task: task) { deepThink = .unstick(task) }.padding(.leading, Self.gutter + 12)
             }
             AgentSection(taskID: task.id, changed: { Task { try? await store.refresh() } }, plain: true)
                 .padding(.leading, Self.gutter + 12)
@@ -341,15 +349,19 @@ struct TaskDetailView: View {
                 .accessibilityLabel("Priority, \(Self.priorityName(task.priority))")
             }
             DetailRow("Labels") { labels(task) }
-            if store.showsPlan {
-                DetailRow("Cue") {
-                    TextField("After lunch, I send it", text: $cue, axis: .vertical)
-                        .textFieldStyle(.plain).foregroundStyle(Clean.text)
-                        .focused($focus, equals: .cue)
-                        .onSubmit { focus = nil }
-                        .onChange(of: cue) { scheduleSave() }
-                        .accessibilityLabel("Cue")
-                }
+            DetailRow("Waiting") {
+                Toggle("Waiting on someone", isOn: Binding(get: { task.isWaiting }, set: { setWaiting($0, task) }))
+                    .toggleStyle(.switch).controlSize(.small).tint(Clean.success)
+                    .font(.subheadline).foregroundStyle(Clean.text)
+                    .accessibilityIdentifier("waitingToggle")
+            }
+            DetailRow("Cue") {
+                TextField("After lunch, I send it", text: $cue, axis: .vertical)
+                    .textFieldStyle(.plain).foregroundStyle(Clean.text)
+                    .focused($focus, equals: .cue)
+                    .onSubmit { focus = nil }
+                    .onChange(of: cue) { scheduleSave() }
+                    .accessibilityLabel("Cue")
             }
             DetailRow("Reminder") { reminder(task) }
             if task.time_zone != TimeZone.current.identifier {
@@ -449,7 +461,7 @@ struct TaskDetailView: View {
         if !name.isEmpty && name != task.title { fields["title"] = name }
         if notes != task.description { fields["description"] = notes }
         let typedCue = cue.trimmingCharacters(in: .whitespacesAndNewlines)
-        if store.showsPlan && typedCue != (task.cue ?? "") { fields["cue"] = typedCue.isEmpty ? NSNull() : typedCue }
+        if typedCue != (task.cue ?? "") { fields["cue"] = typedCue.isEmpty ? NSNull() : typedCue }
         // A new item waits until it has a name.
         if checklist != task.checklist && !checklist.contains(where: { $0.title.trimmingCharacters(in: .whitespaces).isEmpty }) {
             fields["checklist"] = checklist.map { ["id": $0.id, "title": $0.title, "completed": $0.completed] }

@@ -362,6 +362,8 @@ struct WorkspaceView: View {
     /// The server can read tasks from speech, so the microphone button shows.
     @State private var voiceAvailable = false
     @State private var voiceCapture = false
+    /// The deep think conversation on screen.
+    @State private var deepThink: DeepThinkTarget?
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// Lists opened from the Browse tab on iPhone.
@@ -412,14 +414,12 @@ struct WorkspaceView: View {
         let today = today
         // A list keeps its checked items in view, so they can be unchecked again.
         let keepsCompleted = selectedProject?.isList == true
-        // Waiting tasks stay out of Today once the plan shows.
-        let hidesWaiting = store.showsPlan
         let sorted = store.tasks.filter { task in
             if !search.isEmpty { return (task.title + " " + task.description + " " + task.labels.joined(separator: " ")).localizedCaseInsensitiveContains(search) }
             if selection == "completed" { return task.completed }
             guard !task.completed || (keepsCompleted && !task.isSuperseded) else { return false }
             switch selection {
-            case "today": return (task.due_date.map { $0 <= today } ?? false) && !(hidesWaiting && task.isWaiting)
+            case "today": return (task.due_date.map { $0 <= today } ?? false) && !task.isWaiting
             case "upcoming": return task.due_date.map { $0 > today } ?? false
             case "inbox": return task.project_id == nil
             case "all", nil: return true
@@ -435,7 +435,7 @@ struct WorkspaceView: View {
             return steps + sorted.filter { !stepIDs.contains($0.id) }
         }
         // A goal's final task comes last: finishing it is the done.
-        if store.showsPlan, let goal = groupedProject, goal.isGoal, let finalID = goal.final_task_id {
+        if let goal = groupedProject, goal.isGoal, let finalID = goal.final_task_id {
             let reordered = sorted.filter { $0.id != finalID } + sorted.filter { $0.id == finalID }
             return grouped(reordered, in: goal)
         }
@@ -450,12 +450,12 @@ struct WorkspaceView: View {
     }
     /// Each goal's next step, at the top of Today.
     var nextStepRows: [(goal: Project, task: TodoTask)] {
-        guard store.showsPlan, selection == "today", search.isEmpty else { return [] }
+        guard selection == "today", search.isEmpty else { return [] }
         return store.nextSteps
     }
     /// Waiting tasks left out of Today, and the label that opens them.
     var waitingInToday: (count: Int, label: String)? {
-        guard store.showsPlan, selection == "today", search.isEmpty else { return nil }
+        guard selection == "today", search.isEmpty else { return nil }
         let today = today
         let waiting = store.tasks.filter { !$0.completed && $0.isWaiting && ($0.due_date.map { $0 <= today } ?? false) }
         guard let label = waiting.first?.labels.first(where: { $0.caseInsensitiveCompare(TodoTask.waitingLabel) == .orderedSame }) else { return nil }
@@ -774,7 +774,7 @@ struct WorkspaceView: View {
     /// `goalLine` is set for a goal's next step in Today.
     func taskRow(_ task: TodoTask, goalLine: Project? = nil) -> some View {
         let isSelected = selectedIDs.contains(task.id)
-        let plan = store.showsPlan ? PlanMarks(goalLine: goalLine, isFinal: store.goal(of: task)?.final_task_id == task.id) : nil
+        let plan = PlanMarks(goalLine: goalLine, isFinal: store.goal(of: task)?.final_task_id == task.id)
         return Group {
             if selecting {
                 Button { tapWhileSelecting(task, range: shiftHeld) } label: {
@@ -794,7 +794,21 @@ struct WorkspaceView: View {
                     }.buttonStyle(.plain).disabled(store.busy).accessibilityLabel(task.completed ? "Restore \(task.title)" : "Complete \(task.title)")
                     Button {
                         if !modifiedClick(task) { editor = TaskEditorSelection(task: task) }
-                    } label: { TaskSummary(task: task, today: today, plan: plan) }.buttonStyle(.plain)
+                    } label: { TaskSummary(task: task, today: today, plan: plan, marksStuckChip: true) }.buttonStyle(.plain)
+                }
+                // The chip sits inside the row's button, which would take its taps, so a button of its own lies over it.
+                .overlayPreferenceValue(StuckChipBounds.self) { anchor in
+                    if let anchor {
+                        GeometryReader { proxy in
+                            let rect = proxy[anchor]
+                            Button { deepThink = .unstick(task) } label: { Color.clear.contentShape(Capsule()) }
+                                .buttonStyle(.plain)
+                                .frame(width: rect.width, height: rect.height)
+                                .position(x: rect.midX, y: rect.midY)
+                                .accessibilityLabel("Talk it through")
+                                .accessibilityIdentifier("stuck-chip")
+                        }
+                    }
                 }
             }
         }.padding(.vertical, 6)
@@ -810,7 +824,8 @@ struct WorkspaceView: View {
                 TaskMenu(task: task, edit: { editor = TaskEditorSelection(task: task) },
                          goToProject: { search = ""; selection = task.project_id ?? "inbox" },
                          delete: { pendingDelete = task },
-                         select: { startSelection(with: task) })
+                         select: { startSelection(with: task) },
+                         deepThink: { deepThink = $0 })
             }
         }
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
@@ -824,8 +839,13 @@ struct WorkspaceView: View {
             if !selecting {
                 Button { pendingDelete = task } label: { Label("Delete", systemImage: "trash") }.tint(Clean.danger)
                 Button { editor = TaskEditorSelection(task: task) } label: { Label("Edit", systemImage: "pencil") }.tint(Clean.accent)
+                if !task.completed {
+                    Button { deepThink = .plan(task) } label: { Label(store.deepThinkTitle(.plan(task)), systemImage: "target") }.tint(Clean.textSecondary)
+                }
             }
         }
+        // VoiceOver reaches the stuck chip, which sits inside the row's button, as an action.
+        .accessibilityAction(named: "Talk it through") { if task.isStuck { deepThink = .unstick(task) } }
     }
     /// iPhone lists leave search to the search tab.
     func detail(searchable: Bool = true) -> some View {
@@ -865,7 +885,7 @@ struct WorkspaceView: View {
                     .padding(.top, 24)
                 } else {
                     List {
-                        if store.showsPlan, let goal = groupedProject, goal.isGoal {
+                        if let goal = groupedProject, goal.isGoal {
                             GoalHeader(goal: goal)
                                 .padding(.vertical, 4)
                                 .listRowBackground(Clean.surface)
@@ -928,6 +948,18 @@ struct WorkspaceView: View {
                     #endif
                 }
                 .toolbar {
+                    // Any project page can open a plan conversation. Lists are for packing and gifts, not goals.
+                    if let project = groupedProject, !project.isList, !selecting {
+                        ToolbarItem(placement: .primaryAction) {
+                            let target = DeepThinkTarget.plan(project)
+                            Button { deepThink = target } label: { Label(store.deepThinkTitle(target), systemImage: "target") }
+                                #if os(macOS)
+                                .labelStyle(.titleAndIcon)
+                                #endif
+                                .help(store.deepThinkTitle(target))
+                                .accessibilityIdentifier("project-deep-think")
+                        }
+                    }
                     // A list's page shows its progress beside the title.
                     if let list = groupedProject, list.isList {
                         ToolbarItem(placement: .navigation) {
@@ -1043,6 +1075,31 @@ struct WorkspaceView: View {
             }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
+        .deepThinkSheet(item: $deepThink)
+        .deepThinkStubLaunch($deepThink)
+        // A check-in or stuck notification opens its conversation, over whatever was open.
+        .onChange(of: notifications.conversationRequest, initial: true) { _, request in
+            guard let request else { return }
+            notifications.conversationRequest = nil
+            if let id = request.taskID, let target = store.allTasks.first(where: { $0.id == id }) { store.space = target.inSpace }
+            let covered = editor != nil || showSettings || projectEditor != nil || voiceCapture || deepThink != nil
+            editor = nil; showSettings = false; projectEditor = nil; voiceCapture = false; deepThink = nil
+            Task {
+                // A sheet that is closing has to finish before another can open.
+                if covered { try? await Task.sleep(for: .milliseconds(650)) }
+                deepThink = request
+            }
+        }
+        // An almost done notification opens its goal.
+        .onChange(of: notifications.selectedProjectID, initial: true) { _, id in
+            guard let id else { return }
+            notifications.selectedProjectID = nil
+            guard let project = store.allProjects.first(where: { $0.id == id }) else { return }
+            editor = nil
+            store.space = project.inSpace
+            search = ""
+            selection = project.id
+        }
         .sheet(isPresented: $voiceCapture) { VoiceTaskView() }
         .task(id: store.server) { voiceAvailable = await store.voiceAvailable() }
         .sheet(item: $projectEditor) { ProjectEditorView(project: $0.project, newKind: $0.kind) }
@@ -1051,7 +1108,7 @@ struct WorkspaceView: View {
             Button("Cancel", role: .cancel) {}
             Button(prompt.heading == nil ? "Add" : "Save") { saveHeading(prompt) }
         }
-        .tasksErrorAlert(active: editor == nil && projectEditor == nil && headingPrompt == nil && !showSettings && !voiceCapture, bannerShowsUnreachable: true)
+        .tasksErrorAlert(active: editor == nil && projectEditor == nil && headingPrompt == nil && !showSettings && !voiceCapture && deepThink == nil, bannerShowsUnreachable: true)
         .confirmationDialog("Permanently delete this task?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }), presenting: pendingDelete) { task in
             Button("Delete task", role: .destructive) { Task { await store.perform { try await store.delete(task) } } }
         }
@@ -1114,19 +1171,26 @@ struct SpacePicker: View {
         }
     }
 }
-/// What a task row adds once the plan shows: the goal line for a next step in Today, and the final task's mark.
+/// What a task row adds for goals: the goal line for a next step in Today, and the final task's mark.
 struct PlanMarks {
     var goalLine: Project?
     var isFinal = false
+}
+/// Where a row's stuck chip is drawn.
+struct StuckChipBounds: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
 }
 /// Title, description and details of a task row.
 struct TaskSummary: View {
     let task: TodoTask
     let today: String
-    var plan: PlanMarks? = nil
+    var plan = PlanMarks()
+    /// Reports where the "Pushed N times" chip is, so the row can lay a button over it.
+    var marksStuckChip = false
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            if let goal = plan?.goalLine { GoalLine(goal: goal) }
+            if let goal = plan.goalLine { GoalLine(goal: goal) }
             Text(task.title).font(.body).strikethrough(task.completed).foregroundStyle(task.completed ? Clean.textMuted : Clean.text)
             if !task.description.isEmpty { Text(task.description).font(.caption).foregroundStyle(Clean.textSecondary).lineLimit(1) }
             HStack(spacing: 8) {
@@ -1148,12 +1212,13 @@ struct TaskSummary: View {
                         .accessibilityLabel("\(task.checklist.filter { $0.completed }.count) of \(task.checklist.count) checklist items completed")
                 }
                 if !task.labels.isEmpty { Label(task.labels.joined(separator: " "), systemImage: "tag").foregroundStyle(Clean.textMuted) }
-                if let plan {
-                    if plan.isFinal { Label("Final", systemImage: "flag.checkered").foregroundStyle(Clean.textSecondary) }
-                    if task.isStuck { Label("Pushed \(task.push_count ?? 0) times", systemImage: "arrow.uturn.right").foregroundStyle(Clean.textMuted) }
+                if plan.isFinal { Label("Final", systemImage: "flag.checkered").foregroundStyle(Clean.textSecondary) }
+                if task.isStuck {
+                    StuckChip(count: task.push_count ?? 0)
+                        .anchorPreference(key: StuckChipBounds.self, value: .bounds) { marksStuckChip ? $0 : nil }
                 }
             }.font(.caption)
-            if plan != nil, let cue = task.cueText {
+            if let cue = task.cueText {
                 Label(cue, systemImage: "arrow.turn.down.right").font(.caption).foregroundStyle(Clean.textSecondary).lineLimit(2)
                     .accessibilityLabel("Cue: \(cue)")
             }
@@ -1168,6 +1233,8 @@ struct TaskMenu: View {
     let goToProject: () -> Void
     let delete: () -> Void
     let select: () -> Void
+    /// Opens a deep think conversation about the task.
+    var deepThink: ((DeepThinkTarget) -> Void)? = nil
     static func day(_ offset: Int) -> String {
         DateOnly.string(Calendar.current.date(byAdding: .day, value: offset, to: Date()) ?? Date())
     }
@@ -1182,8 +1249,9 @@ struct TaskMenu: View {
     }
     var body: some View {
         Button(action: edit) { Label("Edit", systemImage: "pencil") }
-        // Opens the task, whose Stuck section offers the three choices.
-        if store.showsPlan && task.isStuck { Button(action: edit) { Label("Stuck...", systemImage: "lifepreserver") } }
+        if let deepThink, !task.completed {
+            Button { deepThink(.plan(task)) } label: { Label(store.deepThinkTitle(.plan(task)), systemImage: "target") }
+        }
         Button(action: goToProject) { Label("Go to project", systemImage: "list.bullet.indent") }
         GoalStepItems(task: task)
         Button { Task { await store.toggle(task) } } label: {
@@ -1490,7 +1558,6 @@ struct ProjectEditorView: View {
     var noun: String { kind == "list" ? "list" : "project" }
     /// Only the goal fields that changed, so another client's edit is not overwritten.
     var goalChanges: [String: Any] {
-        guard store.showsPlan else { return [:] }
         // A goal turned into a list stops being a goal.
         guard kind == "project" else { return project?.state != nil ? ["state": NSNull()] : [:] }
         var fields: [String: Any] = [:]
@@ -1518,7 +1585,7 @@ struct ProjectEditorView: View {
                         Label(value, systemImage: "circle.fill").foregroundStyle(Color(hex: value)).tag(value)
                     }
                 }
-                if kind == "project" && store.showsPlan {
+                if kind == "project" {
                     Section("Goal") {
                         Picker("Goal", selection: $goalState) {
                             Text("Not a goal").tag("")
@@ -1615,18 +1682,6 @@ struct SettingsView: View {
                         ForEach(Appearance.allCases) { Text($0.label).tag($0) }
                     }
                 }
-                Section {
-                    Picker("Planning", selection: Binding(get: { store.planningPhase }, set: { value in Task { await store.setPlanningPhase(value) } })) {
-                        Text("History only").tag(0)
-                        Text("Goals in Claude").tag(1)
-                        Text("Plans in the app").tag(2)
-                        Text("Follow-ups").tag(3)
-                    }
-                } header: {
-                    Text("Planning")
-                } footer: {
-                    Text("Plans in the app shows each goal's next step in Today, its progress, and Stuck on tasks pushed back 3 times.")
-                }
                 Section("Reminders & notifications") {
                     Text("Set a due time and reminder on a task, then enable notifications on each device.").font(.caption)
                     Button("Enable notifications") { Task { await store.perform { try await notifications.enable() } } }
@@ -1635,14 +1690,29 @@ struct SettingsView: View {
                 }
                 if let loaded = preferences {
                     Section {
-                        Toggle("Morning summary", isOn: Binding(get: { loaded.summary_time != nil }, set: { on in
-                            savePreferences { $0.summary_time = on ? "08:00" : nil }
-                        })).tint(Clean.success)
+                        Toggle("Daily check-in", isOn: Binding(get: { loaded.summary_time != nil }, set: { on in
+                            savePreferences {
+                                $0.summary_time = on ? "08:00" : nil
+                                // An older check-in switch may have turned the check-in kind off.
+                                if on, $0.followups != nil { $0.followups?["checkin", default: FollowUpPreference()].on = true }
+                            }
+                        })).tint(Clean.success).accessibilityIdentifier("dailyCheckin")
                         if let time = loaded.summary_time {
-                            DatePicker("Summary time", selection: Binding(get: { Self.clock(time) }, set: { value in
+                            DatePicker("Check-in time", selection: Binding(get: { Self.clock(time) }, set: { value in
                                 savePreferences { $0.summary_time = Self.clockText(value) }
-                            }), displayedComponents: .hourAndMinute)
+                            }), displayedComponents: .hourAndMinute).accessibilityIdentifier("dailyCheckinTime")
+                            if let kinds = loaded.followups { followUpPaused("checkin", kinds) }
                         }
+                        // Only servers with follow-ups report them.
+                        if let kinds = loaded.followups {
+                            followUpToggle("start", "Start checks", kinds)
+                            followUpToggle("stuck", "Stuck", kinds)
+                            followUpToggle("almost", "Almost done", kinds)
+                        }
+                    } footer: {
+                        Text("The check-in leads with each goal's next step and opens deep think. Start checks come at a next step's time, Stuck when a task is pushed back 3 times, Almost done when 2 steps are left.")
+                    }
+                    Section {
                         Picker("Overdue follow-up", selection: Binding(get: { loaded.overdue_minutes ?? 0 }, set: { value in
                             savePreferences { $0.overdue_minutes = value == 0 ? nil : value }
                         })) {
@@ -1660,11 +1730,9 @@ struct SettingsView: View {
                             Text("Off").tag(0)
                         }
                     } footer: {
-                        Text("The summary lists tasks due today and overdue, and is not sent when there are none. Follow-ups apply to tasks with a reminder. Time Sensitive reminders can break through Focus.")
+                        Text("Overdue follow-ups apply to tasks with a reminder. Time Sensitive reminders can break through Focus.")
                     }
                 }
-                // Only servers with follow-ups report them.
-                if let loaded = preferences, let kinds = loaded.followups { followUpSection(loaded, kinds) }
                 Section("Signed-in devices") {
                     ForEach(sessions) { session in
                         HStack {
@@ -1717,31 +1785,6 @@ struct SettingsView: View {
                     try await loadTokens(); try await loadSessions()
                 } catch { store.report(error) }
             }
-    }
-    /// Check-in time and the follow-up kinds, saved for every device.
-    @ViewBuilder func followUpSection(_ loaded: NotificationPreferences, _ kinds: [String: FollowUpPreference]) -> some View {
-        let checkinOn = loaded.checkin_time != nil && kinds["checkin"]?.on != false
-        Section {
-            Toggle("Daily check-in", isOn: Binding(get: { checkinOn }, set: { on in
-                savePreferences {
-                    $0.checkin_time = on ? ($0.checkin_time ?? "17:00") : nil
-                    $0.followups?["checkin", default: FollowUpPreference()].on = on
-                }
-            })).tint(Clean.success).accessibilityIdentifier("followUpCheckin")
-            if checkinOn, let time = loaded.checkin_time {
-                DatePicker("Check-in time", selection: Binding(get: { Self.clock(time) }, set: { value in
-                    savePreferences { $0.checkin_time = Self.clockText(value) }
-                }), displayedComponents: .hourAndMinute).accessibilityIdentifier("followUpCheckinTime")
-                followUpPaused("checkin", kinds)
-            }
-            followUpToggle("start", "Start checks", kinds)
-            followUpToggle("stuck", "Stuck tasks", kinds)
-            followUpToggle("almost", "Almost done", kinds)
-        } header: {
-            Text("Follow-ups")
-        } footer: {
-            if loaded.followups_active != true { Text("Follow-ups start in planning phase 3.") }
-        }
     }
     /// A follow-up kind's switch, with its pause when it has one.
     @ViewBuilder func followUpToggle(_ kind: String, _ label: String, _ kinds: [String: FollowUpPreference]) -> some View {

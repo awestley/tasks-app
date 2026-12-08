@@ -2,8 +2,7 @@ import Accessibility
 import SwiftUI
 
 /// Deep think in the everyday app: a goal's next step in Today, its progress toward the final task,
-/// the line after completing a step, and Stuck. Copy and rules match the web app.
-struct PlanningSettings: Codable { var phase: Int }
+/// and the line after completing a step. Always on: plain tasks and projects look as before. Copy and rules match the web app.
 
 /// How far a goal is from its final task, over the project's tasks (planning steps included).
 struct GoalProgress: Equatable {
@@ -29,8 +28,6 @@ struct CompletionLine: Identifiable, Equatable {
 }
 
 extension Store {
-    /// The deep think views show from phase 2 on, so each phase's effect can be seen on its own.
-    var showsPlan: Bool { planningPhase >= 2 }
     /// This space's active goals, which put their next step in Today.
     var activeGoals: [Project] { projects.filter(\.isActiveGoal) }
     func goal(of task: TodoTask) -> Project? {
@@ -72,13 +69,6 @@ extension Store {
         guard let next = nextStep(of: goal) else { return "\(goal.name): \(progress.done) of \(progress.total) done" }
         return "\(goal.name): \(progress.done) of \(progress.total) done. Next: \(next.title)"
     }
-    /// Saves the planning phase for every device.
-    func setPlanningPhase(_ phase: Int) async {
-        await perform {
-            let saved: PlanningSettings = try await self.api.request("/api/v1/planning/settings", method: "PUT", body: API.body(["phase": phase]))
-            self.planningPhase = saved.phase
-        }
-    }
     /// Makes the task its goal's next step or final task, or clears that when it already is.
     func toggleGoalStep(_ task: TodoTask, field: String) async {
         guard let goal = goal(of: task) else { return }
@@ -98,17 +88,6 @@ extension Store {
             try await self.refresh()
         }
     }
-    /// The planning phase: 0 on servers without one, nil when it could not be read this time.
-    nonisolated static func planningPhase(_ client: API) async -> Int? {
-        do {
-            let settings: PlanningSettings = try await client.request("/api/v1/planning/settings")
-            return settings.phase
-        } catch let error as APIError where error.status == 404 {
-            return 0
-        } catch {
-            return nil
-        }
-    }
 }
 
 /// Menu items for a task in a goal: Make next step and Make final task, checked when it already is.
@@ -116,7 +95,7 @@ struct GoalStepItems: View {
     @EnvironmentObject var store: Store
     let task: TodoTask
     var body: some View {
-        if store.showsPlan, !task.completed, let goal = store.goal(of: task) {
+        if !task.completed, let goal = store.goal(of: task) {
             Toggle(isOn: Binding(get: { goal.next_task_id == task.id }, set: { _ in Task { await store.toggleGoalStep(task, field: "next_task_id") } })) {
                 Label("Make next step", systemImage: "arrow.forward.circle")
             }
@@ -188,162 +167,6 @@ struct CompletionLineBanner: View {
             AccessibilityNotification.Announcement(line.text).post()
             try? await Task.sleep(for: .seconds(7))
             if store.completionLine?.id == line.id { store.completionLine = nil }
-        }
-    }
-}
-
-/// For an open task pushed back 3 or more times: split it, draft the message, or set a time limit.
-/// Runs the server's agent, which proposes a change that nothing applies until it is accepted, with any edits.
-struct StuckSection: View {
-    @EnvironmentObject var store: Store
-    let task: TodoTask
-    @State private var available: Bool?
-    @State private var run: AgentRun?
-    @State private var starting = false
-    /// The proposal as edited before accepting.
-    @State private var steps: [String] = []
-    @State private var draft = ""
-    @State private var minutes = 25
-    @State private var cue = ""
-    static let modes = [("split", "Split it", "scissors"), ("draft", "Draft the message", "square.and.pencil"), ("time_limit", "Set a time limit", "timer")]
-    var working: Bool { starting || run?.active == true }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Stuck").font(.subheadline.weight(.semibold)).foregroundStyle(Clean.text)
-            Text("Pushed back \(task.push_count ?? 0) times").font(.caption).foregroundStyle(Clean.textMuted)
-            if available == true {
-                FlowLayout(spacing: 8) {
-                    ForEach(Self.modes, id: \.0) { mode, name, symbol in
-                        Button { start(mode) } label: { Label(name, systemImage: symbol) }
-                            .buttonStyle(.bordered).disabled(working)
-                    }
-                }
-                if working { ProgressView().controlSize(.small).accessibilityLabel("Working") }
-                if let run, !run.active { result(run) }
-            } else if available == false {
-                Text("The agent is not set up on this server.").font(.caption).foregroundStyle(Clean.textMuted)
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("stuck-section")
-        // Follows a running run while the task is open, and stops when it closes.
-        .task(id: task.id) { await load() }
-        .task(id: run?.active == true ? run?.id : nil) { await follow() }
-    }
-    @ViewBuilder func result(_ run: AgentRun) -> some View {
-        if let error = run.error { Text(error).font(.callout).foregroundStyle(Clean.danger) }
-        if run.pendingProposal != nil {
-            proposalEditor(run)
-        } else if run.proposal_status == "accepted" {
-            Text("Applied.").font(.caption).foregroundStyle(Clean.textMuted)
-        } else if !run.summary.isEmpty {
-            Text(run.summary).font(.callout).foregroundStyle(Clean.textSecondary)
-        }
-    }
-    @ViewBuilder func proposalEditor(_ run: AgentRun) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let hard = run.proposal?.hard_part, !hard.isEmpty {
-                Text("Hard part: \(hard)").font(.callout).foregroundStyle(Clean.text)
-            }
-            switch run.mode ?? "" {
-            case "split":
-                ForEach(steps.indices, id: \.self) { index in
-                    TextField("Step \(index + 1)", text: $steps[index]).textFieldStyle(.roundedBorder)
-                }
-            case "draft":
-                TextField("Message", text: $draft, axis: .vertical).lineLimit(3...10).textFieldStyle(.roundedBorder)
-                    .accessibilityLabel("Drafted message")
-            case "time_limit":
-                Stepper("Time limit: \(minutes) minutes", value: $minutes, in: 5...240, step: 5)
-            default:
-                EmptyView()
-            }
-            TextField("Cue, such as After lunch, I send it", text: $cue).textFieldStyle(.roundedBorder)
-                .accessibilityLabel("Cue")
-            HStack(spacing: 8) {
-                Button("Discard") { decide(run, accept: false) }.buttonStyle(.bordered)
-                Button("Accept") { decide(run, accept: true) }.buttonStyle(.borderedProminent)
-                    .disabled(run.mode == "split" && steps.allSatisfy { $0.trimmingCharacters(in: .whitespaces).isEmpty })
-            }.disabled(starting)
-        }
-    }
-    /// Fills the editable fields from a run's pending proposal.
-    func show(_ next: AgentRun?) {
-        run = next
-        guard let proposal = next?.pendingProposal else { return }
-        steps = (proposal.steps ?? []).map(\.title)
-        draft = proposal.draft ?? ""
-        minutes = proposal.minutes ?? 25
-        cue = proposal.cue ?? ""
-    }
-    func load() async {
-        guard let value: AgentAvailability = try? await store.api.request("/api/v1/agent") else { return }
-        available = value.available
-        guard value.available else { return }
-        let runs: [AgentRun] = (try? await store.api.request("/api/v1/tasks/\(task.id)/agent-runs")) ?? []
-        // A pending proposal comes back when the task is opened again.
-        show(runs.first { run in Self.modes.contains { $0.0 == run.mode } })
-    }
-    func start(_ mode: String) {
-        starting = true
-        Task {
-            defer { starting = false }
-            do {
-                let started: AgentRun = try await store.api.request("/api/v1/tasks/\(task.id)/agent-runs", method: "POST", body: API.body(["mode": mode, "instruction": ""]))
-                show(started)
-            } catch { store.report(error) }
-        }
-    }
-    /// Polls until the run ends. Cancelled with the view, and gives up after a minute of failed reads.
-    func follow() async {
-        var failures = 0
-        while let current = run, current.active, !Task.isCancelled, failures < 30 {
-            try? await Task.sleep(for: .seconds(2))
-            guard !Task.isCancelled else { return }
-            guard let next: AgentRun = try? await store.api.request("/api/v1/agent-runs/\(current.id)") else { failures += 1; continue }
-            failures = 0
-            show(next)
-        }
-    }
-    /// The proposal fields as edited, under the names the server uses.
-    func edits(for run: AgentRun) -> [String: Any] {
-        var fields: [String: Any] = ["cue": cue.trimmingCharacters(in: .whitespacesAndNewlines)]
-        switch run.mode ?? "" {
-        case "split":
-            let original = run.proposal?.steps ?? []
-            fields["steps"] = steps.enumerated().compactMap { pair -> [String: Any]? in
-                let (index, title) = pair
-                let text = title.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !text.isEmpty else { return nil }
-                var step: [String: Any] = ["title": text]
-                if index < original.count, let effort = original[index].effort_minutes { step["effort_minutes"] = effort }
-                return step
-            }
-        case "draft": fields["draft"] = draft
-        case "time_limit": fields["minutes"] = minutes
-        default: break
-        }
-        return fields
-    }
-    func decide(_ current: AgentRun, accept: Bool) {
-        starting = true
-        Task {
-            defer { starting = false }
-            do {
-                if accept {
-                    struct Accepted: Decodable { let run: AgentRun }
-                    let result: Accepted = try await store.api.request("/api/v1/agent-runs/\(current.id)/accept", method: "POST", body: API.body(edits(for: current)))
-                    show(result.run)
-                    await store.perform { try await store.refresh() }
-                } else {
-                    let rejected: AgentRun = try await store.api.request("/api/v1/agent-runs/\(current.id)/reject", method: "POST")
-                    show(rejected)
-                }
-            } catch {
-                store.report(error)
-                // A task deleted or done meanwhile closes the proposal; a refused edit leaves it pending.
-                if let latest: AgentRun = try? await store.api.request("/api/v1/agent-runs/\(current.id)") { show(latest) }
-            }
         }
     }
 }

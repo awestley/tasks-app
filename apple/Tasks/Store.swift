@@ -21,8 +21,8 @@ import Combine
         let items = allTasks.filter { $0.project_id == project.id && !$0.isSuperseded }
         return (items.filter(\.completed).count, items.count)
     }
-    /// 0 log only, 1 goals over MCP, 2 the everyday app shows the plan, 3 follow-ups.
-    @Published var planningPhase = 0
+    /// Open deep think conversations, so entry points read "Resume deep think".
+    @Published var openConversations: [ConversationSummary] = []
     /// What the last completed step of a goal moved, while it shows.
     @Published var completionLine: CompletionLine?
     @Published var profile: Profile?
@@ -67,7 +67,7 @@ import Combine
         profile = nil
         allTasks = []
         allProjects = []
-        planningPhase = 0
+        openConversations = []
         completionLine = nil
         unreachable = nil
         error = nil
@@ -79,7 +79,7 @@ import Combine
         profile = nil
         allTasks = []
         allProjects = []
-        planningPhase = 0
+        openConversations = []
         completionLine = nil
         unreachable = nil
         error = "Your session has ended. Sign in again."
@@ -95,7 +95,7 @@ import Combine
               url.path.isEmpty, url.user == nil, url.password == nil,
               url.scheme == "https" || (url.scheme == "http" && ["localhost", "127.0.0.1"].contains(host))
         else { throw APIError(message: "Enter an HTTPS origin without a path, such as https://tasks.example.com.") }
-        if self.server != value { profile = nil; allTasks = []; allProjects = []; planningPhase = 0; completionLine = nil; unreachable = nil }
+        if self.server != value { profile = nil; allTasks = []; allProjects = []; openConversations = []; completionLine = nil; unreachable = nil }
         self.server = value
         UserDefaults.standard.set(value, forKey: "serverURL")
     }
@@ -107,7 +107,7 @@ import Combine
         let client = api
         async let person: Profile = client.request("/api/v1/me")
         async let groups: [Project] = client.request("/api/v1/projects")
-        async let phase = Store.planningPhase(client)
+        async let open = Store.openConversations(client)
         var all: [TodoTask] = []
         var offset = 0
         while true {
@@ -117,15 +117,14 @@ import Combine
             offset += 200
         }
         let (nextProfile, nextProjects) = try await (person, groups)
-        if let phase = await phase { planningPhase = phase }
+        if let open = await open { openConversations = open }
         profile = nextProfile
         allProjects = nextProjects
         allTasks = all
         unreachable = nil
         Notifications.shared.attach(self)
         // Not awaited: system notification, alarm and Spotlight calls must never hold up the task list.
-        let hidesWaiting = showsPlan
-        Task { await Notifications.shared.didRefresh(all, hidesWaiting: hidesWaiting) }
+        Task { await Notifications.shared.didRefresh(all) }
         Task.detached(priority: .utility) { await Spotlight.sync(all, projects: nextProjects) }
         TaskShortcuts.updateAppShortcutParameters()
     }
@@ -157,7 +156,7 @@ import Combine
             if !task.completed { Self.donate(CompleteTaskIntent(task: TaskEntity(task))) }
             try await self.refresh()
             // A step of a goal says what moved and what is next.
-            if !task.completed, self.showsPlan, let text = self.completionText(for: task.id) {
+            if !task.completed, let text = self.completionText(for: task.id) {
                 self.completionLine = CompletionLine(text: text, taskID: task.id)
             }
         }
@@ -264,7 +263,7 @@ import Combine
         profile = nil
         allTasks = []
         allProjects = []
-        planningPhase = 0
+        openConversations = []
         completionLine = nil
         unreachable = nil
     }
