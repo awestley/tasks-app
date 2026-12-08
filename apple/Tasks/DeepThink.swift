@@ -166,6 +166,10 @@ extension Store {
         if DeepThinkStub.enabled { return try DeepThinkStub.shared.undo(id, change: change) }
         return try await api.request("/api/v1/conversations/\(id)/changes/\(change)/undo", method: "POST")
     }
+    func close(_ id: String) async throws -> Conversation {
+        if DeepThinkStub.enabled { return try DeepThinkStub.shared.close(id) }
+        return try await api.request("/api/v1/conversations/\(id)/close", method: "POST")
+    }
     func draft(_ id: String) async throws -> PlanDraft {
         if DeepThinkStub.enabled { return try DeepThinkStub.shared.draft(id) }
         return try await api.request("/api/v1/plans/\(id)")
@@ -285,20 +289,31 @@ extension Store {
 
     // MARK: Plan
 
-    /// Items not yet in the list and not removed.
-    var items: [PlanItem] { draft?.items.filter { $0.task_id == nil && !removed.contains($0.id) } ?? [] }
+    /// Items not removed or turned down. Items already in the list stay, marked Added, so the column never empties.
+    var items: [PlanItem] { draft?.items.filter { $0.status != "rejected" && !removed.contains($0.id) } ?? [] }
     var finalItem: PlanItem? { items.first { $0.kind == "final" } }
     var steps: [PlanItem] { items.filter { $0.kind == "step" } }
     var later: [PlanItem] { items.filter { $0.kind == "milestone" } }
-    func included(_ item: PlanItem) -> Bool { !excluded.contains(item.id) }
+    /// Not yet in the list.
+    func pending(_ item: PlanItem) -> Bool { item.task_id == nil }
+    func included(_ item: PlanItem) -> Bool { pending(item) && !excluded.contains(item.id) }
     func title(_ item: PlanItem) -> String { titles[item.id] ?? item.title }
     func edited(_ item: PlanItem) -> Bool {
         item.status == "edited" || titles[item.id].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) != item.title } == true
     }
-    /// The first included step becomes the goal's next step.
-    var nextItemID: String? { steps.first(where: included)?.id }
-    /// Steps and the final task that adding writes. Milestones stay in the draft.
-    var addCount: Int { items.filter { $0.kind != "milestone" && included($0) }.count }
+    /// What adding writes now, as the server's apply does: the included steps of the earliest milestone that has any
+    /// (steps without one belong to the first), at most 10, and the final task. Milestone items stay in the draft.
+    var batch: [PlanItem] {
+        let chosen = steps.filter(included)
+        let order = [""] + chosen.compactMap(\.milestone)
+        let first = order.first { name in chosen.contains { ($0.milestone ?? "") == name } }
+        var result = Array(chosen.filter { ($0.milestone ?? "") == first }.prefix(10))
+        if let final = finalItem, included(final) { result.append(final) }
+        return result
+    }
+    /// The first step added now becomes the goal's next step.
+    var nextItemID: String? { batch.first { $0.kind == "step" }?.id }
+    var addCount: Int { batch.count }
     var addTitle: String { addCount == 1 ? "Add 1 task" : "Add \(addCount) tasks" }
     func toggle(_ item: PlanItem) {
         if excluded.contains(item.id) { excluded.remove(item.id) } else { excluded.insert(item.id) }
@@ -330,10 +345,11 @@ extension Store {
             await store.perform { try await store.refresh() }
             let next = result.next_task_id.flatMap { id in store.allTasks.first { $0.id == id } }
             toast = "\(result.project.name): goal set" + (next.map { ". Next: \($0.title)" } ?? "")
-            // The server closes the plan with a short message.
-            if let id = conversation?.id, let latest = try? await client.get(id) {
-                await accept(latest, client: client, store: store)
-                await follow(client, store: store)
+            // The plan is done, so the conversation closes: it stays on screen, and entry points read Deep think again.
+            if let id = conversation?.id {
+                if let latest = try? await client.get(id) { await accept(latest, client: client, store: store) }
+                if let closed = try? await client.close(id) { conversation = closed }
+                await store.reloadOpenConversations()
             }
         } catch {
             failure = store.message(for: error)
@@ -580,7 +596,20 @@ struct DeepThinkView: View {
         conversation?.yourTurn == true && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && recorder.phase == .idle
     }
     /// Text field, mic and send. The field stays usable while the assistant works; send waits for your turn.
-    var composer: some View {
+    @ViewBuilder var composer: some View {
+        if conversation?.status == "closed" {
+            VStack(spacing: 0) {
+                Rectangle().fill(Clean.border).frame(height: 1)
+                Text("This conversation is closed.")
+                    .font(.subheadline).foregroundStyle(Clean.textMuted)
+                    .frame(maxWidth: .infinity).padding(.vertical, 18)
+                    .accessibilityIdentifier("conversation-closed")
+            }
+        } else {
+            openComposer
+        }
+    }
+    var openComposer: some View {
         VStack(spacing: 0) {
             Rectangle().fill(Clean.border).frame(height: 1)
             HStack(alignment: .bottom, spacing: 6) {
@@ -694,22 +723,25 @@ struct DeepThinkView: View {
                     }
                     .padding(18)
                 }
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(session.destination(store)).font(.caption).foregroundStyle(Clean.textMuted)
-                        .accessibilityIdentifier("plan-destination")
-                    Button { Task { await session.apply(store: store) } } label: {
-                        HStack(spacing: 8) {
-                            if session.applying { ProgressView().controlSize(.small).tint(Clean.textInverse) }
-                            Text(session.addTitle)
-                        }.frame(maxWidth: .infinity)
+                // Once everything is in the list, the column keeps the plan and drops the button.
+                if session.items.contains(where: { $0.task_id == nil && $0.kind != "milestone" }) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(session.destination(store)).font(.caption).foregroundStyle(Clean.textMuted)
+                            .accessibilityIdentifier("plan-destination")
+                        Button { Task { await session.apply(store: store) } } label: {
+                            HStack(spacing: 8) {
+                                if session.applying { ProgressView().controlSize(.small).tint(Clean.textInverse) }
+                                Text(session.addTitle)
+                            }.frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(CleanPrimaryButtonStyle())
+                        .disabled(session.addCount == 0 || session.applying)
+                        .accessibilityIdentifier("plan-add")
                     }
-                    .buttonStyle(CleanPrimaryButtonStyle())
-                    .disabled(session.addCount == 0 || session.applying)
-                    .accessibilityIdentifier("plan-add")
+                    .padding(16)
+                    .background(Clean.surface)
+                    .overlay(alignment: .top) { Rectangle().fill(Clean.border).frame(height: 1) }
                 }
-                .padding(16)
-                .background(Clean.surface)
-                .overlay(alignment: .top) { Rectangle().fill(Clean.border).frame(height: 1) }
             }
         }
         .accessibilityElement(children: .contain)
@@ -982,32 +1014,43 @@ private struct PlanItemRow: View {
     var titleBinding: Binding<String> {
         Binding(get: { session.title(item) }, set: { session.titles[item.id] = $0 })
     }
+    var added: Bool { !session.pending(item) }
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Button { session.toggle(item) } label: {
-                Image(systemName: included ? "checkmark.square.fill" : "square")
-                    .font(.body).foregroundStyle(included ? Clean.inverse : Clean.borderControl)
-                    .frame(width: 20, height: 22)
+            if added {
+                Image(systemName: "checkmark.circle.fill").font(.body).foregroundStyle(Clean.textMuted)
+                    .frame(width: 20, height: 22).accessibilityHidden(true)
+            } else {
+                Button { session.toggle(item) } label: {
+                    Image(systemName: included ? "checkmark.square.fill" : "square")
+                        .font(.body).foregroundStyle(included ? Clean.inverse : Clean.borderControl)
+                        .frame(width: 20, height: 22)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(included ? "Leave out \(session.title(item))" : "Include \(session.title(item))")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(included ? "Leave out \(session.title(item))" : "Include \(session.title(item))")
             VStack(alignment: .leading, spacing: 5) {
-                if isNext || session.edited(item) {
+                if isNext || added || session.edited(item) {
                     HStack(spacing: 6) {
                         if isNext { tag("Next", Clean.accent, Clean.accentSoft) }
-                        if session.edited(item) { tag("Edited", Clean.textSecondary, Clean.muted) }
+                        if added { tag("Added", Clean.success, Clean.success.opacity(0.12)) }
+                        if session.edited(item) && !added { tag("Edited", Clean.textSecondary, Clean.muted) }
                     }
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if item.kind == "final" {
                         Image(systemName: "flag.checkered").font(.subheadline).foregroundStyle(Clean.textSecondary)
                     }
-                    TextField("Title", text: titleBinding, axis: .vertical)
-                        .textFieldStyle(.plain)
-                        .font(item.kind == "milestone" ? .subheadline : .body)
-                        .foregroundStyle(included ? (item.kind == "milestone" ? Clean.textSecondary : Clean.text) : Clean.textMuted)
-                        .strikethrough(!included)
-                        .accessibilityLabel("Title")
+                    if added {
+                        Text(item.title).font(.body).foregroundStyle(Clean.textSecondary)
+                    } else {
+                        TextField("Title", text: titleBinding, axis: .vertical)
+                            .textFieldStyle(.plain)
+                            .font(item.kind == "milestone" ? .subheadline : .body)
+                            .foregroundStyle(included ? (item.kind == "milestone" ? Clean.textSecondary : Clean.text) : Clean.textMuted)
+                            .strikethrough(!included)
+                            .accessibilityLabel("Title")
+                    }
                 }
                 if item.kind != "milestone", let cue = item.cue?.trimmingCharacters(in: .whitespacesAndNewlines), !cue.isEmpty {
                     Label(cue, systemImage: "arrow.turn.down.right")
@@ -1019,12 +1062,14 @@ private struct PlanItemRow: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Button { session.remove(item) } label: {
-                Image(systemName: "xmark").font(.caption.weight(.semibold)).foregroundStyle(Clean.textMuted)
-                    .frame(width: 22, height: 22).contentShape(Rectangle())
+            if !added {
+                Button { session.remove(item) } label: {
+                    Image(systemName: "xmark").font(.caption.weight(.semibold)).foregroundStyle(Clean.textMuted)
+                        .frame(width: 22, height: 22).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Remove \(session.title(item))")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Remove \(session.title(item))")
         }
         .padding(.horizontal, 12).padding(.vertical, item.kind == "milestone" ? 8 : 11)
         .background(Clean.surface, in: RoundedRectangle(cornerRadius: Clean.radiusLG, style: .continuous))
@@ -1271,6 +1316,11 @@ private struct DeepThinkStubLaunch: ViewModifier {
         }
         entries[id] = entry
         return entry.conversation
+    }
+    func close(_ id: String) throws -> Conversation {
+        guard entries[id] != nil else { throw APIError(message: "Resource not found", status: 404) }
+        entries[id]?.conversation.status = "closed"
+        return entries[id]!.conversation
     }
     func draft(_ id: String) throws -> PlanDraft {
         guard let draft = drafts[id] else { throw APIError(message: "Resource not found", status: 404) }
