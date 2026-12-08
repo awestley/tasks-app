@@ -57,7 +57,27 @@ struct UnreachableBanner: View {
 struct RootView: View {
     @EnvironmentObject var store: Store
     var body: some View {
-        if store.profile == nil { LoginView() } else { WorkspaceView() }
+        if store.profile != nil {
+            WorkspaceView()
+        } else if store.restoring {
+            LaunchView()
+        } else {
+            LoginView()
+        }
+    }
+}
+/// What shows while the saved session loads at launch: the window's own colors, and a spinner only if it takes a while.
+struct LaunchView: View {
+    @State private var slow = false
+    var body: some View {
+        ZStack {
+            Clean.page.ignoresSafeArea()
+            if slow { ProgressView().controlSize(.small) }
+        }
+        .task {
+            try? await Task.sleep(for: .seconds(1))
+            slow = true
+        }
     }
 }
 struct LoginView: View {
@@ -88,7 +108,8 @@ struct LoginView: View {
             #endif
             .background(Clean.canvas)
         .task {
-            server = store.server
+            // The first time, the field holds the hosted server, so Continue is all it takes.
+            server = store.serverSaved ? store.server : Store.hostedServer
             // Offer the saved server's sign-in methods right away. A new server waits for Continue.
             if store.serverSaved { await check() }
         }
@@ -372,8 +393,15 @@ struct WorkspaceView: View {
     #if os(macOS)
     /// A narrow window shows the tasks, not the sidebar, as Todoist does. The sidebar button still opens it.
     static let narrowWidth: CGFloat = 720
-    @State private var columns = NavigationSplitViewVisibility.all
+    @State private var sidebarShown = true
     @State private var narrow = false
+    @AppStorage("sidebarWidth") private var sidebarWidth: Double = 272
+    @AppStorage("sidebar.projects") private var projectsExpanded = true
+    @AppStorage("sidebar.lists") private var listsExpanded = true
+    @AppStorage("sidebar.labels") private var labelsExpanded = true
+    @FocusState private var searchFocused: Bool
+    /// The widest the list grows, so rows stay easy to read in a large window, as in Todoist.
+    static let readableWidth: CGFloat = 820
     #endif
     /// Lists that get their own tab on iPhone.
     static let tabLists = ["inbox", "today", "upcoming"]
@@ -418,16 +446,9 @@ struct WorkspaceView: View {
             if !search.isEmpty { return (task.title + " " + task.description + " " + task.labels.joined(separator: " ")).localizedCaseInsensitiveContains(search) }
             if selection == "completed" { return task.completed }
             guard !task.completed || (keepsCompleted && !task.isSuperseded) else { return false }
-            switch selection {
-            case "today": return (task.due_date.map { $0 <= today } ?? false) && !task.isWaiting
-            case "upcoming": return task.due_date.map { $0 > today } ?? false
-            case "inbox": return task.project_id == nil
-            case "all", nil: return true
-            default:
-                if let selection, selection.hasPrefix("label:") { return task.labels.contains(String(selection.dropFirst(6))) }
-                return task.project_id == selection
-            }
-        }.sorted { ($0.due_date ?? "9999", $0.priority, $0.title) < ($1.due_date ?? "9999", $1.priority, $1.title) }
+            return inList(task, selection ?? "all", today: today)
+        // Within a day, tasks with a time come first in time order, as in Todoist, then the rest by priority.
+        }.sorted { ($0.due_date ?? "9999", $0.due_time ?? "99:99", $0.priority, $0.title) < ($1.due_date ?? "9999", $1.due_time ?? "99:99", $1.priority, $1.title) }
         // Today starts with each goal's next step, dated or not, and does not repeat it below.
         let steps = nextStepRows.map { $0.task }
         if !steps.isEmpty {
@@ -440,6 +461,90 @@ struct WorkspaceView: View {
             return grouped(reordered, in: goal)
         }
         return grouped(sorted, in: groupedProject)
+    }
+    /// Whether a task belongs in a view, project, list or label, leaving completion aside.
+    func inList(_ task: TodoTask, _ list: String, today: String) -> Bool {
+        switch list {
+        case "today": return (task.due_date.map { $0 <= today } ?? false) && !task.isWaiting
+        case "upcoming": return task.due_date.map { $0 > today } ?? false
+        case "inbox": return task.project_id == nil
+        case "all": return true
+        default:
+            if list.hasPrefix("label:") { return task.labels.contains(String(list.dropFirst(6))) }
+            return task.project_id == list
+        }
+    }
+    /// Open tasks in a view, project, list or label, for the sidebar. Today counts each goal's next step too.
+    func openCount(_ list: String) -> Int {
+        let today = today
+        let open = store.tasks.filter { !$0.completed && inList($0, list, today: today) }
+        if list == "today" { return Set(open.map(\.id)).union(store.nextSteps.map { $0.task.id }).count }
+        return open.count
+    }
+    /// A titled group of rows: Overdue and Today in Today, one per day in Upcoming.
+    struct RowGroup: Identifiable {
+        let id: String
+        var title: String? = nil
+        var detail: String? = nil
+        var tone: Color = Clean.text
+        var tasks: [TodoTask]
+        /// The goal line shown over a next step.
+        var goals: [String: Project] = [:]
+    }
+    /// The rows on screen in their groups. Projects group by heading instead, in `groupedRows`.
+    var groups: [RowGroup] {
+        let list = filtered
+        guard search.isEmpty else { return [RowGroup(id: "results", tasks: list)] }
+        let today = today
+        switch selection {
+        case "today":
+            var result: [RowGroup] = []
+            let steps = nextStepRows
+            let stepIDs = Set(steps.map { $0.task.id })
+            if !steps.isEmpty {
+                let goals = Dictionary(steps.map { ($0.task.id, $0.goal) }) { first, _ in first }
+                result.append(RowGroup(id: "steps", title: "Next steps", tasks: steps.map(\.task), goals: goals))
+            }
+            let rest = list.filter { !stepIDs.contains($0.id) }
+            let overdue = rest.filter { ($0.due_date ?? today) < today }
+            let overdueIDs = Set(overdue.map(\.id))
+            let due = rest.filter { !overdueIDs.contains($0.id) }
+            if !overdue.isEmpty { result.append(RowGroup(id: "overdue", title: "Overdue", tone: Clean.danger, tasks: overdue)) }
+            if !due.isEmpty {
+                // Read as Upcoming's day titles do: "Dec 8 · Today · Tuesday".
+                let now = Date()
+                result.append(RowGroup(id: "today", title: now.formatted(.dateTime.month(.abbreviated).day()),
+                                       detail: "Today · " + now.formatted(.dateTime.weekday(.wide)), tasks: due))
+            }
+            return result
+        case "upcoming":
+            let days = Dictionary(grouping: list) { $0.due_date ?? "" }
+            return days.keys.sorted().map { day in
+                let date = DateOnly.date(day)
+                let weekday = date.formatted(.dateTime.weekday(.wide))
+                let relative = DueText.day(day, today: today)
+                return RowGroup(id: day, title: date.formatted(.dateTime.month(.abbreviated).day()),
+                                detail: relative == weekday || !["Today", "Tomorrow"].contains(relative) ? weekday : "\(relative) · \(weekday)",
+                                tasks: days[day] ?? [])
+            }
+        default:
+            return [RowGroup(id: "all", tasks: list)]
+        }
+    }
+    /// Rows show where a task lives, except on its own project's page.
+    var showsPlace: Bool { groupedProject == nil && selection != "inbox" }
+    /// The line under the title: open tasks in the list, or completed ones in Completed.
+    var headerCount: Int? {
+        guard search.isEmpty, selection != "search" else { return nil }
+        if selection == "completed" { return filtered.count }
+        return filtered.filter { !$0.completed }.count
+    }
+    /// The inline Add task at the end of the list. Projects with headings have one per heading instead.
+    var addsInline: Bool { canAddHere && search.isEmpty && !selecting && selection != "search" }
+    /// Adds a task in the list on screen, or in Inbox from a view that is not a place.
+    func addHere() {
+        search = ""
+        editor = TaskEditorSelection(task: nil)
     }
     /// In a project with headings: tasks without a heading first, then each heading's in turn.
     func grouped(_ sorted: [TodoTask], in project: Project?) -> [TodoTask] {
@@ -626,16 +731,19 @@ struct WorkspaceView: View {
                 }
                 #endif
                 Section {
-                    ForEach([("inbox", "Inbox", "tray"), ("today", "Today", "sun.max"), ("upcoming", "Upcoming", "calendar"), ("all", "All tasks", "square.stack")].filter { includeTabLists || !Self.tabLists.contains($0.0) }, id: \.0) { tag, name, symbol in
-                        Label(name, systemImage: symbol).tag(tag)
-                            .contextMenu { Button { addTask(in: tag) } label: { Label("Add task", systemImage: "plus") } }
+                    ForEach(SmartView.views.filter { includeTabLists || !Self.tabLists.contains($0.id) }) { view in
+                        Label { Text(view.name) } icon: { SmartViewIcon(view: view) }.tag(view.id)
+                            .badge(["completed", "upcoming"].contains(view.id) ? 0 : openCount(view.id))
+                            .contextMenu {
+                                if view.id != "completed" { Button { addTask(in: view.id) } label: { Label("Add task", systemImage: "plus") } }
+                            }
                     }
-                    Label("Completed", systemImage: "checkmark.circle").tag("completed")
                 }
                 Section("My projects") {
                     ForEach(store.plainProjects) { project in
                         Label { Text(project.name) } icon: { Image(systemName: "number").foregroundStyle(Color(hex: project.color)) }
                             .tag(project.id)
+                            .badge(openCount(project.id))
                             .contextMenu { projectMenu(project) }
                     }
                     addRow("Add project") { projectEditor = ProjectEditorSelection(project: nil) }
@@ -645,6 +753,7 @@ struct WorkspaceView: View {
                         let progress = store.progress(for: list)
                         Label { Text(list.name) } icon: { ListProgressIcon(done: progress.done, total: progress.total, color: Color(hex: list.color)) }
                             .tag(list.id)
+                            .badge(progress.total - progress.done)
                             .contextMenu { projectMenu(list) }
                     }
                     addRow("Add list") { projectEditor = ProjectEditorSelection(project: nil, kind: "list") }
@@ -653,7 +762,7 @@ struct WorkspaceView: View {
                 if !labels.isEmpty {
                     Section("Labels") {
                         ForEach(labels, id: \.self) { label in
-                            Label(label, systemImage: "tag").tag("label:" + label)
+                            Label(label, systemImage: "tag").tag("label:" + label).badge(openCount("label:" + label))
                         }
                     }
                 }
@@ -675,11 +784,6 @@ struct WorkspaceView: View {
                 .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
-    /// A quiet group title in a task list, such as Next steps in Today.
-    func listSectionHeader(_ title: String) -> some View {
-        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Clean.textSecondary)
-            .accessibilityAddTraits(.isHeader)
-    }
     /// Ends Today with how many waiting tasks it leaves out, and opens them.
     func waitingRow(_ waiting: (count: Int, label: String)) -> some View {
         Button { search = ""; selection = "label:" + waiting.label } label: {
@@ -689,7 +793,7 @@ struct WorkspaceView: View {
         }
         .buttonStyle(.plain)
         .padding(.top, 8)
-        .listRowBackground(Clean.surface)
+        .listRowBackground(Clean.page)
         .listRowSeparator(.hidden)
         .accessibilityIdentifier("waiting-in-today")
     }
@@ -727,7 +831,7 @@ struct WorkspaceView: View {
     /// A heading's name in the project's color, its actions, and a thin line beneath.
     func headingRow(_ heading: Heading, in project: Project) -> some View {
         HStack(spacing: 8) {
-            Text(heading.name).font(.body.weight(.semibold)).foregroundStyle(Color(hex: project.color))
+            Text(heading.name).font(.system(size: 14, weight: .bold)).foregroundStyle(Color(hex: project.color))
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 4)
             Menu {
@@ -737,36 +841,40 @@ struct WorkspaceView: View {
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .accessibilityLabel("\(heading.name) actions")
         }
-        .padding(.top, 14).padding(.bottom, 2)
-        .listRowBackground(Clean.surface)
+        .padding(.top, 18).padding(.bottom, 6)
+        #if os(macOS)
+        .overlay(alignment: .bottom) { Rectangle().fill(Color(hex: project.color).opacity(0.35)).frame(height: 1) }
+        #endif
+        .listRowBackground(Clean.page)
         .listRowSeparatorTint(Color(hex: project.color).opacity(0.4))
     }
     /// Adds a task under a heading, or without one.
     func addTaskRow(_ heading: Heading, in project: Project) -> some View {
         let noun = project.isList ? "item" : "task"
-        return Button { editor = TaskEditorSelection(task: nil, heading: heading.id) } label: {
-            Label { Text("Add \(noun)").foregroundStyle(Clean.textSecondary) } icon: { Image(systemName: "plus").foregroundStyle(Clean.textSecondary) }
-                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Add \(noun) to \(heading.name)")
-        .listRowBackground(Clean.surface)
-        .listRowSeparator(.hidden)
+        return AddTaskInlineRow(title: "Add \(noun)") { editor = TaskEditorSelection(task: nil, heading: heading.id) }
+            .accessibilityLabel("Add \(noun) to \(heading.name)")
+            .listRowBackground(Clean.page)
+            .listRowSeparator(.hidden)
     }
     /// A project's tasks under their headings: those without a heading first, then each heading in order.
     @ViewBuilder func groupedRows(_ tasks: [TodoTask], in project: Project) -> some View {
         let headings = project.sortedHeadings
         let known = Set(headings.map(\.id))
         ForEach(tasks.filter { task in task.heading_id.map { !known.contains($0) } ?? true }) { task in taskRow(task) }
+        if !selecting {
+            AddTaskInlineRow(title: project.isList ? "Add item" : "Add task") { addHere() }
+                .listRowBackground(Clean.page)
+                .listRowSeparator(.hidden)
+        }
         ForEach(headings) { heading in
             headingRow(heading, in: project)
             ForEach(tasks.filter { $0.heading_id == heading.id }) { task in taskRow(task) }
             if !selecting { addTaskRow(heading, in: project) }
         }
         if !selecting {
-            addRow("Add heading") { askForHeading(in: project) }
-                .padding(.top, 8)
-                .listRowBackground(Clean.surface)
+            AddTaskInlineRow(title: "Add heading", tint: Clean.textMuted) { askForHeading(in: project) }
+                .padding(.top, 4)
+                .listRowBackground(Clean.page)
                 .listRowSeparator(.hidden)
         }
     }
@@ -775,26 +883,26 @@ struct WorkspaceView: View {
     func taskRow(_ task: TodoTask, goalLine: Project? = nil) -> some View {
         let isSelected = selectedIDs.contains(task.id)
         let plan = PlanMarks(goalLine: goalLine, isFinal: store.goal(of: task)?.final_task_id == task.id)
+        let place = showsPlace ? store.allProjects.first { $0.id == task.project_id } : nil
         return Group {
             if selecting {
                 Button { tapWhileSelecting(task, range: shiftHeld) } label: {
-                    HStack(alignment: .top, spacing: 12) {
+                    HStack(alignment: .top, spacing: 10) {
                         Image(systemName: isSelected ? "checkmark.square.fill" : "square")
-                            .font(.title3).foregroundStyle(isSelected ? Clean.accent : Clean.borderControl)
-                        TaskSummary(task: task, today: today, plan: plan)
+                            .font(.system(size: 17)).foregroundStyle(isSelected ? Clean.accent : Clean.borderControl)
+                        TaskSummary(task: task, today: today, plan: plan, showsPlace: showsPlace, place: place)
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain)
                 .accessibilityLabel("Select \(task.title)")
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             } else {
-                HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .top, spacing: 10) {
                     Button { Task { await store.toggle(task) } } label: {
-                        Image(systemName: task.completed ? "checkmark.circle.fill" : "circle")
-                            .font(.title3).foregroundStyle(task.completed ? Clean.inverse : Clean.priority(task.priority))
+                        TaskCheck(priority: task.priority, completed: task.completed)
                     }.buttonStyle(.plain).disabled(store.busy).accessibilityLabel(task.completed ? "Restore \(task.title)" : "Complete \(task.title)")
                     Button {
                         if !modifiedClick(task) { editor = TaskEditorSelection(task: task) }
-                    } label: { TaskSummary(task: task, today: today, plan: plan, marksStuckChip: true) }.buttonStyle(.plain)
+                    } label: { TaskSummary(task: task, today: today, plan: plan, marksStuckChip: true, showsPlace: showsPlace, place: place) }.buttonStyle(.plain)
                 }
                 // The chip sits inside the row's button, which would take its taps, so a button of its own lies over it.
                 .overlayPreferenceValue(StuckChipBounds.self) { anchor in
@@ -811,11 +919,17 @@ struct WorkspaceView: View {
                     }
                 }
             }
-        }.padding(.vertical, 6)
+        }
+        #if os(macOS)
+        .padding(.vertical, 9)
+        .modifier(MacTaskRowChrome(selected: isSelected, showsActions: !selecting) { rowActions(task) })
+        #else
+        .padding(.vertical, 4)
+        #endif
         // Lets Siri act on a task you can see: "snooze this until tonight".
         .appEntityIdentifier(EntityIdentifier(for: TaskEntity.self, identifier: task.id))
-        .listRowBackground(isSelected ? Clean.accentSoft : Clean.surface)
-        .listRowSeparatorTint(Clean.border)
+        .listRowBackground(isSelected ? Clean.accentSoft : Clean.page)
+        .listRowSeparatorTint(Clean.rowDivider)
         .contextMenu {
             // A selected task shows actions for the whole selection.
             if isSelected && chosen.count > 1 {
@@ -847,29 +961,84 @@ struct WorkspaceView: View {
         // VoiceOver reaches the stuck chip, which sits inside the row's button, as an action.
         .accessibilityAction(named: "Talk it through") { if task.isStuck { deepThink = .unstick(task) } }
     }
+    #if os(macOS)
+    /// The buttons that show at the right of a row under the pointer: schedule and the task's menu.
+    @ViewBuilder func rowActions(_ task: TodoTask) -> some View {
+        Menu {
+            Picker("Date", selection: Binding(get: { task.due_date ?? "" }, set: { value in
+                Task { await store.update(task, value.isEmpty ? ["due_date": NSNull(), "due_time": NSNull(), "reminder_minutes": NSNull(), "recurrence": NSNull()] : ["due_date": value]) }
+            })) {
+                ForEach(TaskMenu.dateChoices, id: \.0) { date, name, symbol, _ in Label(name, systemImage: symbol).tag(date) }
+                Label("No date", systemImage: "circle.slash").tag("")
+            }.pickerStyle(.inline)
+        } label: { Image(systemName: "calendar").foregroundStyle(Clean.textSecondary).frame(width: 26, height: 26).contentShape(Rectangle()) }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help("Schedule")
+            .accessibilityLabel("Schedule \(task.title)")
+        Menu {
+            TaskMenu(task: task, edit: { editor = TaskEditorSelection(task: task) },
+                     goToProject: { search = ""; selection = task.project_id ?? "inbox" },
+                     delete: { pendingDelete = task },
+                     select: { startSelection(with: task) },
+                     deepThink: { deepThink = $0 })
+        } label: { Image(systemName: "ellipsis").foregroundStyle(Clean.textSecondary).frame(width: 26, height: 26).contentShape(Rectangle()) }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help("More actions")
+            .accessibilityLabel("More actions for \(task.title)")
+    }
+    #endif
+    /// The rows in their groups: under headings in a project, otherwise Next steps, Overdue, Today or one group per day.
+    @ViewBuilder var groupedContent: some View {
+        if let project = groupedProject {
+            groupedRows(filtered, in: project)
+        } else {
+            ForEach(groups) { group in
+                Section {
+                    ForEach(group.tasks) { task in taskRow(task, goalLine: group.goals[task.id]) }
+                } header: {
+                    if let title = group.title {
+                        ListSectionTitle(title: title, detail: group.detail, tone: group.tone)
+                            #if os(iOS)
+                            .textCase(nil)
+                            #endif
+                    }
+                }
+            }
+        }
+    }
+    /// Nothing to show: no tasks, or no search results.
+    var isEmpty: Bool { filtered.isEmpty && groupedProject?.sortedHeadings.isEmpty ?? true }
+    /// What the list says when it is empty.
+    var emptyMessage: (title: String, detail: String) {
+        if selection == "search" && search.isEmpty { return ("Search tasks", "Titles, descriptions and labels.") }
+        if !search.isEmpty { return ("Nothing found", "Try another word.") }
+        return ("No tasks", emptyDescription)
+    }
+    /// The line beside the count: today's date in Today.
+    var headerDetail: String? {
+        selection == "today" && search.isEmpty ? Date().formatted(.dateTime.weekday(.wide).month(.wide).day()) : nil
+    }
+    func refresh() { Task { await store.perform { try await store.refresh() } } }
     /// iPhone lists leave search to the search tab.
     func detail(searchable: Bool = true) -> some View {
             VStack(alignment: .leading, spacing: 0) {
                 UnreachableBanner()
                 if selecting { selectionBar }
                 // A project with headings shows them, with their add rows, even before it has tasks.
-                if filtered.isEmpty && groupedProject?.sortedHeadings.isEmpty ?? true {
+                if isEmpty {
                     Group {
                         if selection == "search" && search.isEmpty {
                             ContentUnavailableView("Search tasks", systemImage: "magnifyingglass", description: Text("Titles, descriptions and labels."))
                         } else {
                             ContentUnavailableView {
-                                Label(search.isEmpty ? "No tasks" : "Nothing found", systemImage: "checkmark.circle")
+                                Label(emptyMessage.title, systemImage: "checkmark.circle")
                             } description: {
-                                Text(search.isEmpty ? emptyDescription : "Try another word.")
+                                Text(emptyMessage.detail)
                             } actions: {
-                                #if os(macOS)
-                                // On Mac the toolbar button is small and far away. Phones and iPads keep the one in the toolbar.
                                 if search.isEmpty && canAddHere {
-                                    Button { editor = TaskEditorSelection(task: nil) } label: { Label("Add task", systemImage: "plus") }
-                                        .buttonStyle(.borderedProminent)
+                                    Button { addHere() } label: { Label("Add task", systemImage: "plus") }
+                                        .buttonStyle(.borderedProminent).tint(Clean.accent)
                                 }
-                                #endif
                                 if let project = groupedProject {
                                     Button { askForHeading(in: project) } label: { Label("Add heading", systemImage: "text.badge.plus") }
                                 }
@@ -888,64 +1057,42 @@ struct WorkspaceView: View {
                         if let goal = groupedProject, goal.isGoal {
                             GoalHeader(goal: goal)
                                 .padding(.vertical, 4)
-                                .listRowBackground(Clean.surface)
+                                .listRowBackground(Clean.page)
                                 .listRowSeparator(.hidden)
                         }
-                        if let project = groupedProject {
-                            groupedRows(filtered, in: project)
-                        } else if !nextStepRows.isEmpty {
-                            let steps = nextStepRows
-                            let stepIDs = Set(steps.map { $0.task.id })
-                            Section {
-                                ForEach(steps, id: \.task.id) { step in taskRow(step.task, goalLine: step.goal) }
-                            } header: { listSectionHeader("Next steps") }
-                            let rest = filtered.filter { !stepIDs.contains($0.id) }
-                            if !rest.isEmpty {
-                                Section {
-                                    ForEach(rest) { task in taskRow(task) }
-                                } header: { listSectionHeader("Today") }
-                            }
-                        } else {
-                            ForEach(filtered) { task in taskRow(task) }
+                        groupedContent
+                        if addsInline && groupedProject == nil {
+                            AddTaskInlineRow { addHere() }
+                                .listRowBackground(Clean.page)
+                                .listRowSeparator(.hidden)
                         }
                         if let waiting = waitingInToday { waitingRow(waiting) }
                     }.listStyle(.plain).scrollContentBackground(.hidden).refreshable { await store.perform { try await store.refresh() } }
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                // Runs up under the toolbar, which on Mac is see-through, so the title bar and the list are one surface.
-                .background { Clean.surface.ignoresSafeArea() }
+                .background { Clean.page.ignoresSafeArea() }
                 .overlay(alignment: .bottom) {
                     if let line = store.completionLine {
                         CompletionLineBanner(line: line).transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
                 .animation(.snappy(duration: 0.2), value: store.completionLine)
-                #if os(macOS)
-                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-                #endif
                 .navigationTitle(search.isEmpty ? title : "Search results")
-                .navigationSubtitle(selection == "today" && search.isEmpty ? Date().formatted(.dateTime.weekday(.wide).month(.wide).day()) : "")
+                .navigationSubtitle(subtitle)
                 .searchable(when: searchable, text: $search, prompt: "Search tasks")
                 .toolbar {
-                    Button { editor = TaskEditorSelection(task: nil) } label: { Label("Add task", systemImage: "plus") }.keyboardShortcut("n", modifiers: .command)
+                    Button { addHere() } label: { Label("Add task", systemImage: "plus") }.keyboardShortcut("n", modifiers: .command)
                     if voiceAvailable {
                         Button { voiceCapture = true } label: { Label("Add by voice", systemImage: "mic") }
                             .keyboardShortcut("n", modifiers: [.command, .shift])
                             .help("Add by voice")
                     }
-                    #if os(iOS)
                     // Phones have no modifier keys, so selecting starts here or from a task's menu. Lists pull to refresh.
                     Menu {
                         Button { startSelection() } label: { Label("Select tasks", systemImage: "checkmark.circle") }.disabled(selecting || filtered.isEmpty)
                         if let project = groupedProject { pageActions(project) }
-                        Button { Task { await store.perform { try await store.refresh() } } } label: { Label("Refresh", systemImage: "arrow.clockwise") }.disabled(store.busy)
+                        Button { refresh() } label: { Label("Refresh", systemImage: "arrow.clockwise") }.disabled(store.busy)
                     } label: { Label("More", systemImage: "ellipsis") }
-                    #else
-                    if let project = groupedProject {
-                        Menu { pageActions(project) } label: { Label("More", systemImage: "ellipsis") }.help("More actions")
-                    }
-                    Button { Task { await store.perform { try await store.refresh() } } } label: { Image(systemName: "arrow.clockwise") }.disabled(store.busy).help("Refresh")
-                    #endif
                 }
                 .toolbar {
                     // Any project page can open a plan conversation. Lists are for packing and gifts, not goals.
@@ -953,9 +1100,6 @@ struct WorkspaceView: View {
                         ToolbarItem(placement: .primaryAction) {
                             let target = DeepThinkTarget.plan(project)
                             Button { deepThink = target } label: { Label(store.deepThinkTitle(target), systemImage: "target") }
-                                #if os(macOS)
-                                .labelStyle(.titleAndIcon)
-                                #endif
                                 .help(store.deepThinkTitle(target))
                                 .accessibilityIdentifier("project-deep-think")
                         }
@@ -969,6 +1113,245 @@ struct WorkspaceView: View {
                     }
                 }
     }
+    /// Under the title on iPhone and iPad: the date in Today, and how many tasks.
+    var subtitle: String {
+        guard let count = headerCount else { return "" }
+        let tasks = count == 1 ? "1 task" : "\(count) tasks"
+        return [headerDetail, tasks].compactMap { $0 }.joined(separator: " · ")
+    }
+    #if os(macOS)
+    /// The Mac list: a top bar, a large title with its count, then the rows in a readable column, as in Todoist.
+    var macDetail: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            macTopBar
+            UnreachableBanner()
+            if selecting { selectionBar }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    macHeader.padding(.bottom, 10)
+                    if let goal = groupedProject, goal.isGoal {
+                        GoalHeader(goal: goal).padding(.bottom, 10)
+                    }
+                    if isEmpty {
+                        if addsInline { AddTaskInlineRow { addHere() } }
+                        VStack(spacing: 6) {
+                            Text(emptyMessage.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Clean.text)
+                            Text(emptyMessage.detail).font(.system(size: 13)).foregroundStyle(Clean.textSecondary)
+                            if let project = groupedProject {
+                                Button { askForHeading(in: project) } label: { Label("Add heading", systemImage: "text.badge.plus") }
+                                    .buttonStyle(.plain).foregroundStyle(Clean.accent).padding(.top, 6)
+                            }
+                            if let waiting = waitingInToday {
+                                Button("\(waiting.count) waiting") { selection = "label:" + waiting.label }
+                                    .buttonStyle(.plain).foregroundStyle(Clean.accent).padding(.top, 6)
+                            }
+                        }
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 56)
+                    } else {
+                        groupedContent
+                        if addsInline && groupedProject == nil { AddTaskInlineRow { addHere() }.padding(.top, 2) }
+                        if let waiting = waitingInToday { waitingRow(waiting) }
+                    }
+                }
+                .frame(maxWidth: Self.readableWidth, alignment: .leading)
+                .padding(.horizontal, 48)
+                .padding(.bottom, 48)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollIndicators(.automatic)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Clean.page)
+        .overlay(alignment: .bottom) {
+            if let line = store.completionLine {
+                CompletionLineBanner(line: line).transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy(duration: 0.2), value: store.completionLine)
+        .navigationTitle(search.isEmpty ? title : "Search")
+    }
+    /// The large title, or the search field on the Search page.
+    @ViewBuilder var macHeader: some View {
+        if selection == "search" {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Search").font(.system(size: 26, weight: .bold)).foregroundStyle(Clean.text).accessibilityAddTraits(.isHeader)
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(Clean.textMuted)
+                    TextField("Search tasks", text: $search).textFieldStyle(.plain).focused($searchFocused)
+                        .accessibilityIdentifier("search-field")
+                    if !search.isEmpty {
+                        Button { search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Clean.textMuted) }
+                            .buttonStyle(.plain).accessibilityLabel("Clear search")
+                    }
+                }
+                .font(.system(size: 15))
+                .padding(.horizontal, 12)
+                .frame(height: 38)
+                .background(Clean.subtle, in: RoundedRectangle(cornerRadius: Clean.radiusMD, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Clean.radiusMD, style: .continuous).stroke(searchFocused ? Clean.borderStrong : Clean.border))
+                if !search.isEmpty {
+                    Text(filtered.count == 1 ? "1 result" : "\(filtered.count) results").font(.system(size: 13)).foregroundStyle(Clean.textSecondary)
+                }
+            }
+        } else {
+            let progress = groupedProject.flatMap { list -> (done: Int, total: Int, color: Color)? in
+                guard list.isList else { return nil }
+                let value = store.progress(for: list)
+                return (value.done, value.total, Color(hex: list.color))
+            }
+            ListHeader(title: title, count: headerCount, progress: progress)
+        }
+    }
+    /// The strip above the title: the sidebar button when the sidebar is hidden, and the page's actions.
+    var macTopBar: some View {
+        HStack(spacing: 6) {
+            if !sidebarShown {
+                SidebarIconButton(symbol: "sidebar.left", label: "Show sidebar") { toggleSidebar() }
+                    .keyboardShortcut("s", modifiers: [.control, .command])
+                // With the sidebar hidden, Add task and Search move here so Command-N and Command-F keep working.
+                SidebarIconButton(symbol: "plus", label: "Add task (⌘N)", tint: Clean.accent) {
+                    addTask(in: canAddHere ? (selection ?? "inbox") : "inbox")
+                }
+                .keyboardShortcut("n", modifiers: .command)
+                SidebarIconButton(symbol: "magnifyingglass", label: "Search (⌘F)") { select("search") }
+                    .keyboardShortcut("f", modifiers: .command)
+            }
+            Spacer(minLength: 0)
+            if let project = groupedProject, !project.isList, !selecting {
+                let target = DeepThinkTarget.plan(project)
+                Button { deepThink = target } label: {
+                    Label(store.deepThinkTitle(target), systemImage: "target")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Clean.textSecondary)
+                        .padding(.horizontal, 10).frame(height: 26)
+                        .background(Clean.hover, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(store.deepThinkTitle(target))
+                .accessibilityIdentifier("project-deep-think")
+            }
+            Menu {
+                Button { startSelection() } label: { Label("Select tasks", systemImage: "checkmark.circle") }.disabled(selecting || filtered.isEmpty)
+                if let project = groupedProject { pageActions(project) }
+                Divider()
+                Button { refresh() } label: { Label("Refresh", systemImage: "arrow.clockwise") }.disabled(store.busy)
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 13, weight: .medium)).foregroundStyle(Clean.textSecondary)
+                    .frame(width: 26, height: 26).contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help("More actions")
+            .accessibilityLabel("More actions")
+        }
+        // Lines the buttons up with the window's traffic lights, leaving room for them when the sidebar is hidden.
+        .padding(.leading, sidebarShown ? 16 : 84)
+        .padding(.trailing, 14)
+        .frame(height: 28)
+        .padding(.top, 1)
+        .padding(.bottom, 9)
+        .background {
+            // Command-R refreshes, as the old toolbar button did.
+            Button("Refresh", action: refresh).keyboardShortcut("r", modifiers: .command)
+                .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
+        }
+    }
+    func toggleSidebar() { withAnimation(.snappy(duration: 0.22)) { sidebarShown.toggle() } }
+    func select(_ list: String) {
+        selection = list
+        if list == "search" { Task { try? await Task.sleep(for: .milliseconds(50)); searchFocused = true } }
+    }
+    /// The Mac sidebar: Add task, Search, the views with counts, then projects, lists and labels, and Settings at the foot.
+    var macSidebar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 2) {
+                Spacer(minLength: 0)
+                SidebarIconButton(symbol: "sidebar.left", label: "Hide sidebar") { toggleSidebar() }
+                    .keyboardShortcut("s", modifiers: [.control, .command])
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 28)
+            .padding(.top, 1)
+            .padding(.bottom, 9)
+            SpacePicker(space: $store.space).padding(.horizontal, 12).padding(.bottom, 10)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 1) {
+                    SidebarAddTask(add: { addTask(in: canAddHere ? (selection ?? "inbox") : "inbox") },
+                                   voice: voiceAvailable ? { voiceCapture = true } : nil)
+                    SidebarRow(title: "Search", selected: selection == "search", icon: {
+                        Image(systemName: "magnifyingglass").font(.system(size: 15)).foregroundStyle(Clean.textSecondary)
+                    }) { select("search") }
+                        .keyboardShortcut("f", modifiers: .command)
+                    ForEach(SmartView.views) { view in
+                        SidebarRow(title: view.name, count: ["completed", "upcoming"].contains(view.id) ? 0 : openCount(view.id),
+                                   selected: selection == view.id, icon: { SmartViewIcon(view: view) }) { select(view.id) }
+                            .contextMenu {
+                                if view.id != "completed" { Button { addTask(in: view.id) } label: { Label("Add task", systemImage: "plus") } }
+                            }
+                    }
+                    SidebarSectionHeader(title: "My projects", expanded: $projectsExpanded,
+                                         add: { projectEditor = ProjectEditorSelection(project: nil) }, addLabel: "Add project")
+                    if projectsExpanded {
+                        ForEach(store.plainProjects) { project in
+                            SidebarRow(title: project.name, count: openCount(project.id), selected: selection == project.id, icon: {
+                                Text("#").font(.system(size: 16, weight: .medium)).foregroundStyle(Color(hex: project.color))
+                            }) { select(project.id) }
+                                .contextMenu { projectMenu(project) }
+                        }
+                        if store.plainProjects.isEmpty {
+                            sidebarAddRow("Add project") { projectEditor = ProjectEditorSelection(project: nil) }
+                        }
+                    }
+                    SidebarSectionHeader(title: "Lists", expanded: $listsExpanded,
+                                         add: { projectEditor = ProjectEditorSelection(project: nil, kind: "list") }, addLabel: "Add list")
+                    if listsExpanded {
+                        ForEach(store.lists) { list in
+                            let progress = store.progress(for: list)
+                            SidebarRow(title: list.name, count: progress.total - progress.done, selected: selection == list.id, icon: {
+                                ListProgressIcon(done: progress.done, total: progress.total, color: Color(hex: list.color), size: 15)
+                            }) { select(list.id) }
+                                .contextMenu { projectMenu(list) }
+                        }
+                        if store.lists.isEmpty {
+                            sidebarAddRow("Add list") { projectEditor = ProjectEditorSelection(project: nil, kind: "list") }
+                        }
+                    }
+                    let labels = Array(Set(store.tasks.flatMap(\.labels))).sorted()
+                    if !labels.isEmpty {
+                        SidebarSectionHeader(title: "Labels", expanded: $labelsExpanded)
+                        if labelsExpanded {
+                            ForEach(labels, id: \.self) { label in
+                                SidebarRow(title: label, count: openCount("label:" + label), selected: selection == "label:" + label, icon: {
+                                    Image(systemName: "tag").font(.system(size: 14)).foregroundStyle(Clean.textMuted)
+                                }) { select("label:" + label) }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 12)
+            }
+            .scrollIndicators(.never)
+            Rectangle().fill(Clean.rowDivider).frame(height: 1)
+            SidebarRow(title: "Settings", selected: false, icon: {
+                Image(systemName: "gearshape").font(.system(size: 15)).foregroundStyle(Clean.textSecondary)
+            }) { showSettings = true }
+                .keyboardShortcut(",", modifiers: .command)
+                .padding(.horizontal, 10).padding(.vertical, 8)
+        }
+        .frame(width: sidebarWidth)
+        .background(Clean.sidebar)
+    }
+    /// A quiet "+ Add project" under an empty sidebar group.
+    func sidebarAddRow(_ title: String, action: @escaping () -> Void) -> some View {
+        SidebarRow(title: title, selected: false, icon: {
+            Image(systemName: "plus").font(.system(size: 13, weight: .medium)).foregroundStyle(Clean.textMuted)
+        }, action: action)
+        .foregroundStyle(Clean.textMuted)
+    }
+    #endif
     #if os(iOS)
     /// iPhone: Inbox, Today and Upcoming as tabs, everything else under Browse.
     var tabs: some View {
@@ -998,16 +1381,32 @@ struct WorkspaceView: View {
             NavigationSplitView { sidebar(includeTabLists: true).navigationTitle("").navigationBarTitleDisplayMode(.inline) } detail: { detail() }
         }
         #else
-        NavigationSplitView(columnVisibility: $columns) {
-            sidebar(includeTabLists: true).navigationTitle("")
-                .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 320)
-        } detail: {
+        // Drawn by hand rather than with a split view, so the sidebar runs the full height under the traffic lights
+        // in its own warm color, with no stock selection or toolbar, as in Todoist.
+        HStack(spacing: 0) {
+            if sidebarShown {
+                macSidebar
+                    .overlay(alignment: .trailing) { SidebarResizeHandle(width: $sidebarWidth).offset(x: 4) }
+                    .transition(.move(edge: .leading))
+                Rectangle().fill(Clean.border).frame(width: 1)
+            }
             // Keeps the window from squeezing the tasks out in favor of the sidebar.
-            detail().navigationSplitViewColumnWidth(min: 340, ideal: 760)
+            macDetail.frame(minWidth: 340)
         }
+        .ignoresSafeArea(.container, edges: .top)
         .onGeometryChange(for: Bool.self) { $0.size.width < Self.narrowWidth } action: { isNarrow in
             narrow = isNarrow
-            columns = isNarrow ? .detailOnly : .all
+            sidebarShown = !isNarrow
+        }
+        .task(id: store.allTasks.isEmpty) {
+            // Screenshots: open a list, wait for it to draw, save the window, and quit if asked.
+            guard !store.allTasks.isEmpty else { return }
+            if let list = WindowSnapshot.openList { select(list) }
+            if WindowSnapshot.hidesSidebar { sidebarShown = false }
+            guard let directory = WindowSnapshot.directory else { return }
+            try? await Task.sleep(for: .seconds(2))
+            DeepThinkStub.snapshot(to: directory)
+            if WindowSnapshot.quits { NSApp.terminate(nil) }
         }
         #endif
     }
@@ -1020,7 +1419,9 @@ struct WorkspaceView: View {
             if sizeClass == .compact, let list, !Self.tabLists.contains(list), !["browse", "search"].contains(list), browsePath != [list] { browsePath = [list] }
             #else
             // In a narrow window the sidebar is opened to pick a list, so close it again to show that list.
-            if narrow { columns = .detailOnly }
+            if narrow { withAnimation(.snappy(duration: 0.22)) { sidebarShown = false } }
+            // Search lives on its own page on a Mac, so leaving it clears the words.
+            if list != "search" { search = "" }
             #endif
         }
         #if os(iOS)
@@ -1181,49 +1582,86 @@ struct StuckChipBounds: PreferenceKey {
     static let defaultValue: Anchor<CGRect>? = nil
     static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
 }
-/// Title, description and details of a task row.
+/// Title, description and details of a task row, with where the task lives at the right, as in Todoist.
 struct TaskSummary: View {
     let task: TodoTask
     let today: String
     var plan = PlanMarks()
     /// Reports where the "Pushed N times" chip is, so the row can lay a button over it.
     var marksStuckChip = false
+    /// Shows the task's project, or Inbox, at the right of the details line.
+    var showsPlace = false
+    var place: Project? = nil
+    #if os(macOS)
+    static let titleFont = Font.system(size: 14)
+    static let detailFont = Font.system(size: 12)
+    #else
+    static let titleFont = Font.body
+    static let detailFont = Font.footnote
+    #endif
+    var hasDetails: Bool {
+        task.due_date != nil || task.reminder_minutes != nil || task.snoozedInstant.map { $0 > Date() } == true
+            || !task.checklist.isEmpty || !task.labels.isEmpty || plan.isFinal || task.isStuck
+    }
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 3) {
             if let goal = plan.goalLine { GoalLine(goal: goal) }
-            Text(task.title).font(.body).strikethrough(task.completed).foregroundStyle(task.completed ? Clean.textMuted : Clean.text)
-            if !task.description.isEmpty { Text(task.description).font(.caption).foregroundStyle(Clean.textSecondary).lineLimit(1) }
-            HStack(spacing: 8) {
-                if let due = task.due_date {
-                    Label(DateOnly.date(due).formatted(date: .abbreviated, time: .omitted), systemImage: task.recurrence == nil ? "calendar" : "repeat")
-                        .foregroundStyle(due < today && !task.completed ? Clean.danger : due == today ? Clean.text : Clean.textMuted)
+            Text(task.title).font(Self.titleFont).strikethrough(task.completed).foregroundStyle(task.completed ? Clean.textMuted : Clean.text)
+                .fixedSize(horizontal: false, vertical: true)
+            if !task.description.isEmpty {
+                Text(task.description).font(Self.detailFont).foregroundStyle(Clean.textSecondary).lineLimit(1)
+            }
+            if hasDetails || showsPlace {
+                HStack(spacing: 10) {
+                    if let due = task.due_date, let label = DueText.label(task, today: today) {
+                        Label { Text(label) } icon: { Image(systemName: task.recurrence == nil ? "calendar" : "repeat") }
+                            .labelStyle(.tight)
+                            .foregroundStyle(DueText.color(due, today: today, completed: task.completed))
+                    }
+                    if task.reminder_minutes != nil {
+                        Image(systemName: task.isAlarm ? "alarm" : "bell").foregroundStyle(Clean.textMuted)
+                            .accessibilityLabel(task.isAlarm ? "Alarm set" : "Reminder set")
+                    }
+                    if let snoozed = task.snoozedInstant, snoozed > Date() {
+                        Label(snoozed.formatted(date: .omitted, time: .shortened), systemImage: "zzz").labelStyle(.tight)
+                            .foregroundStyle(Clean.textMuted).accessibilityLabel("Snoozed until \(snoozed.formatted(date: .omitted, time: .shortened))")
+                    }
+                    if !task.checklist.isEmpty {
+                        Label("\(task.checklist.filter { $0.completed }.count)/\(task.checklist.count)", systemImage: "checklist").labelStyle(.tight)
+                            .foregroundStyle(Clean.textMuted)
+                            .accessibilityLabel("\(task.checklist.filter { $0.completed }.count) of \(task.checklist.count) checklist items completed")
+                    }
+                    ForEach(task.labels, id: \.self) { label in
+                        Label(label, systemImage: "tag").labelStyle(.tight).foregroundStyle(Clean.textMuted)
+                    }
+                    if plan.isFinal { Label("Final", systemImage: "flag.checkered").labelStyle(.tight).foregroundStyle(Clean.textSecondary) }
+                    if task.isStuck {
+                        StuckChip(count: task.push_count ?? 0)
+                            .anchorPreference(key: StuckChipBounds.self, value: .bounds) { marksStuckChip ? $0 : nil }
+                    }
+                    if showsPlace {
+                        Spacer(minLength: 8)
+                        ProjectTag(project: place)
+                    }
                 }
-                if let time = task.due_time { Text("\(time) \(task.time_zone)").foregroundStyle(Clean.textMuted) }
-                if task.reminder_minutes != nil {
-                    Image(systemName: task.isAlarm ? "alarm" : "bell").accessibilityLabel(task.isAlarm ? "Alarm set" : "Reminder set")
-                }
-                if let snoozed = task.snoozedInstant, snoozed > Date() {
-                    Label(snoozed.formatted(date: .omitted, time: .shortened), systemImage: "zzz")
-                        .foregroundStyle(Clean.textMuted).accessibilityLabel("Snoozed until \(snoozed.formatted(date: .omitted, time: .shortened))")
-                }
-                if !task.checklist.isEmpty {
-                    Label("\(task.checklist.filter { $0.completed }.count)/\(task.checklist.count)", systemImage: "checklist")
-                        .foregroundStyle(Clean.textMuted)
-                        .accessibilityLabel("\(task.checklist.filter { $0.completed }.count) of \(task.checklist.count) checklist items completed")
-                }
-                if !task.labels.isEmpty { Label(task.labels.joined(separator: " "), systemImage: "tag").foregroundStyle(Clean.textMuted) }
-                if plan.isFinal { Label("Final", systemImage: "flag.checkered").foregroundStyle(Clean.textSecondary) }
-                if task.isStuck {
-                    StuckChip(count: task.push_count ?? 0)
-                        .anchorPreference(key: StuckChipBounds.self, value: .bounds) { marksStuckChip ? $0 : nil }
-                }
-            }.font(.caption)
+                .font(Self.detailFont)
+                .lineLimit(1)
+            }
             if let cue = task.cueText {
-                Label(cue, systemImage: "arrow.turn.down.right").font(.caption).foregroundStyle(Clean.textSecondary).lineLimit(2)
+                Label(cue, systemImage: "arrow.turn.down.right").font(Self.detailFont).foregroundStyle(Clean.textSecondary).lineLimit(2)
                     .accessibilityLabel("Cue: \(cue)")
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
+}
+/// A label with its icon close to its text, as in the details line of a row.
+struct TightLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 3) { configuration.icon; configuration.title }
+    }
+}
+extension LabelStyle where Self == TightLabelStyle {
+    static var tight: TightLabelStyle { TightLabelStyle() }
 }
 /// Right-click and long-press actions for a task, matching the web menu.
 struct TaskMenu: View {
