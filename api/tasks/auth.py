@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 import httpx
 import jwt
 from cryptography.fernet import Fernet
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, Security
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, Security
 from fastapi.responses import RedirectResponse
 from fastapi.security import APIKeyCookie, HTTPBearer
 from pydantic import Field
@@ -31,6 +31,11 @@ SESSION_COOKIE = "tasks_session"
 # subdomain cannot plant or overwrite it. The binding cookie is always Secure; the session cookie is only Secure
 # in production, because development runs over plain HTTP.
 BINDING_COOKIE = "__Host-apple_binding"
+# The Mac app signs in through the web flow, because Apple allows Sign in with Apple in a Mac app only when it
+# comes from the Mac App Store. The app sends the SHA-256 of a secret it keeps; the server remembers it in this
+# cookie and, after Apple, hands the app a one-time code that only that secret can redeem.
+APP_COOKIE = "__Host-apple_app"
+APP_CALLBACK = "com.westley.tasks://signed-in"
 LOCAL_USER = "local-demo"
 SHELL_COOKIE = "pc_session"
 SHELL_AUDIENCE = "personal-command"
@@ -382,13 +387,20 @@ def dev_native(request: Request, db: Session = Depends(get_db)):
     return {"access_token": token, "token_type": "bearer", "expires_at": credential.expires_at}
 
 
+def app_binding(binding, app):
+    return digest(binding + ":" + app) if app else digest(binding)
+
+
 @router.get("/apple/start")
-def apple_start(db: Session = Depends(get_db)):
+def apple_start(
+    app: str | None = Query(None, pattern="^[0-9a-f]{64}$", description="For the Mac app: SHA-256 of its secret"),
+    db: Session = Depends(get_db),
+):
     own_sign_in()
     if not settings.apple_ready:
         raise HTTPException(503, "Sign in with Apple is not configured")
     binding = secrets.token_urlsafe(32)
-    challenge = new_challenge(db, "web", settings.apple_web_client_id, digest(binding))
+    challenge = new_challenge(db, "web-app" if app else "web", settings.apple_web_client_id, app_binding(binding, app))
     query = urlencode(
         {
             "client_id": challenge.client_id,
@@ -402,6 +414,10 @@ def apple_start(db: Session = Depends(get_db)):
     )
     response = RedirectResponse(settings.apple_base_url + "/auth/authorize?" + query)
     response.set_cookie(BINDING_COOKIE, binding, secure=True, httponly=True, samesite="none", max_age=600)
+    if app:
+        response.set_cookie(APP_COOKIE, app, secure=True, httponly=True, samesite="none", max_age=600)
+    else:
+        response.delete_cookie(APP_COOKIE, secure=True, httponly=True, samesite="none")
     return response
 
 
@@ -409,18 +425,53 @@ def apple_start(db: Session = Depends(get_db)):
 async def apple_callback(request: Request, db: Session = Depends(get_db)):
     own_sign_in()
     form = await request.form()
+    app = request.cookies.get(APP_COOKIE, "")
+    binding = app_binding(request.cookies.get(BINDING_COOKIE, ""), app)
     try:
-        challenge = consume(db, str(form.get("state", "")), "web", digest(request.cookies.get(BINDING_COOKIE, "")))
+        challenge = consume(db, str(form.get("state", "")), "web-app" if app else "web", binding)
         claims, tokens = await run_in_threadpool(exchange, str(form.get("code", "")), challenge)
         user = apple_user(db, claims, tokens, challenge.client_id)
-        token, _ = issue(db, user)
-        response = RedirectResponse(settings.public_url, status_code=303)
-        set_session_cookie(response, token)
+        if app:
+            # A one-time code for the app, redeemable only with the secret whose hash started this sign-in.
+            handoff = Challenge(
+                id=secrets.token_urlsafe(32),
+                nonce=secrets.token_urlsafe(16),
+                binding=app,
+                kind="handoff",
+                client_id=user.id,
+                expires_at=now() + timedelta(minutes=2),
+            )
+            db.add(handoff)
+            db.commit()
+            response = RedirectResponse(APP_CALLBACK + "?" + urlencode({"code": handoff.id}), status_code=303)
+        else:
+            token, _ = issue(db, user)
+            response = RedirectResponse(settings.public_url, status_code=303)
+            set_session_cookie(response, token)
     except HTTPException as error:
         reason = "denied" if error.status_code == 403 else "1"
-        response = RedirectResponse(settings.public_url + "/?auth_error=" + reason, status_code=303)
+        target = APP_CALLBACK + "?error=" if app else settings.public_url + "/?auth_error="
+        response = RedirectResponse(target + reason, status_code=303)
     response.delete_cookie(BINDING_COOKIE, secure=True, httponly=True, samesite="none")
+    response.delete_cookie(APP_COOKIE, secure=True, httponly=True, samesite="none")
     return response
+
+
+class AppHandoff(Model):
+    code: str = Field(max_length=100)
+    verifier: str = Field(min_length=32, max_length=200)
+
+
+@router.post("/apple/handoff")
+def app_handoff(data: AppHandoff, db: Session = Depends(get_db)):
+    """Finishes the Mac app's web sign-in: the one-time code from the redirect plus the app's secret."""
+    own_sign_in()
+    challenge = consume(db, data.code, "handoff", digest(data.verifier))
+    user = db.get(User, challenge.client_id)
+    if not user:
+        raise HTTPException(400, "Sign-in expired. Please start again.")
+    token, credential = issue(db, user, "native")
+    return {"access_token": token, "token_type": "bearer", "expires_at": credential.expires_at}
 
 
 class NativeChallenge(Model):
