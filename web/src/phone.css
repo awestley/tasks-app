@@ -71,6 +71,8 @@
   white-space: nowrap;
   opacity: 0;
   transition: opacity 0.15s;
+  /* Only a label: a long one must not take taps meant for the buttons beside it. */
+  pointer-events: none;
 }
 .is-scrolled .phone-bar-title {
   opacity: 1;
@@ -839,4 +841,8 @@
 .phone-head > .space-switch > button {
   height: 32px;
   font-size: 14px;
+}
+/* The goal-set toast shows over the deep think conversation. */
+.is-phone:has(.think-backdrop) .toast {
+  z-index: 70;
 }

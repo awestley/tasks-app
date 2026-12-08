@@ -36,7 +36,6 @@ export function TaskRow({
   const {
     companion,
     phone,
-    planning,
     projects,
     view,
     today,
@@ -51,6 +50,7 @@ export function TaskRow({
     openDetail,
     toggle,
     goToProject,
+    deepThink,
     openMenuAt,
     rowHandlers,
     picked,
@@ -70,7 +70,7 @@ export function TaskRow({
       inGroup !== "search"
     ) &&
     !(view === "upcoming" && inGroup === task.due_date && !task.due_time);
-  const goal = planning && project && isGoal(project) ? project : null;
+  const goal = project && isGoal(project) ? project : null;
   const meta = (
     <span className="task-meta">
       {goal && inGroup === "next" && (
@@ -80,7 +80,7 @@ export function TaskRow({
           {goal.why && <span className="goal-why"> · {goal.why}</span>}
         </span>
       )}
-      {planning && task.cue && !done && (
+      {task.cue && !done && (
         <span className="cue-chip" title="Cue">
           <Signpost size={12} />
           {task.cue}
@@ -92,8 +92,25 @@ export function TaskRow({
           Final
         </span>
       )}
-      {planning && isStuck(task) && (
-        <span className="stuck-chip" title="Due date moved later">
+      {isStuck(task) && !companion && (
+        // Inside the row's button, so a span that acts as one: it opens the unstick conversation.
+        <span
+          className="stuck-chip"
+          role="button"
+          tabIndex={-1}
+          title="Talk it through"
+          onClick={(e) => {
+            e.stopPropagation();
+            deepThink({ kind: "unstick", task_id: task.id });
+          }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <History size={11} />
+          Pushed {task.push_count} times
+        </span>
+      )}
+      {isStuck(task) && companion && (
+        <span className="stuck-chip">
           <History size={11} />
           Pushed {task.push_count} times
         </span>

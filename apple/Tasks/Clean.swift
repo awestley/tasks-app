@@ -28,26 +28,41 @@ enum Clean {
     static let textSecondary = Color(light: "52525b", dark: "b4b4bd")  // text-secondary
     static let textMuted = Color(light: "696972", dark: "9a9aa3")      // text-muted
 
-    /// The one brand hue, for links, progress and promotional actions.
-    static let accent = Color(light: "2563eb", dark: "6b9bff")         // accent
-    static let accentSoft = Color(light: "ecf2fe", dark: "14233f")     // accent-soft: selected rows
+    /// The one brand hue, the red of the book icon: Add task, the selected view, links and progress.
+    static let accent = Color(light: "d1372f", dark: "ff7066")         // accent
+    static let accentSoft = Color(light: "fdeeea", dark: "3b1c19")     // accent-soft: the selected view, selected rows
     static let success = Color(light: "157a3b", dark: "4ade80")        // success: done, live, on
     static let warning = Color(light: "c2410c", dark: "fb923c")        // warning: in progress, new
     static let danger = Color(light: "d32222", dark: "f87171")         // danger: declined, failed
     static let sky = Color(light: "0369a1", dark: "7dd3fc")            // sky: keyboard focus
     static let skySoft = Color(light: "e0f2fe", dark: "0c2a3d")        // sky-soft
 
+    /// The sidebar: a warm paper tone beside the white list, as in Todoist.
+    static let sidebar = Color(light: "fcfaf8", dark: "141414")
+    /// The list beside the sidebar. Dark mode lifts it off pure black so rows and dividers read.
+    static let page = Color(light: "ffffff", dark: "1e1e1e")
+    /// Under the pointer: rows and sidebar items.
+    static let hover = Color(light: "0f0f10", dark: "fafafa").opacity(0.05)
+    /// The hairline between task rows.
+    static let rowDivider = Color(light: "0f0f10", dark: "fafafa").opacity(0.08)
+
+    /// View and date colors, as in Todoist: Inbox blue, Today green, Upcoming purple, All tasks orange.
+    static let blue = Color(light: "246fe0", dark: "5297ff")
+    static let green = Color(light: "058527", dark: "25b84c")
+    static let purple = Color(light: "692fc2", dark: "a970ff")
+    static let orange = Color(light: "ad6200", dark: "ff9a14")
+
     static let radiusSM: CGFloat = 6
     static let radiusMD: CGFloat = 8                                    // buttons, inputs, nav items
     static let radiusLG: CGFloat = 12                                   // cards, rows
     static let radiusXL: CGFloat = 16                                   // modals and large panels
 
-    /// Checkbox color for a task priority: urgent danger, high warning, medium accent.
+    /// Checkbox color for a task priority, as in Todoist: urgent red, high orange, medium blue, normal gray.
     static func priority(_ value: Int) -> Color {
         switch value {
-        case 1: danger
-        case 2: warning
-        case 3: accent
+        case 1: Color(light: "d1453b", dark: "ff7066")
+        case 2: Color(light: "eb8909", dark: "ff9a14")
+        case 3: blue
         default: borderControl
         }
     }

@@ -153,14 +153,15 @@ def test_progress_figures_by_space(client, workspace):
     assert all(item["open_tasks"] == 0 for item in theirs["spaces"])
 
 
-def test_planning_phase_setting(client, workspace):
+def test_planning_setting_is_always_phase_three(client, workspace):
     _, other, _ = workspace
-    assert client.get("/api/v1/planning/settings").json() == {"phase": 0, "updated_at": None}
+    # Apps from 0.5.1 read this to decide what to show; deep think is always on, so they show everything.
+    assert client.get("/api/v1/planning/settings").json() == {"phase": 3, "updated_at": None}
     saved = client.put("/api/v1/planning/settings", json={"phase": 1})
-    assert saved.status_code == 200 and saved.json()["phase"] == 1
-    assert client.get("/api/v1/planning/settings").json()["phase"] == 1
+    assert saved.status_code == 200 and saved.json()["phase"] == 3
+    assert client.get("/api/v1/planning/settings").json()["phase"] == 3
     assert client.put("/api/v1/planning/settings", json={"phase": 4}).status_code == 422
-    assert client.get("/api/v1/planning/settings", headers=other).json()["phase"] == 0
+    assert client.get("/api/v1/planning/settings", headers=other).json()["phase"] == 3
 
 
 def test_agent_credential_is_recorded_as_agent(client, workspace):

@@ -9,14 +9,6 @@ export type AgentAction = {
   ok: boolean;
   result: string;
 };
-export type StuckMode = "split" | "draft" | "time_limit";
-export type StuckProposal = {
-  hard_part: string;
-  steps?: { title: string; effort_minutes: number | null }[] | null;
-  draft?: string | null;
-  minutes?: number | null;
-  cue?: string | null;
-};
 export type AgentRun = {
   id: string;
   status: "queued" | "running" | "done" | "failed";
@@ -24,11 +16,8 @@ export type AgentRun = {
   summary: string;
   actions: AgentAction[];
   error: string | null;
-  /** Flesh out, or one of Stuck's modes. Missing on servers from before Stuck. */
-  mode?: "flesh_out" | StuckMode;
-  proposal?: StuckProposal | null;
-  /** "accepting" only briefly, while an accept is applied. */
-  proposal_status?: "pending" | "accepting" | "accepted" | "rejected" | null;
+  /** Flesh out, or an older Stuck mode. Missing on servers from before Stuck. */
+  mode?: string;
 };
 
 let availability: Promise<{ available: boolean; servers: string[] }> | null =
@@ -63,7 +52,7 @@ export function AgentPanel({
       .then((value) => {
         if (!value.available) return;
         setConfig(value);
-        // Stuck's runs show in its own section.
+        // Runs from the older Stuck modes are not Flesh out's.
         return api<AgentRun[]>(`/tasks/${taskId}/agent-runs`).then((runs) =>
           setRun(runs.find((r) => !r.mode || r.mode === "flesh_out") || null),
         );

@@ -26,7 +26,10 @@ import SwiftUI
                 #endif
         }
         #if os(macOS)
-        .defaultSize(width: 1050, height: 720)
+        .defaultSize(width: 1180, height: 760)
+        // The sidebar and list run up under the traffic lights, as in Todoist, and the empty parts move the window.
+        .windowStyle(.hiddenTitleBar)
+        .windowBackgroundDragBehavior(.enabled)
         #endif
     }
 }

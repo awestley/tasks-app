@@ -417,7 +417,8 @@ class NotificationSettingsIn(Model):
     checkin_time: str | None = Field(
         default=None,
         pattern=r"^([01]\d|2[0-3]):[0-5]\d$",
-        description="Daily check-in time in summary_zone. null turns the check-in off.",
+        description="Ignored. The daily check-in is sent at summary_time.",
+        deprecated=True,
     )
     followups: dict[FollowUpKind, "FollowUpKindIn"] = Field(
         default_factory=dict, description="Turn follow-up kinds on or off, or resume a paused kind."
@@ -429,11 +430,13 @@ class NotificationSettingsOut(Model):
     summary_zone: str
     overdue_minutes: int | None
     time_sensitive_priority: int
-    checkin_time: str | None = None
-    followups: dict[str, "FollowUpKindOut"] = Field(default_factory=dict)
-    followups_active: bool = Field(
-        default=False, description="Whether follow-ups are sent: they start in planning phase 3."
+    checkin_time: str | None = Field(
+        default=None, description="Always null. The daily check-in is sent at summary_time.", deprecated=True
     )
+    followups: dict[str, "FollowUpKindOut"] = Field(
+        default_factory=dict, description="start, stuck and almost. The check-in follows summary_time."
+    )
+    followups_active: bool = Field(default=True, description="Always true: follow-ups are always on.", deprecated=True)
 
 
 class FollowUpKindIn(Model):
