@@ -483,7 +483,7 @@ struct DeepThinkView: View {
             header
             if hasPlan && !twoColumns && session.available == true {
                 PaneSwitch(pane: $pane, planCount: session.addCount, planChanged: session.planChanged)
-                    .padding(.horizontal, 16).padding(.bottom, 10)
+                    .padding(.horizontal, 20)
             }
             Rectangle().fill(Clean.border).frame(height: 1)
             content
@@ -517,57 +517,35 @@ struct DeepThinkView: View {
 
     // MARK: Header
 
+    /// One quiet line: the target, then what it is, the stage and the space in muted text, and close.
     var header: some View {
         HStack(alignment: .center, spacing: 12) {
-            Image(systemName: target.kind == .checkin ? "sun.horizon" : "target")
-                .font(.title3).foregroundStyle(project.map { Color(hex: $0.color) } ?? Clean.textSecondary)
-                .frame(width: 28, height: 28)
-                .background(Clean.subtle, in: RoundedRectangle(cornerRadius: Clean.radiusMD, style: .continuous))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 8) {
-                    Text(targetName.isEmpty ? "Deep think" : "Deep think: \(targetName)")
-                        .font(.headline).foregroundStyle(Clean.text).lineLimit(1)
-                        .accessibilityAddTraits(.isHeader)
-                    if let space {
-                        Label(space.name, systemImage: space.symbol)
-                            .font(.caption.weight(.medium)).foregroundStyle(Clean.textMuted)
-                            .labelStyle(.titleAndIcon).imageScale(.small)
-                            .padding(.horizontal, 7).padding(.vertical, 2)
-                            .background(Clean.subtle, in: Capsule())
-                            .fixedSize()
-                    }
-                }
-                if target.kind == .plan, session.available == true { stageLine }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(targetName.isEmpty ? "Deep think" : targetName)
+                    .font(.headline).foregroundStyle(Clean.text).lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                Text(subtitle).font(.caption).foregroundStyle(Clean.textMuted).lineLimit(1)
+                    .accessibilityIdentifier("deep-think-stage")
             }
             Spacer(minLength: 8)
             Button { dismiss() } label: {
-                Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Clean.textSecondary)
-                    .frame(width: 28, height: 28).background(Clean.muted, in: Circle()).contentShape(Circle())
+                Image(systemName: "xmark").font(.system(size: 15, weight: .medium)).foregroundStyle(Clean.textSecondary)
+                    .frame(width: 32, height: 32).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .keyboardShortcut(.cancelAction)
             .accessibilityLabel("Close")
         }
-        .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 12)
+        .padding(.leading, 20).padding(.trailing, 12).padding(.vertical, 12)
     }
-    /// Done, Why, Obstacle, Steps, First step: the current stage in normal text and the rest muted.
-    var stageLine: some View {
-        let current = conversation?.stage
-        return HStack(spacing: 6) {
-            ForEach(Array(Self.stages.enumerated()), id: \.offset) { index, stage in
-                if index > 0 {
-                    Image(systemName: "chevron.compact.right").font(.caption2).foregroundStyle(Clean.borderStrong)
-                }
-                Text(stage.1)
-                    .font(.caption.weight(stage.0 == current ? .semibold : .regular))
-                    .foregroundStyle(stage.0 == current ? Clean.text : Clean.textMuted)
-            }
+    /// "Deep think · Steps · Personal": the stage only in a plan conversation, the space only when there is one.
+    var subtitle: String {
+        var parts = ["Deep think"]
+        if target.kind == .plan, session.available == true, let stage = Self.stages.first(where: { $0.0 == conversation?.stage }) {
+            parts.append(stage.1)
         }
-        .lineLimit(1)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Self.stages.first { $0.0 == current }.map { "Stage: \($0.1)" } ?? "Stages")
-        .accessibilityIdentifier("deep-think-stage")
+        if let space { parts.append(space.name) }
+        return parts.joined(separator: " · ")
     }
 
     // MARK: Layout
@@ -749,7 +727,7 @@ struct DeepThinkView: View {
                 .accessibilityIdentifier("plan-empty")
             } else {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
+                    VStack(alignment: .leading, spacing: 20) {
                         if let final = session.finalItem {
                             PlanSection(title: "Done when") { PlanItemRow(session: session, item: final, isNext: false) }
                         }
@@ -760,11 +738,17 @@ struct DeepThinkView: View {
                         }
                         if !session.later.isEmpty {
                             PlanSection(title: "Later") {
-                                ForEach(session.later) { item in PlanItemRow(session: session, item: item, isNext: false) }
+                                ForEach(session.later) { item in
+                                    if item.kind == "milestone" {
+                                        MilestoneRow(session: session, item: item)
+                                    } else {
+                                        PlanItemRow(session: session, item: item, isNext: false)
+                                    }
+                                }
                             }
                         }
                     }
-                    .padding(18)
+                    .padding(.horizontal, 20).padding(.vertical, 16)
                 }
                 // Once everything is in the list, the column keeps the plan and drops the button.
                 if session.items.contains(where: { $0.task_id == nil && $0.kind != "milestone" }) {
@@ -781,8 +765,8 @@ struct DeepThinkView: View {
                         .disabled(session.addCount == 0 || session.applying)
                         .accessibilityIdentifier("plan-add")
                     }
-                    // The same inset as the plan above, so the button lines up with the cards.
-                    .padding(.horizontal, 18).padding(.vertical, 16)
+                    // The same inset as the plan above, so the button lines up with the rows.
+                    .padding(.horizontal, 20).padding(.vertical, 14)
                     .background(Clean.surface)
                     .overlay(alignment: .top) { Rectangle().fill(Clean.border).frame(height: 1) }
                 }
@@ -795,47 +779,48 @@ struct DeepThinkView: View {
 
 // MARK: - Pieces
 
-/// Conversation and Plan (N) on iPhone, drawn like the space switch. A dot marks a plan that changed unseen.
+/// Conversation and Plan (N) on iPhone, as two text tabs with an underline. A dot marks a plan that changed unseen.
 private struct PaneSwitch: View {
     @Binding var pane: DeepThinkView.Pane
     let planCount: Int
     let planChanged: Bool
-    @Namespace private var segment
+    @Namespace private var underline
+    var planTitle: String { planCount > 0 ? "Plan (\(planCount))" : "Plan" }
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 24) {
             option(.conversation, "Conversation")
-            option(.plan, planCount > 0 ? "Plan (\(planCount))" : "Plan")
+            option(.plan, planTitle)
+            Spacer()
         }
         .animation(.snappy(duration: 0.2), value: pane)
-        .padding(2)
-        .frame(minHeight: 34)
-        .background(Clean.track, in: Capsule())
         .accessibilityRepresentation {
             Picker("View", selection: $pane) {
                 Text("Conversation").tag(DeepThinkView.Pane.conversation)
-                Text(planCount > 0 ? "Plan (\(planCount))" : "Plan").tag(DeepThinkView.Pane.plan)
+                Text(planTitle).tag(DeepThinkView.Pane.plan)
             }.pickerStyle(.segmented)
         }
     }
     func option(_ value: DeepThinkView.Pane, _ title: String) -> some View {
         let selected = value == pane
         return Button { pane = value } label: {
-            HStack(spacing: 6) {
-                Text(title)
-                if value == .plan && planChanged && !selected {
-                    Circle().fill(Clean.accent).frame(width: 6, height: 6).accessibilityLabel("Changed")
+            VStack(spacing: 8) {
+                HStack(spacing: 5) {
+                    Text(title)
+                    if value == .plan && planChanged && !selected {
+                        Circle().fill(Clean.accent).frame(width: 6, height: 6).accessibilityLabel("Changed")
+                    }
+                }
+                .font(.subheadline.weight(selected ? .semibold : .regular))
+                .foregroundStyle(selected ? Clean.text : Clean.textMuted)
+                ZStack {
+                    Color.clear.frame(height: 2)
+                    if selected {
+                        Capsule().fill(Clean.text).frame(height: 2).matchedGeometryEffect(id: "line", in: underline)
+                    }
                 }
             }
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(selected ? Clean.text : Clean.textSecondary)
-            .frame(maxWidth: .infinity, minHeight: 30)
-            .background {
-                if selected {
-                    Capsule().fill(Clean.raised).shadow(color: .black.opacity(0.14), radius: 1, y: 1)
-                        .matchedGeometryEffect(id: "selected", in: segment)
-                }
-            }
-            .contentShape(Capsule())
+            .fixedSize()
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -1041,96 +1026,121 @@ private struct PlanSection<Content: View>: View {
     let title: String
     @ViewBuilder let content: Content
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title.uppercased()).font(.caption2.weight(.semibold)).tracking(0.6).foregroundStyle(Clean.textMuted)
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Clean.textSecondary)
+                .padding(.bottom, 2)
                 .accessibilityAddTraits(.isHeader)
             content
         }
     }
 }
 
-/// An item of the plan: include box, editable title, cue and effort guess, and remove.
+/// A step or the final task, drawn like a task row: include circle, editable title, and one quiet line with
+/// Next, the cue and the effort guess. Remove is in the row's menu, and on a Mac also on hover.
 private struct PlanItemRow: View {
     @ObservedObject var session: DeepThinkSession
     let item: PlanItem
     let isNext: Bool
+    @State private var hovering = false
     var included: Bool { session.included(item) }
+    var added: Bool { !session.pending(item) }
     var titleBinding: Binding<String> {
         Binding(get: { session.title(item) }, set: { session.titles[item.id] = $0 })
     }
-    var added: Bool { !session.pending(item) }
+    /// Next, Added or Edited, then the cue and the effort guess, in one line that wraps.
+    var meta: Text? {
+        var parts: [Text] = []
+        if added {
+            parts.append(Text("Added").foregroundStyle(Clean.success))
+        } else if isNext {
+            parts.append(Text("Next").fontWeight(.semibold).foregroundStyle(Clean.accent))
+        }
+        if session.edited(item) && !added { parts.append(Text("Edited")) }
+        if let cue = item.cue?.trimmingCharacters(in: .whitespacesAndNewlines), !cue.isEmpty { parts.append(Text(cue)) }
+        if let minutes = item.effort_minutes { parts.append(Text("about \(Self.effort(minutes)) (guess)")) }
+        guard let first = parts.first else { return nil }
+        return parts.dropFirst().reduce(first) { Text("\($0)  ·  \($1)") }
+    }
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            if added {
-                Image(systemName: "checkmark.circle.fill").font(.body).foregroundStyle(Clean.textMuted)
-                    .frame(width: 20, height: 22).accessibilityHidden(true)
-            } else {
-                Button { session.toggle(item) } label: {
-                    Image(systemName: included ? "checkmark.square.fill" : "square")
-                        .font(.body).foregroundStyle(included ? Clean.inverse : Clean.borderControl)
-                        .frame(width: 20, height: 22)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(included ? "Leave out \(session.title(item))" : "Include \(session.title(item))")
-            }
-            VStack(alignment: .leading, spacing: 5) {
-                if isNext || added || session.edited(item) {
-                    HStack(spacing: 6) {
-                        if isNext { tag("Next", Clean.accent, Clean.accentSoft) }
-                        if added { tag("Added", Clean.success, Clean.success.opacity(0.12)) }
-                        if session.edited(item) && !added { tag("Edited", Clean.textSecondary, Clean.muted) }
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Group {
+                if added {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Clean.textMuted).accessibilityHidden(true)
+                } else {
+                    Button { session.toggle(item) } label: {
+                        Image(systemName: included ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(included ? Clean.inverse : Clean.borderControl)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(included ? "Leave out \(session.title(item))" : "Include \(session.title(item))")
                 }
+            }
+            .font(.title3)
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if item.kind == "final" {
                         Image(systemName: "flag.checkered").font(.subheadline).foregroundStyle(Clean.textSecondary)
                     }
                     if added {
-                        Text(item.title).font(.body).foregroundStyle(Clean.textSecondary)
+                        Text(item.title).font(.body).foregroundStyle(Clean.textMuted)
                     } else {
                         TextField("Title", text: titleBinding, axis: .vertical)
                             .textFieldStyle(.plain)
-                            .font(item.kind == "milestone" ? .subheadline : .body)
-                            .foregroundStyle(included ? (item.kind == "milestone" ? Clean.textSecondary : Clean.text) : Clean.textMuted)
-                            .strikethrough(!included)
+                            .font(.body)
+                            .foregroundStyle(included ? Clean.text : Clean.textMuted)
+                            .strikethrough(!included, color: Clean.textMuted)
                             .accessibilityLabel("Title")
                     }
                 }
-                if item.kind != "milestone", let cue = item.cue?.trimmingCharacters(in: .whitespacesAndNewlines), !cue.isEmpty {
-                    Label(cue, systemImage: "arrow.turn.down.right")
-                        .font(.caption).foregroundStyle(Clean.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if item.kind != "milestone", let minutes = item.effort_minutes {
-                    Text("about \(Self.effort(minutes)) (guess)").font(.caption).foregroundStyle(Clean.textMuted)
+                if let meta {
+                    meta.font(.caption).foregroundStyle(Clean.textMuted).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            #if os(macOS)
             if !added {
-                Button { session.remove(item) } label: {
-                    Image(systemName: "xmark").font(.caption.weight(.semibold)).foregroundStyle(Clean.textMuted)
-                        .frame(width: 22, height: 22).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Remove \(session.title(item))")
+                Button { session.remove(item) } label: { Image(systemName: "xmark").font(.caption).foregroundStyle(Clean.textMuted) }
+                    .buttonStyle(.plain).opacity(hovering ? 1 : 0)
+                    .accessibilityLabel("Remove \(session.title(item))")
+            }
+            #endif
+        }
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .contextMenu {
+            if !added {
+                Button(role: .destructive) { session.remove(item) } label: { Label("Remove", systemImage: "trash") }
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, item.kind == "milestone" ? 8 : 11)
-        .background(Clean.surface, in: RoundedRectangle(cornerRadius: Clean.radiusLG, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Clean.radiusLG, style: .continuous).stroke(isNext && included ? Clean.borderStrong : Clean.border))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("plan-item")
-    }
-    func tag(_ text: String, _ color: Color, _ fill: Color) -> some View {
-        Text(text).font(.caption2.weight(.semibold)).foregroundStyle(color)
-            .padding(.horizontal, 6).padding(.vertical, 1)
-            .background(fill, in: Capsule())
+        .accessibilityAction(named: "Remove") { if !added { session.remove(item) } }
     }
     /// "20 min", "1 hr", "1 hr 30 min".
     static func effort(_ minutes: Int) -> String {
         guard minutes >= 60 else { return "\(minutes) min" }
         let hours = minutes / 60, rest = minutes % 60
         return rest == 0 ? "\(hours) hr" : "\(hours) hr \(rest) min"
+    }
+}
+
+/// A later milestone: coarse and undated, so a plain line without controls. Remove is in its menu.
+private struct MilestoneRow: View {
+    @ObservedObject var session: DeepThinkSession
+    let item: PlanItem
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Circle().fill(Clean.borderStrong).frame(width: 5, height: 5).frame(width: 22)
+            Text(session.title(item)).font(.subheadline).foregroundStyle(Clean.textSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 5)
+        .contentShape(Rectangle())
+        .contextMenu {
+            Button(role: .destructive) { session.remove(item) } label: { Label("Remove", systemImage: "trash") }
+        }
+        .accessibilityAction(named: "Remove") { session.remove(item) }
     }
 }
 

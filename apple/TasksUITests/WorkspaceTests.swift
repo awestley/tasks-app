@@ -576,8 +576,9 @@ final class WorkspaceTests: XCTestCase {
         // The Plan: final task, three steps, two milestones; four tasks to add.
         let planTab = app.buttons["Plan (4)"]
         if planTab.exists { planTab.tap() }
-        XCTAssertTrue(app.staticTexts["Next"].waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertTrue(app.staticTexts["about 20 min (guess)"].exists, app.debugDescription)
+        // The first step's quiet line: Next, its cue and the effort guess.
+        let nextLine = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Next", "about 20 min (guess)")).firstMatch
+        XCTAssertTrue(nextLine.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(app.staticTexts["New goal in Personal"].exists || app.staticTexts["Adds to \(projectName)"].exists, app.debugDescription)
         shot("Deep think plan")
         app.buttons["Leave out Download the bank statements"].tap()
@@ -585,7 +586,7 @@ final class WorkspaceTests: XCTestCase {
         app.buttons["Add 3 tasks"].tap()
         XCTAssertTrue(app.staticTexts["\(projectName): goal set"].waitForExistence(timeout: 10), app.debugDescription)
         // Added items stay in the Plan, and the conversation stays open with a closing message.
-        XCTAssertTrue(app.staticTexts["Added"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Added")).firstMatch.waitForExistence(timeout: 5), app.debugDescription)
         if app.buttons["Conversation"].exists { app.buttons["Conversation"].tap() }
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "The tasks are in")).firstMatch.waitForExistence(timeout: 5), app.debugDescription)
         shot("Deep think plan added")
