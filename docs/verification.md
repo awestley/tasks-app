@@ -344,3 +344,11 @@ Added Phase 3 follow-ups: start checks, stuck, almost done and a daily check-in,
 Not verified: the Apple changes were not run, the iOS settings UI test was not run, live Web Push and APNs delivery of the new categories and actions (APNs credentials are not set up), how many buttons each browser shows, and the web settings layout in a browser. The Apple settings screen saves `checkin_time` and every kind's on/off from its loaded copy, so a stale screen can undo a change made on another device, as it already can for the summary settings. Several follow-ups of one kind sent at the same moment count separately toward the pause.
 
 Not verified: removal of stray app copies (none existed), removal of real older archives (none existed), and `scripts/start.sh` calling the script end to end.
+
+## Stale app copies in Spotlight, December 8, 2026
+
+Spotlight still listed four Tasks apps after the first cleanup: the installed app, an old Debug build in the main checkout's `apple/DerivedData`, and two iOS Simulator builds (shown as broken icons) in `apple/DerivedData-iOS` and Xcode's own DerivedData. The first script skipped DerivedData folders and the main checkout. Now build folders are named `*.noindex` so Spotlight skips them, the script removes old-named build folders everywhere, Xcode's Tasks DerivedData, and every other Tasks app copy that Spotlight or LaunchServices knows about, and a build phase on both app targets runs it after every build.
+
+Verified on the owner's Mac: the real run freed 800 MB and removed eight stale LaunchServices records. Afterwards `mdfind` lists only `~/Applications/Tasks.app` and the two 0.3.0 (122) archives, which Spotlight did not show as apps before either. A macOS Debug build with `xcodebuild` into `apple/DerivedData.noindex` ran the build phase, the background cleanup finished after the build and kept the new build, and the new `Tasks.app` did not appear in `mdfind`.
+
+Not verified: the build phase from the Xcode app itself, during an archive, or in CI (it exits when `CI` is set); the iOS Simulator build path through `start.sh` and `test-ios.sh`; and the Launchpad view itself, which was checked through `mdfind` only. The release worktree is still marked to keep its builds, so its four registered app copies remain until the mark is removed.

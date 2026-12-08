@@ -78,8 +78,9 @@ if $build; then
   step "Removing old builds"
   rm -rf web/dist web/test-results web/tsconfig.tsbuildinfo
   if $build_apple; then
-    # DerivedData-macOS is an older location that nothing uses now.
-    rm -rf apple/DerivedData apple/DerivedData-iOS apple/DerivedData-macOS
+    # The names without .noindex are older locations that Spotlight indexed.
+    rm -rf apple/DerivedData.noindex apple/DerivedData-iOS.noindex \
+      apple/DerivedData apple/DerivedData-iOS apple/DerivedData-macOS
   fi
 fi
 
@@ -102,12 +103,12 @@ if $build_apple; then
   step "Building the macOS and iOS apps"
   xcodegen generate --spec apple/project.yml --quiet
   # The macOS app's entitlements need a development certificate, so it builds unsigned for now.
-  xcode_build macOS -scheme Tasks-macOS -derivedDataPath apple/DerivedData CODE_SIGNING_ALLOWED=NO
+  xcode_build macOS -scheme Tasks-macOS -derivedDataPath apple/DerivedData.noindex CODE_SIGNING_ALLOWED=NO
   # Ad hoc signing lets the Simulator app use the Keychain.
   xcode_build iOS -scheme Tasks-iOS -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-    -derivedDataPath apple/DerivedData-iOS CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-
-  echo "macOS app: apple/DerivedData/Build/Products/Debug/Tasks.app"
-  echo "iOS Simulator app: apple/DerivedData-iOS/Build/Products/Debug-iphonesimulator/Tasks.app"
+    -derivedDataPath apple/DerivedData-iOS.noindex CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-
+  echo "macOS app: apple/DerivedData.noindex/Build/Products/Debug/Tasks.app"
+  echo "iOS Simulator app: apple/DerivedData-iOS.noindex/Build/Products/Debug-iphonesimulator/Tasks.app"
 fi
 
 if $build; then

@@ -3,7 +3,7 @@
 # sign for the team (see below).
 #
 #   scripts/apple-release.sh ios   # archive the iPhone app and upload it to TestFlight
-#   scripts/apple-release.sh mac   # a Developer ID signed Tasks.app and zip in apple/build/release
+#   scripts/apple-release.sh mac   # a Developer ID signed Tasks.app and zip in apple/build.noindex/release
 #   scripts/apple-release.sh all   # both
 #
 # Signing is automatic (-allowProvisioningUpdates): Xcode registers the bundle
@@ -54,8 +54,8 @@ team=${DEVELOPMENT_TEAM:-56G4XNC8NZ}
 bundle=${TASKS_BUNDLE_ID:-com.westley.tasks}
 version=$(sed -n "s/^ *MARKETING_VERSION: '\(.*\)'/\1/p" apple/project.yml)
 build=$(git rev-list --count HEAD)
-out=apple/build/release
-derived=apple/build/DerivedData-release
+out=apple/build.noindex/release
+derived=apple/build.noindex/DerivedData-release
 mkdir -p "$out"
 
 xcodegen generate --spec apple/project.yml --quiet
