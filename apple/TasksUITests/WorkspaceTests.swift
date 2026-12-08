@@ -326,13 +326,10 @@ final class WorkspaceTests: XCTestCase {
 
         // Each heading has its own add row, which files the item under it.
         app.buttons["Add item to Clothes"].tap()
-        let title = app.textFields["Task title, e.g. Order pizza Friday afternoon"]
+        let title = app.textViews["composerTitle"]
         XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription)
         title.tap(); title.typeText(item)
-        let save = app.buttons["Save"]
-        // Save waits for the title to be read for dates.
-        for _ in 0..<20 where !save.isEnabled { try await Task.sleep(for: .milliseconds(250)) }
-        save.tap()
+        app.buttons["composerSubmit"].tap()
         XCTAssertTrue(title.waitForNonExistence(timeout: 10), app.debugDescription)
         let saved = try await task(titled: item)
         let created = try XCTUnwrap(saved, "The item was not saved")
@@ -403,14 +400,17 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(app.buttons["Add task"].waitForExistence(timeout: 15), app.debugDescription)
         dismissSavePassword(app)
         app.buttons["Add task"].tap()
-        let field = app.textFields["Task title, e.g. Order pizza Friday afternoon"]
+        let field = app.textViews["composerTitle"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap(); field.typeText(taskTitle + " Friday afternoon")
-        XCTAssertTrue(app.buttons["Use details and edit"].waitForExistence(timeout: 10), app.debugDescription)
-        app.buttons["Use details and edit"].tap()
-        XCTAssertEqual(field.value as? String, taskTitle)
-        app.buttons["Save"].tap()
-        XCTAssertTrue(app.buttons["Add task"].waitForExistence(timeout: 10), app.debugDescription)
+        // The words read from the name are highlighted, and the name is saved without them.
+        XCTAssertTrue(app.buttons["composerKeepText"].waitForExistence(timeout: 10), app.debugDescription)
+        let composer = XCTAttachment(screenshot: app.screenshot())
+        composer.name = "Composer with detected details"
+        composer.lifetime = .keepAlways
+        add(composer)
+        app.buttons["composerSubmit"].tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 10), app.debugDescription)
         let tasks = try await request("/api/v1/tasks?limit=200") as! [[String:Any]]
         let task = try XCTUnwrap(tasks.first { $0["title"] as? String == taskTitle })
         XCTAssertEqual(task["due_time"] as? String, "15:00")

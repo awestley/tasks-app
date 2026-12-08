@@ -414,3 +414,13 @@ The Mac window is drawn by hand instead of with a split view (`apple/Tasks/MainW
 - `testListKeepsCheckedItemsUntilUncheckAll` passed on a dedicated simulator, including Add heading and the sign-in card with the hosted server prefilled.
 
 Not verified: clicking a task to open the detail sheet, hover buttons beyond one capture where the pointer happened to rest on a row, Command-N, Command-F and Control-Command-S on the Mac (no input control was available), the first-run sign-in card on the Mac, and the full iOS UI test suite.
+
+## Add task composer on macOS and iOS, December 8, 2026
+
+The add task sheet on Mac and iPhone was a stock settings form. It is now a composer like the web's quick add: a large name field, a description line, chips for date, priority, reminder (once there is a time), labels and checklist, and the project and heading in the footer. The server's reading of the name fills the chips as you type, and the words it picked out are tinted in the name itself, as in Todoist (the date in its chip's color, priority red, labels purple, projects blue, reminders orange). The name is a platform text view (`NameField.swift`) so the tints stay under the right words when the name wraps; a tint drawn behind a SwiftUI field drifted on the second line. "Keep text as typed" saves the name as written. Empty checklist items are dropped instead of blocking the save. The edit form it replaced was no longer used: existing tasks open in the task view.
+
+- macOS and iOS Simulator builds on a Mac with Xcode 27.
+- The Mac app, driven by hand against a backend on current `dev` with a temporary database, in light and dark appearance: the name has focus when the sheet opens; "Eat chips tomorrow at 7am p1 @snacks !10m before and then call the plumber about the kitchen sink" wrapped onto two lines with the five detected phrases tinted in place, and saved as "Eat chips and then call the plumber about the kitchen sink" for tomorrow at 7:00 with priority 1, a 10 minute reminder and the label; checklist items take focus when added and Return adds the next one; Escape closes the sheet; the date popover's quick choices, calendar, time and repeat.
+- iPhone UI tests on a dedicated simulator: `testQuickEntryAndPersistence` (light and dark) and `testListKeepsCheckedItemsUntilUncheckAll` passed. The quick entry test attaches a screenshot of the composer; a run with a name long enough to wrap showed the tints in place.
+
+Not verified: iPad, and Dynamic Type sizes other than the default.
