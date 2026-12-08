@@ -187,8 +187,6 @@ def harness(workspace, monkeypatch):
     monkeypatch.setattr(agent, "open_sessions", sessions)
     fake = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(tool_runner=tool_runner)))
     monkeypatch.setattr(agent, "client", lambda: fake)
-    # Until planning is always on, the plan routes need phase 1.
-    assert client.put("/api/v1/planning/settings", json={"phase": 3}).status_code == 200
     return SimpleNamespace(client=client, other=other, session=session, state=state)
 
 

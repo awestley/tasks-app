@@ -973,42 +973,37 @@ def notification_preferences(db, user):
     )
 
 
-def settings_out(db, user, row):
-    states = {kind: followups.kind_state(row, kind) for kind in followups.KINDS}
+def settings_out(row):
+    states = {kind: followups.kind_state(row, kind) for kind in followups.TOGGLED}
     return NotificationSettingsOut(
         summary_time=row.summary_time,
         summary_zone=row.summary_zone,
         overdue_minutes=row.overdue_minutes,
         time_sensitive_priority=row.time_sensitive_priority,
-        checkin_time=row.checkin_time,
         followups={
             kind: {"on": state["on"], "paused": bool(state["paused_at"]), "paused_at": state["paused_at"]}
             for kind, state in states.items()
         },
-        followups_active=followups.active(db, user.id),
     )
 
 
 @api.get("/notifications/settings", response_model=NotificationSettingsOut, tags=["Push"])
 def notification_settings(user=Depends(authenticate), db: Session = Depends(get_db)):
-    return settings_out(db, user, notification_preferences(db, user))
+    return settings_out(notification_preferences(db, user))
 
 
 @api.put("/notifications/settings", response_model=NotificationSettingsOut, tags=["Push"])
 def save_notification_settings(data: NotificationSettingsIn, user=Depends(authenticate), db: Session = Depends(get_db)):
-    """Follow-ups (start checks, stuck, almost done, daily check-in) are on by default and are sent from planning
-    phase 3. A kind pauses after 3 in a row go unanswered; send {"paused": false} for it to resume. Changing the
-    check-in time also resumes check-ins."""
+    """summary_time is the daily check-in, which also gives the day's counts; null turns it off. Start checks,
+    stuck and almost done are on by default. One pauses after 3 in a row go unanswered; send {"paused": false}
+    for it to resume. checkin_time and followups.checkin are accepted and ignored."""
     row = notification_preferences(db, user)
-    given = data.model_fields_set
     for name in ("summary_time", "summary_zone", "overdue_minutes", "time_sensitive_priority"):
         setattr(row, name, getattr(data, name))
     instant = now()
-    if "checkin_time" in given:
-        if data.checkin_time != row.checkin_time:
-            followups.set_kind_state(row, "checkin", paused_at=None, resumed_at=followups.iso(instant), asked=False)
-        row.checkin_time = data.checkin_time
     for kind, change in data.followups.items():
+        if kind not in followups.TOGGLED:
+            continue
         if "on" in change.model_fields_set:
             followups.set_kind_state(row, kind, on=change.on)
         if change.paused is False and followups.kind_state(row, kind)["paused_at"]:
@@ -1016,7 +1011,7 @@ def save_notification_settings(data: NotificationSettingsIn, user=Depends(authen
     row.updated_at = instant
     db.add(row)
     db.commit()
-    return settings_out(db, user, row)
+    return settings_out(row)
 
 
 @api.get("/followups", response_model=list[FollowUpOut], tags=["Push"])

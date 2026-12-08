@@ -1334,7 +1334,7 @@
           "Progress"
         ],
         "summary": "Planning Settings",
-        "description": "Which deep think phase is on. Phases turn on in order, so one number covers them all.",
+        "description": "Always phase 3: goals, deep think, the everyday views and follow-ups are on for everyone. Kept for apps\nthat still read it (0.5.1 and earlier), so they show everything.",
         "operationId": "planning_settings_api_v1_planning_settings_get",
         "responses": {
           "200": {
@@ -1348,6 +1348,7 @@
             }
           }
         },
+        "deprecated": true,
         "security": [
           {
             "HTTPBearer": []
@@ -1362,7 +1363,7 @@
           "Progress"
         ],
         "summary": "Save Planning Settings",
-        "description": "Set the deep think phase. A lower number turns off every phase above it; nothing stored is removed.",
+        "description": "Accepted and ignored: there is nothing to turn on or off. Answers phase 3.",
         "operationId": "save_planning_settings_api_v1_planning_settings_put",
         "requestBody": {
           "content": {
@@ -1396,6 +1397,7 @@
             }
           }
         },
+        "deprecated": true,
         "security": [
           {
             "HTTPBearer": []
@@ -3932,7 +3934,7 @@
           "Push"
         ],
         "summary": "Save Notification Settings",
-        "description": "Follow-ups (start checks, stuck, almost done, daily check-in) are on by default and are sent from planning\nphase 3. A kind pauses after 3 in a row go unanswered; send {\"paused\": false} for it to resume. Changing the\ncheck-in time also resumes check-ins.",
+        "description": "summary_time is the daily check-in, which also gives the day's counts; null turns it off. Start checks,\nstuck and almost done are on by default. One pauses after 3 in a row go unanswered; send {\"paused\": false}\nfor it to resume. checkin_time and followups.checkin are accepted and ignored.",
         "operationId": "save_notification_settings_api_v1_notifications_settings_put",
         "requestBody": {
           "content": {
@@ -6258,7 +6260,8 @@
               }
             ],
             "title": "Checkin Time",
-            "description": "Daily check-in time in summary_zone. null turns the check-in off."
+            "description": "Ignored. The daily check-in is sent at summary_time.",
+            "deprecated": true
           },
           "followups": {
             "additionalProperties": {
@@ -6322,20 +6325,24 @@
                 "type": "null"
               }
             ],
-            "title": "Checkin Time"
+            "title": "Checkin Time",
+            "description": "Always null. The daily check-in is sent at summary_time.",
+            "deprecated": true
           },
           "followups": {
             "additionalProperties": {
               "$ref": "#/components/schemas/FollowUpKindOut"
             },
             "type": "object",
-            "title": "Followups"
+            "title": "Followups",
+            "description": "start, stuck and almost. The check-in follows summary_time."
           },
           "followups_active": {
             "type": "boolean",
             "title": "Followups Active",
-            "description": "Whether follow-ups are sent: they start in planning phase 3.",
-            "default": false
+            "description": "Always true: follow-ups are always on.",
+            "default": true,
+            "deprecated": true
           }
         },
         "additionalProperties": false,

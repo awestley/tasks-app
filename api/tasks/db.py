@@ -236,11 +236,11 @@ class TaskEvent(Base):
 
 
 class PlanningSettings(Base):
-    """How far into the deep think rollout the owner has gone. Phases turn on in order."""
+    """No longer read: deep think is always on and GET /planning/settings answers phase 3. Kept so the table and
+    its rows survive without a migration."""
 
     __tablename__ = "planning_settings"
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
-    # 0: event log only. 1: goals and deep think over MCP. 2: the everyday apps show plans. 3: follow-ups.
     phase: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 

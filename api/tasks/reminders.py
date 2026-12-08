@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import time
-from datetime import date, timedelta
+from datetime import timedelta
 
 from sqlalchemy import and_, delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
@@ -21,15 +21,15 @@ from .db import (
     now,
     uid,
 )
-from .notify import TASK_KINDS, summary_message, sync_message, task_message
+from .notify import TASK_KINDS, sync_message, task_message
 from .push import DeliveryError, apns_ready, armed_value, reminder_tag, send_push, web_ready
-from .scheduling import local_today, notification_instants, reminder_instant, summary_instant
+from .scheduling import notification_instants, reminder_instant
 
 log = logging.getLogger(__name__)
 PURGE_INTERVAL_SECONDS = 3600
 DELIVERY_RETENTION = timedelta(days=30)
-# Task notifications can arrive up to a day late after an outage. A summary is only useful close to its time.
-LATENESS = {"summary": timedelta(hours=2), **{kind: followups.LATENESS for kind in followups.KINDS}}
+# Task notifications can arrive up to a day late after an outage. A follow-up is only useful close to its time.
+LATENESS = {kind: followups.LATENESS for kind in followups.KINDS}
 DEFAULT_LATENESS = timedelta(days=1)
 
 
@@ -122,10 +122,8 @@ def current_message(db, delivery, endpoint, instant):
         return sync_message(delivery.key.split(":")[1])
     preferences = db.get(NotificationSettings, endpoint.user_id)
     if delivery.kind == "summary":
-        day = date.fromisoformat(delivery.key.split(":")[1])
-        if summary_instant(preferences, day) != delivery.scheduled_for:
-            return None
-        return summary_message(db, endpoint.user_id, preferences, instant)
+        # The morning summary is now the daily check-in. A summary queued before that change is not sent too.
+        return None
     if delivery.kind in followups.KINDS:
         row = followups.find(db, endpoint.user_id, delivery.key)
         return followups.build(db, row, preferences, instant) if row else None
@@ -201,17 +199,6 @@ def tick(session_factory=SessionLocal, instant=None):
                     if endpoint.created_at > due or armed(endpoint, task, kind, due):
                         continue
                     enqueue(db, endpoint, kind, task.id, due, instant)
-        for user_id, settings in preferences.items():
-            if not settings.summary_time:
-                continue
-            today = local_today(instant, settings.summary_zone)
-            for day in (today - timedelta(days=1), today):
-                due = summary_instant(settings, day)
-                if due is None or not instant - LATENESS["summary"] <= due <= instant or settings.updated_at > due:
-                    continue
-                for endpoint in endpoints(user_id):
-                    if endpoint.created_at <= due:
-                        enqueue(db, endpoint, "summary", None, due, instant, key=f"summary:{day.isoformat()}")
         db.commit()
         ids = db.scalars(
             select(ReminderDelivery.id)
