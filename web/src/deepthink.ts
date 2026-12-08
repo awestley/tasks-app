@@ -152,10 +152,7 @@ export function batch(draft: PlanDraft, edits: ItemEdits) {
   const steps = draft.items.filter(
     (i) => i.kind === "step" && included(i, edits),
   );
-  const order = ["", ...steps.map((s) => s.milestone ?? "").filter(Boolean)];
-  const first = order.find((name) =>
-    steps.some((s) => (s.milestone ?? "") === name),
-  );
+  const first = currentMilestone(steps);
   const now = steps
     .filter((s) => (s.milestone ?? "") === first)
     .slice(0, MAX_APPLY_STEPS);
@@ -165,22 +162,50 @@ export function batch(draft: PlanDraft, edits: ItemEdits) {
   return final ? [...now, final] : now;
 }
 
-/** The Plan column's sections, in order: Done when, Next steps, Later. */
+/** The milestone whose steps an apply writes now, as the server picks it: steps without one come first. */
+function currentMilestone(steps: PlanItem[]) {
+  const order = ["", ...steps.map((s) => s.milestone ?? "").filter(Boolean)];
+  return order.find((name) => steps.some((s) => (s.milestone ?? "") === name));
+}
+
+/**
+ * The Plan column's sections, in order: Done when, Next steps, Later. Next steps are the steps of the
+ * milestone the next apply writes (unchecked ones stay in place), and Next marks the first one it writes.
+ */
 export function planSections(draft: PlanDraft, edits: ItemEdits) {
   const shown = draft.items.filter((i) => visible(i, edits));
   const final = shown.find((i) => i.kind === "final") ?? null;
   const steps = shown.filter((i) => i.kind === "step");
-  // Steps of the first milestone are the next steps; steps of later ones wait with the milestones.
-  const firstMilestone = steps.find((s) => !s.task_id)?.milestone ?? null;
+  const open = steps.filter((s) => !s.task_id);
+  const now = currentMilestone(open.filter((s) => included(s, edits)));
+  const milestone = now ?? currentMilestone(open) ?? "";
   const next = steps.filter(
-    (s) => s.task_id || (s.milestone ?? null) === firstMilestone,
+    (s) => s.task_id || (s.milestone ?? "") === milestone,
   );
   const later = shown.filter(
     (i) => i.kind === "milestone" || (i.kind === "step" && !next.includes(i)),
   );
-  const nextId = next.find((s) => included(s, edits))?.id ?? null;
+  const nextId = batch(draft, edits).find((i) => i.kind === "step")?.id ?? null;
   return { final, next, later, nextId };
 }
+
+/**
+ * Edits a plan starts with: a goal that already has an open final task keeps it, so the draft's final
+ * item starts unchecked (the server refuses a second one).
+ */
+export function startingEdits(draft: PlanDraft, hasOpenFinal: boolean) {
+  const edits: ItemEdits = {};
+  if (hasOpenFinal)
+    for (const i of draft.items)
+      if (i.kind === "final" && !i.task_id) edits[i.id] = { include: false };
+  return edits;
+}
+
+/** Plan edits survive closing the drawer: kept per draft until the page reloads. */
+const kept = new Map<string, ItemEdits>();
+export const keptEdits = (draftId: string) => kept.get(draftId);
+export const keepEdits = (draftId: string, edits: ItemEdits) =>
+  kept.set(draftId, edits);
 
 /** How many tasks "Add N tasks" writes. */
 export const addCount = (draft: PlanDraft, edits: ItemEdits) =>
@@ -202,11 +227,9 @@ export function applyBody(draft: PlanDraft, edits: ItemEdits) {
           }
         : { item_id: item.id, decision: "accept" as const };
     });
-  const { nextId } = planSections(draft, edits);
-  const written = new Set(batch(draft, edits).map((i) => i.id));
   return {
     decisions,
-    next_item_id: nextId && written.has(nextId) ? nextId : null,
+    next_item_id: planSections(draft, edits).nextId,
   };
 }
 

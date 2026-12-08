@@ -8,6 +8,7 @@ import {
   latestAsk,
   openFor,
   planSections,
+  startingEdits,
   readThinkParam,
   startBody,
   type Conversation,
@@ -74,6 +75,41 @@ test("Add N counts the included final task and next steps, never milestones", ()
   assert.equal(addCount(plan, { [a.id]: { include: false } }), 2);
   assert.equal(addCount(plan, { [b.id]: { removed: true } }), 2);
   assert.equal(addCount(plan, { [m.id]: { include: false } }), 3);
+});
+
+test("Next steps follow the steps the server writes", () => {
+  // Steps without a milestone are written first, whatever the order.
+  const a1 = item({ milestone: "M1" });
+  const c1 = item();
+  let sections = planSections(draft([a1, c1]), {});
+  assert.deepEqual(sections.next, [c1]);
+  assert.equal(sections.nextId, c1.id);
+  // Unchecking a step keeps it in place; unchecking all of a milestone moves on to the next one.
+  const b1 = item({ milestone: "M1" });
+  const m2 = item({ milestone: "M2" });
+  const plan = draft([a1, b1, m2]);
+  sections = planSections(plan, { [a1.id]: { include: false } });
+  assert.deepEqual(sections.next, [a1, b1]);
+  assert.equal(sections.nextId, b1.id);
+  const none = { [a1.id]: { include: false }, [b1.id]: { include: false } };
+  sections = planSections(plan, none);
+  assert.deepEqual(sections.next, [m2]);
+  assert.equal(sections.nextId, m2.id);
+  assert.equal(applyBody(plan, none).next_item_id, m2.id);
+});
+
+test("a goal with an open final task keeps it: the draft's final starts unchecked", () => {
+  const final = item({ kind: "final" });
+  const a = item();
+  const plan = draft([final, a]);
+  assert.deepEqual(startingEdits(plan, false), {});
+  const edits = startingEdits(plan, true);
+  assert.deepEqual(edits, { [final.id]: { include: false } });
+  assert.equal(addCount(plan, edits), 1);
+  assert.deepEqual(applyBody(plan, edits).decisions[0], {
+    item_id: final.id,
+    decision: "reject",
+  });
 });
 
 test("the first included step is Next", () => {

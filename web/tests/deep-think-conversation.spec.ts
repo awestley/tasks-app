@@ -94,6 +94,12 @@ async function fakeAssistant(
     if (parts[0] === "plans") {
       if (method === "POST" && parts[2] === "apply") {
         applied.push(request.postDataJSON());
+        // The server ends a plan conversation with a short closing message once its plan is applied.
+        for (const conv of convs.values())
+          if (conv.draft_id === "d1")
+            say(conv, {
+              text: "The plan is in your list. You can close this.",
+            });
         return json(route, {
           draft: options.draft,
           project: { id: "p-goal", name: "Taxes 2026" },
@@ -356,6 +362,14 @@ test.describe("deep think conversation", () => {
     await expect(plan.locator(".think-edited")).toHaveCount(1);
     await plan.getByRole("button", { name: "Remove Review and sign" }).click();
     await expect(plan).not.toContainText("Review and sign");
+    // Closing keeps the plan as edited.
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+    await page.getByRole("button", { name: "Resume deep think" }).click();
+    await expect(
+      plan.getByRole("button", { name: "Add 3 tasks" }),
+    ).toBeVisible();
+    await expect(plan).not.toContainText("Review and sign");
 
     await plan.getByRole("button", { name: "Add 3 tasks" }).click();
     await expect(page.locator(".toast")).toContainText(
@@ -378,8 +392,11 @@ test.describe("deep think conversation", () => {
         next_item_id: "i1",
       },
     ]);
-    // The conversation stays on screen, closed, until it is closed here.
-    await expect(panel.locator(".think-closed")).toBeVisible();
+    // The conversation stays open with a closing message; written items show as added.
+    await expect(panel).toContainText(
+      "The plan is in your list. You can close this.",
+    );
+    await expect(panel.getByLabel("Message")).toBeVisible();
     await panel.getByRole("button", { name: "Close deep think" }).click();
     await expect(panel).toBeHidden();
     expect(errors).toEqual([]);

@@ -31,10 +31,13 @@ import {
   included,
   isEdited,
   isThinking,
+  keepEdits,
+  keptEdits,
   latestAsk,
   planSections,
   STAGES,
   startBody,
+  startingEdits,
   trackConversation,
   type Conversation,
   type ItemEdits,
@@ -47,6 +50,14 @@ import * as S from "./store";
 import { recordingName, recordingType, voiceError } from "./voice";
 
 const NOT_SET_UP = "Deep think needs the assistant set up on the server.";
+
+/** A goal that already has an open final task keeps it. */
+function hasOpenFinal(projectId: string | null) {
+  if (!projectId) return false;
+  const { projects, tasks } = S.getState();
+  const final = projects.find((p) => p.id === projectId)?.final_task_id;
+  return !!final && tasks.some((t) => t.id === final && !t.completed);
+}
 
 export function DeepThink({
   target,
@@ -108,44 +119,74 @@ export function DeepThink({
     };
   }, [target.kind, target.project_id, target.task_id]);
 
-  // While the assistant works, ask about once a second.
+  // While the assistant works, ask about once a second: the next ask only after an answer, so answers
+  // never arrive out of order. Not while a message is still being sent, whose answer says thinking.
+  const [sending, setSending] = useState(false);
   const thinking = isThinking(conv);
   useEffect(() => {
-    if (!thinking || !conv) return;
-    const timer = setInterval(async () => {
+    if (!thinking || sending || !conv) return;
+    let alive = true;
+    let failures = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
       try {
         const next = await api<Conversation>(`/conversations/${conv.id}`);
+        if (!alive) return;
+        failures = 0;
+        setError("");
         setConv(next);
         if (next.status !== "thinking") {
           trackConversation(next);
           // A direct change shows in the lists at once.
           if (next.messages.some((m) => m.changes?.length)) S.refreshSoon();
+          return;
         }
       } catch (e) {
-        setError((e as Error).message);
+        if (!alive) return;
+        // Gone, or a few failures in a row: stop asking and say why.
+        if ((e as APIError).status === 404 || ++failures >= 5) {
+          setError((e as Error).message);
+          return;
+        }
       }
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [thinking, conv?.id]);
+      timer = setTimeout(poll, 1000);
+    };
+    timer = setTimeout(poll, 1000);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [thinking, sending, conv?.id]);
 
-  // The Plan column follows the draft the conversation keeps up to date.
+  // The Plan column follows the draft the conversation keeps up to date. Edits made here are kept per
+  // draft, so closing and reopening the drawer keeps them.
   useEffect(() => {
     if (!conv?.draft_id) return;
     api<PlanDraft>(`/plans/${conv.draft_id}`).then(
       (next) => {
         setDraft(next);
-        // Edits to items that are gone no longer matter.
-        setEdits((current) =>
-          Object.fromEntries(
-            Object.entries(current).filter(([id]) =>
+        setEdits((current) => {
+          const base =
+            draftIdRef.current === next.id
+              ? current
+              : (keptEdits(next.id) ??
+                startingEdits(next, hasOpenFinal(next.project_id)));
+          draftIdRef.current = next.id;
+          // Edits to items that are gone no longer matter.
+          return Object.fromEntries(
+            Object.entries(base).filter(([id]) =>
               next.items.some((i) => i.id === id),
             ),
-          ),
-        );
+          );
+        });
       },
       (e) => setError((e as Error).message),
     );
   }, [conv?.draft_id, conv?.updated_at]);
+  const draftIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (draft) keepEdits(draft.id, edits);
+  }, [draft?.id, edits]);
   useEffect(() => {
     const key = draftKey(draft);
     if (key && key !== seenDraft.current && seenDraft.current && tab !== "plan")
@@ -155,7 +196,7 @@ export function DeepThink({
 
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented) {
+      if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) {
         e.preventDefault();
         close();
       }
@@ -174,6 +215,7 @@ export function DeepThink({
       created_at: new Date().toISOString(),
     };
     // Shown at once, with the typing indicator, while the server takes it.
+    setSending(true);
     setConv({
       ...conv,
       status: "thinking",
@@ -190,6 +232,8 @@ export function DeepThink({
       setConv(conv);
       setError((e as Error).message);
       return false;
+    } finally {
+      setSending(false);
     }
   }
   async function undo(changeId: string) {
@@ -227,15 +271,11 @@ export function DeepThink({
       setEdits({});
       await S.refresh();
       setDraft(await api<PlanDraft>(`/plans/${draft.id}`));
-      // The plan is in the list; the conversation ends with it and can be closed.
-      const closed = await api<Conversation>(
-        `/conversations/${conv.id}/close`,
-        "POST",
-      ).catch(() => null);
-      if (closed) {
-        setConv(closed);
-        trackConversation(closed);
-      }
+      // The conversation stays open; the server adds its short closing message.
+      const latest = await api<Conversation>(`/conversations/${conv.id}`).catch(
+        () => null,
+      );
+      if (latest) setConv(latest);
       setTab("conversation");
     } catch (e) {
       setError((e as Error).message);
@@ -897,7 +937,8 @@ function TitleField({
       onChange={(e) => change(e.target.value.replace(/\n/g, " "))}
       onBlur={(e) => done(e.target.value)}
       onKeyDown={(e) => {
-        if (e.key === "Enter") {
+        // Enter and Escape finish the edit; Escape does not close the drawer here.
+        if (e.key === "Enter" || e.key === "Escape") {
           e.preventDefault();
           e.currentTarget.blur();
         }
