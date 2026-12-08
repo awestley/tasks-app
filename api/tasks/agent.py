@@ -229,23 +229,30 @@ async def open_sessions(tasks_token: str):
         yield sessions
 
 
-async def collect_tools(sessions, record, read_only=False):
+async def collect_tools(sessions, record, read_only=False, allowed=None, wrap=None):
     """Wrap every allowed MCP tool so its calls are recorded on the run. With read_only, only tools marked
-    read-only are offered."""
+    read-only are offered. allowed, a set of tool names, replaces the usual rules: exactly those tools of this
+    app's own server are offered, destructive ones included. wrap(name, arguments, call) runs around each call,
+    so a caller can check or record it."""
     tools, seen = [], set()
     blocked = blocked_tools()
     for server, session in sessions:
         listing = await session.list_tools()
         for tool in listing.tools:
             hints = tool.annotations
-            if tool.name in blocked or tool.name in seen or (hints and hints.destructiveHint):
+            if tool.name in seen:
+                continue
+            if allowed is not None:
+                if server != "tasks" or tool.name not in allowed:
+                    continue
+            elif tool.name in blocked or (hints and hints.destructiveHint):
                 continue
             if read_only and not (hints and hints.readOnlyHint):
                 continue
             seen.add(tool.name)
 
             def make(server=server, session=session, name=tool.name):
-                async def call(**arguments):
+                async def invoke(arguments):
                     try:
                         result = await session.call_tool(name=name, arguments=arguments)
                     except Exception as error:
@@ -254,6 +261,11 @@ async def collect_tools(sessions, record, read_only=False):
                     text = " ".join(getattr(block, "text", "") for block in result.content)
                     record(server, name, arguments, not result.isError, text)
                     return _convert_tool_result(result)
+
+                async def call(**arguments):
+                    if wrap is None:
+                        return await invoke(arguments)
+                    return await wrap(name, arguments, lambda: invoke(arguments))
 
                 return call
 

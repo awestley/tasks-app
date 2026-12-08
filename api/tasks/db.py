@@ -270,6 +270,69 @@ class PlanDraft(Base):
     status: Mapped[str] = mapped_column(String(10), default="open", server_default="open")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     applied_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # The task a deep think conversation started from. A plan's item "task" is that task, moved into the new goal
+    # instead of written again; an unstick split writes its first step onto it.
+    task_id: Mapped[str | None] = mapped_column(String(36))
+
+
+class Conversation(Base):
+    """A deep think conversation in the apps: plan a goal, unstick a task, or the daily check-in."""
+
+    __tablename__ = "conversations"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # plan, unstick or checkin.
+    kind: Mapped[str] = mapped_column(String(10))
+    # thinking, your_turn, closed or failed.
+    status: Mapped[str] = mapped_column(String(10), default="your_turn")
+    error: Mapped[str | None] = mapped_column(String(500))
+    title: Mapped[str] = mapped_column(String(500))
+    # Null for the check-in, which covers both spaces.
+    space: Mapped[str | None] = mapped_column(String(10))
+    # The target, without foreign keys so the record survives a deleted task or project.
+    project_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    task_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    # Plan conversations: done, why, obstacle, steps, first_step or review.
+    stage: Mapped[str | None] = mapped_column(String(12))
+    draft_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class ConversationMessage(Base):
+    __tablename__ = "conversation_messages"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer)
+    # assistant or you.
+    role: Mapped[str] = mapped_column(String(10))
+    text: Mapped[str] = mapped_column(Text)
+    # Quick replies; shown under the latest assistant message only.
+    choices: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
+    # A 0 to 10 confidence question.
+    scale: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    copy_text: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class ConversationChange(Base):
+    """A direct change a conversation made to one task, with the task (and its goal fields) before and after, so
+    Undo can put back exactly what changed."""
+
+    __tablename__ = "conversation_changes"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id", ondelete="CASCADE"), index=True)
+    # The assistant message that reports it; null while its turn is still running.
+    message_id: Mapped[str | None] = mapped_column(String(36))
+    # The task changed, or for a goal's own state, the project.
+    task_id: Mapped[str | None] = mapped_column(String(36))
+    project_id: Mapped[str | None] = mapped_column(String(36))
+    summary: Mapped[str] = mapped_column(String(500))
+    # Null before means the task was created; null after means it was deleted.
+    before: Mapped[dict | None] = mapped_column(JSON)
+    after: Mapped[dict | None] = mapped_column(JSON)
+    undone: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
 class FollowUp(Base):

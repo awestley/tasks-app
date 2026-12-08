@@ -25,6 +25,7 @@ Source map:
 - `api/tasks/links.py`, `refs.py`: links to other apps' items by `pc://` reference.
 - `api/tasks/contract.py`, `events.py`, `search.py`: the Personal Command app contract: manifest, resolve, search, references (including stored links) and the live event stream.
 - `api/tasks/agent.py`: the Flesh out agent, an MCP client of this server and of configured servers such as Notebook.
+- `api/tasks/conversations.py`: deep think conversations (plan, unstick, daily check-in). Each turn runs the same agent machinery with a fixed set of this server's tools, ends with a structured reply, keeps the plan as a plan draft, and records every direct change with the task before and after so it can be undone.
 - `web/docs`, `web/src/docs.ts`: API reference page at `/docs`, a bundled Swagger UI reading `/api/v1/openapi.json`.
 - `web/src`: React app, API client, responsive styles. `style.css` is written with Glassive's variable names, which the shell and embeds share; `clean.css` holds the Clean design tokens (light and dark) and `clean-bridge.css` gives the Glassive names Clean values.
 - `apple/Tasks`: SwiftUI app, API client, observable store and Keychain storage. `Clean.swift` mirrors the Clean color tokens for the native apps. `TaskDetail.swift` is the task view: content on the left, details on the right, saving as you edit.
