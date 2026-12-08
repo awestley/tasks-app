@@ -794,7 +794,21 @@ struct WorkspaceView: View {
                     }.buttonStyle(.plain).disabled(store.busy).accessibilityLabel(task.completed ? "Restore \(task.title)" : "Complete \(task.title)")
                     Button {
                         if !modifiedClick(task) { editor = TaskEditorSelection(task: task) }
-                    } label: { TaskSummary(task: task, today: today, plan: plan, stuck: { deepThink = .unstick(task) }) }.buttonStyle(.plain)
+                    } label: { TaskSummary(task: task, today: today, plan: plan, marksStuckChip: true) }.buttonStyle(.plain)
+                }
+                // The chip sits inside the row's button, which would take its taps, so a button of its own lies over it.
+                .overlayPreferenceValue(StuckChipBounds.self) { anchor in
+                    if let anchor {
+                        GeometryReader { proxy in
+                            let rect = proxy[anchor]
+                            Button { deepThink = .unstick(task) } label: { Color.clear.contentShape(Capsule()) }
+                                .buttonStyle(.plain)
+                                .frame(width: rect.width, height: rect.height)
+                                .position(x: rect.midX, y: rect.midY)
+                                .accessibilityLabel("Talk it through")
+                                .accessibilityIdentifier("stuck-chip")
+                        }
+                    }
                 }
             }
         }.padding(.vertical, 6)
@@ -1162,13 +1176,18 @@ struct PlanMarks {
     var goalLine: Project?
     var isFinal = false
 }
+/// Where a row's stuck chip is drawn.
+struct StuckChipBounds: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
+}
 /// Title, description and details of a task row.
 struct TaskSummary: View {
     let task: TodoTask
     let today: String
     var plan = PlanMarks()
-    /// Opens the unstick conversation from the "Pushed N times" chip.
-    var stuck: (() -> Void)? = nil
+    /// Reports where the "Pushed N times" chip is, so the row can lay a button over it.
+    var marksStuckChip = false
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             if let goal = plan.goalLine { GoalLine(goal: goal) }
@@ -1195,11 +1214,8 @@ struct TaskSummary: View {
                 if !task.labels.isEmpty { Label(task.labels.joined(separator: " "), systemImage: "tag").foregroundStyle(Clean.textMuted) }
                 if plan.isFinal { Label("Final", systemImage: "flag.checkered").foregroundStyle(Clean.textSecondary) }
                 if task.isStuck {
-                    // Takes the tap before the row's own button, which opens the task.
                     StuckChip(count: task.push_count ?? 0)
-                        .contentShape(Capsule())
-                        .highPriorityGesture(TapGesture().onEnded { stuck?() }, including: stuck == nil ? .subviews : .all)
-                        .accessibilityIdentifier("stuck-chip")
+                        .anchorPreference(key: StuckChipBounds.self, value: .bounds) { marksStuckChip ? $0 : nil }
                 }
             }.font(.caption)
             if let cue = task.cueText {

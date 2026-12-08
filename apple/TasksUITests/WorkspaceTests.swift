@@ -536,7 +536,8 @@ final class WorkspaceTests: XCTestCase {
         }
         _ = try await request("/auth/logout", method: "POST")
         let appearance = ProcessInfo.processInfo.environment["TASKS_TEST_APPEARANCE"] ?? "light"
-        let app = try await signedInApp(arguments: ["-deep-think-stub", "-appearance", appearance])
+        // Flags go last: a flag followed by another argument takes that argument as its value.
+        let app = try await signedInApp(arguments: ["-appearance", appearance, "-deep-think-stub", "YES"])
         func shot(_ name: String) {
             let attachment = XCTAttachment(screenshot: app.screenshot())
             attachment.name = "\(name) (\(appearance))"; attachment.lifetime = .keepAlways; add(attachment)
