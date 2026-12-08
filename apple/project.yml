@@ -7,7 +7,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: '5.0'
-    MARKETING_VERSION: '0.3.0'
+    MARKETING_VERSION: '0.4.0'
     CURRENT_PROJECT_VERSION: '1'
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: 56G4XNC8NZ
@@ -74,15 +74,11 @@ targets:
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
         INFOPLIST_KEY_NSMicrophoneUsageDescription: The microphone is used to add tasks by voice.
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Speech is transcribed on this device to add tasks by voice.
-    entitlements:
-      path: macOS.entitlements
-      properties:
-        com.apple.developer.aps-environment: $(APNS_ENVIRONMENT)
-        com.apple.developer.applesignin: [Default]
-        com.apple.developer.usernotifications.time-sensitive: true
-        com.apple.security.app-sandbox: true
-        com.apple.security.device.audio-input: true
-        com.apple.security.network.client: true
+        # The entitlements are kept by hand in apple/macOS.entitlements, not generated,
+        # so scripts/apple-release.sh mac can point this at a copy without Sign in with
+        # Apple, which Developer ID apps cannot have.
+        TASKS_MACOS_ENTITLEMENTS: macOS.entitlements
+        CODE_SIGN_ENTITLEMENTS: $(TASKS_MACOS_ENTITLEMENTS)
   # Adds the task's App Intents entity to each pushed reminder, so Siri can act on it.
   Tasks-NotificationService-iOS:
     type: app-extension

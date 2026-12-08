@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from sqlalchemy import and_, delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
+from . import followups
 from .db import (
     Challenge,
     Credential,
@@ -22,13 +23,13 @@ from .db import (
 )
 from .notify import TASK_KINDS, summary_message, sync_message, task_message
 from .push import DeliveryError, apns_ready, armed_value, reminder_tag, send_push, web_ready
-from .scheduling import local_today, notification_instants, summary_instant
+from .scheduling import local_today, notification_instants, reminder_instant, summary_instant
 
 log = logging.getLogger(__name__)
 PURGE_INTERVAL_SECONDS = 3600
 DELIVERY_RETENTION = timedelta(days=30)
 # Task notifications can arrive up to a day late after an outage. A summary is only useful close to its time.
-LATENESS = {"summary": timedelta(hours=2)}
+LATENESS = {"summary": timedelta(hours=2), **{kind: followups.LATENESS for kind in followups.KINDS}}
 DEFAULT_LATENESS = timedelta(days=1)
 
 
@@ -125,12 +126,21 @@ def current_message(db, delivery, endpoint, instant):
         if summary_instant(preferences, day) != delivery.scheduled_for:
             return None
         return summary_message(db, endpoint.user_id, preferences, instant)
+    if delivery.kind in followups.KINDS:
+        row = followups.find(db, endpoint.user_id, delivery.key)
+        return followups.build(db, row, preferences, instant) if row else None
     task = db.get(Task, delivery.task_id) if delivery.task_id else None
     if not task or (delivery.kind, delivery.scheduled_for) not in notification_instants(task, preferences):
         return None
     if armed(endpoint, task, delivery.kind, delivery.scheduled_for):
         return None
     return task_message(db, task, delivery.kind, preferences, instant)
+
+
+def stands_in(db, delivery):
+    """Whether a follow-up was sent instead of the task's reminder, so it replaces the browser's own reminder."""
+    task = db.get(Task, delivery.task_id) if delivery.task_id else None
+    return bool(task) and reminder_instant(task) == delivery.scheduled_for
 
 
 def tick(session_factory=SessionLocal, instant=None):
@@ -148,6 +158,22 @@ def tick(session_factory=SessionLocal, instant=None):
                 ]
             return devices[user_id]
 
+        # Follow-ups first: one that falls on a task's reminder time is sent instead of that reminder.
+        covered = set()
+        users = set(db.scalars(select(PushSubscription.user_id).distinct()))
+        for user_id in users:
+            if not endpoints(user_id):
+                continue
+            if user_id not in preferences:
+                preferences[user_id] = NotificationSettings(
+                    user_id=user_id, summary_zone="UTC", time_sensitive_priority=1
+                )
+            pending, also = followups.due_followups(db, user_id, preferences[user_id], instant)
+            covered |= also
+            for row in pending:
+                for endpoint in endpoints(user_id):
+                    if endpoint.created_at <= row.scheduled_for:
+                        enqueue(db, endpoint, row.kind, row.task_id, row.scheduled_for, instant, key=row.key)
         # Reminders are at most 7 days before the due time, follow-ups at most 4 hours after it, delivery at most
         # 1 day late, and a time zone moves a date by at most 1 day. Nothing outside this range can be due.
         window = (instant - timedelta(days=2)).date(), (instant + timedelta(days=8)).date()
@@ -167,6 +193,8 @@ def tick(session_factory=SessionLocal, instant=None):
                     continue
                 # A task saved after this time was already late when it was scheduled, so it was never due.
                 if task.updated_at > due:
+                    continue
+                if kind == "reminder" and (task.id, due) in covered:
                     continue
                 for endpoint in endpoints(task.user_id):
                     # A device enabled later does not receive what came due before it existed.
@@ -221,10 +249,14 @@ def tick(session_factory=SessionLocal, instant=None):
                 continue
             try:
                 # A reminder shares its tag with the web app's own reminder (web/src/reminders.ts), so it shows once.
-                tag = reminder_tag(delivery.task_id, delivery.scheduled_for) if delivery.kind == "reminder" else None
+                tag = None
+                if delivery.kind == "reminder" or (delivery.kind in ("start", "stuck") and stands_in(db, delivery)):
+                    tag = reminder_tag(delivery.task_id, delivery.scheduled_for)
                 send_push(endpoint, message, delivery_id, tag)
                 delivery.status = "sent"
                 delivery.error = None
+                if delivery.kind in followups.KINDS:
+                    followups.mark_sent(db, endpoint.user_id, delivery.key, instant)
             except DeliveryError as error:
                 delivery.error = f"Provider HTTP {error.status}"
                 if error.invalid:

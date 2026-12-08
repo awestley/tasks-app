@@ -65,7 +65,9 @@ extension Store {
         struct Batch: Encodable { let tasks: [TaskDraft] }
         struct Result: Decodable { let index: Int; let ok: Bool; let error: String? }
         struct Outcome: Decodable { let results: [Result] }
-        let outcome: Outcome = try await api.request("/api/v1/tasks/create", method: "POST", body: JSONEncoder().encode(Batch(tasks: drafts)))
+        var client = api
+        client.client = "voice"
+        let outcome: Outcome = try await client.request("/api/v1/tasks/create", method: "POST", body: JSONEncoder().encode(Batch(tasks: drafts)))
         try await refresh()
         let failures = outcome.results.filter { !$0.ok && drafts.indices.contains($0.index) }
         return (Set(failures.compactMap { drafts[$0.index].id }), failures.first?.error)

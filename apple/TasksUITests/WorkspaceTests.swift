@@ -469,9 +469,60 @@ final class WorkspaceTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(300))
         }
         XCTAssertEqual(saved["summary_time"] as? String, "08:00")
+        // The daily check-in starts at 17:00 when turned on.
+        let checkin = app.switches.matching(NSPredicate(format: "identifier == %@ OR label == %@", "followUpCheckin", "Daily check-in")).firstMatch
+        if !checkin.exists || !checkin.isHittable { app.swipeUp() }
+        XCTAssertTrue(checkin.waitForExistence(timeout: 5), app.debugDescription)
+        let checkinSwitch = checkin.switches.firstMatch
+        (checkinSwitch.exists ? checkinSwitch : checkin).tap()
+        for _ in 0..<10 {
+            saved = try await request("/api/v1/notifications/settings") as! [String: Any]
+            if saved["checkin_time"] as? String != nil { break }
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        XCTAssertEqual(saved["checkin_time"] as? String, "17:00")
         let remove = app.buttons["Remove local session"]
-        if !remove.exists || !remove.isHittable { app.swipeDown() }
+        for _ in 0..<3 where !remove.exists || !remove.isHittable { app.swipeDown() }
         remove.tap()
         XCTAssertTrue(app.textFields["Your server URL"].waitForExistence(timeout: 5))
+    }
+    /// Phase 2 of deep think: a goal's next step leads Today with its goal line, waiting tasks stay out of Today,
+    /// and completing the step says what moved and what is next.
+    @MainActor func testGoalNextStepLeadsTodayAndCompletionSaysWhatIsNext() async throws {
+        let today = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate])
+        _ = try await request("/auth/dev", method: "POST")
+        let before = (try? await request("/api/v1/planning/settings") as? [String: Any])?["phase"] as? Int ?? 0
+        _ = try await request("/api/v1/planning/settings", method: "PUT", body: ["phase": 2])
+        // Put the phase back even when an assertion stops the test. tearDown deletes the test's tasks.
+        addTeardownBlock { _ = try? await self.request("/api/v1/planning/settings", method: "PUT", body: ["phase": before]) }
+        let goalName = "\(taskTitle) goal"
+        let project = try await request("/api/v1/projects", method: "POST", body: ["name": goalName, "color": "#2563eb", "space": "personal"]) as! [String: Any]
+        let projectID = try XCTUnwrap(project["id"] as? String)
+        addTeardownBlock { _ = try? await self.request("/api/v1/projects/\(projectID)", method: "DELETE") }
+        let step = try await request("/api/v1/tasks", method: "POST", body: ["title": "\(taskTitle) draft the outline", "project_id": projectID]) as! [String: Any]
+        let final = try await request("/api/v1/tasks", method: "POST", body: ["title": "\(taskTitle) send the report", "project_id": projectID]) as! [String: Any]
+        _ = try await request("/api/v1/tasks", method: "POST", body: ["title": "\(taskTitle) hear back", "due_date": today, "labels": ["waiting"], "space": "personal"])
+        _ = try await request("/api/v1/projects/\(projectID)", method: "PATCH", body: [
+            "state": "active", "outcome": "The report is sent", "why": "So the client can decide", "final_task_id": final["id"] as! String, "next_task_id": step["id"] as! String])
+        // The app signs in with a session of its own.
+        _ = try await request("/auth/logout", method: "POST")
+        let app = try await signedInApp()
+        if app.buttons["Personal"].exists { app.buttons["Personal"].tap() }
+        if app.tabBars.buttons["Today"].exists { app.tabBars.buttons["Today"].tap() }
+
+        XCTAssertTrue(app.staticTexts["Next steps"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.buttons["Complete \(taskTitle) draft the outline"].exists, app.debugDescription)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Goal \(goalName), So the client can decide")).firstMatch.exists, app.debugDescription)
+        XCTAssertFalse(app.buttons["Complete \(taskTitle) hear back"].exists, "A waiting task should stay out of Today")
+        XCTAssertTrue(app.buttons["waiting-in-today"].exists, app.debugDescription)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Next steps in Today"; screenshot.lifetime = .keepAlways; add(screenshot)
+
+        app.buttons["Complete \(taskTitle) draft the outline"].tap()
+        let line = app.staticTexts["\(goalName): 1 of 2 done. Next: \(taskTitle) send the report"]
+        XCTAssertTrue(line.waitForExistence(timeout: 10), app.debugDescription)
+        // The final task is now the next step.
+        XCTAssertTrue(app.buttons["Complete \(taskTitle) send the report"].waitForExistence(timeout: 10), app.debugDescription)
+
     }
 }

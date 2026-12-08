@@ -9,13 +9,17 @@ import {
   Keyboard,
   LogOut,
   MonitorSmartphone,
+  Target,
   X,
   CircleAlert,
+  SunMoon,
 } from "lucide-react";
 import {
   api,
   kindOf,
   spaceOf,
+  type GoalState,
+  type Project,
   type ProjectKind,
   type Profile,
   type Session,
@@ -26,7 +30,8 @@ import { LinksEditor } from "./LinksEditor";
 import { SpaceSwitch } from "./SpaceSwitch";
 import { PushSettings } from "./PushSettings";
 import { autoReminder, setAutoReminder } from "./reminders";
-import { flush } from "./store";
+import { appearance, setAppearance, type Appearance } from "./appearance";
+import { flush, setPlanning, useStore } from "./store";
 import { reminderChoices } from "./ui";
 
 export function Modal({
@@ -138,23 +143,36 @@ export function ProjectEditor({
   project,
   kind: newKind = "project",
   space: currentSpace,
+  planning = false,
   close,
   save,
   remove,
 }: {
-  project: {
-    id?: string;
-    name: string;
-    color: string;
-    space?: Space;
-    kind?: ProjectKind;
-  } | null;
+  project:
+    | (Pick<
+        Project,
+        "name" | "color" | "outcome" | "why" | "state" | "final_task_id"
+      > & {
+        id?: string;
+        space?: Space;
+        kind?: ProjectKind;
+      })
+    | null;
   /** What a new one is: the + that opened the editor decides. */
   kind?: ProjectKind;
   /** The space shown, where a new project goes unless another is chosen. */
   space: Space;
+  /** Plans show in the app, so a project can be made a goal here. */
+  planning?: boolean;
   close: () => void;
-  save: (name: string, color: string, space: Space, kind: ProjectKind) => void;
+  save: (
+    name: string,
+    color: string,
+    space: Space,
+    kind: ProjectKind,
+    /** Only the goal fields that changed. */
+    goal: Partial<Pick<Project, "outcome" | "why" | "state">>,
+  ) => void;
   remove?: () => void;
 }) {
   const [name, setName] = useState(project?.name || ""),
@@ -165,15 +183,32 @@ export function ProjectEditor({
     [kind, setKind] = useState<ProjectKind>(
       project ? kindOf(project) : newKind,
     ),
-    [confirm, setConfirm] = useState(false);
+    [confirm, setConfirm] = useState(false),
+    [state, setState] = useState<GoalState | null>(project?.state ?? null),
+    [outcome, setOutcome] = useState(project?.outcome ?? ""),
+    [why, setWhy] = useState(project?.why ?? "");
   const noun = kind === "list" ? "list" : "project";
+  const goalChanges = () => {
+    const changes: Partial<Pick<Project, "outcome" | "why" | "state">> = {};
+    if (!planning || !project) return changes;
+    // A list is never a goal.
+    if (kind === "list") return project.state ? { state: null } : changes;
+    if (state !== (project.state ?? null)) changes.state = state;
+    // A project that stops being a goal keeps its outcome and why for later.
+    if (state) {
+      if (outcome.trim() !== (project.outcome ?? ""))
+        changes.outcome = outcome.trim() || null;
+      if (why.trim() !== (project.why ?? "")) changes.why = why.trim() || null;
+    }
+    return changes;
+  };
   const Noun = kind === "list" ? "List" : "Project";
   return (
     <Modal close={close} label={`${Noun} editor`}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (name.trim()) save(name.trim(), color, space, kind);
+          if (name.trim()) save(name.trim(), color, space, kind, goalChanges());
         }}
       >
         <div className="modal-heading">
@@ -230,6 +265,43 @@ export function ProjectEditor({
             label={`${Noun} space`}
           />
         </div>
+        {planning && project && kind === "project" && (
+          <div className="field-label goal-fields">
+            <span>
+              <Target size={14} /> Goal
+            </span>
+            <select
+              aria-label="Goal"
+              value={state ?? ""}
+              onChange={(e) =>
+                setState((e.target.value || null) as GoalState | null)
+              }
+            >
+              <option value="">Not a goal</option>
+              <option value="active">Active</option>
+              <option value="someday">Someday</option>
+              <option value="dropped">Dropped</option>
+            </select>
+            {state && (
+              <>
+                <input
+                  aria-label="Done when"
+                  placeholder="Done when"
+                  maxLength={500}
+                  value={outcome}
+                  onChange={(e) => setOutcome(e.target.value)}
+                />
+                <input
+                  aria-label="Why"
+                  placeholder="Why it matters, in one line"
+                  maxLength={300}
+                  value={why}
+                  onChange={(e) => setWhy(e.target.value)}
+                />
+              </>
+            )}
+          </div>
+        )}
         {project && space !== spaceOf(project) && (
           <p className="muted">Its tasks move with it.</p>
         )}
@@ -325,6 +397,43 @@ export function ShortcutsDialog({ close }: { close: () => void }) {
   );
 }
 
+/** How much of deep think planning is on, turned on one phase at a time. */
+function PlanningSetting() {
+  const phase = useStore((s) => s.planning);
+  const [error, setError] = useState("");
+  return (
+    <section className="settings-block">
+      <div className="settings-title">
+        <Target size={18} />
+        <div>
+          <h3>Planning</h3>
+          <p>Turn on one step at a time. History is always recorded.</p>
+        </div>
+      </div>
+      <select
+        aria-label="Planning"
+        value={phase}
+        onChange={(e) =>
+          setPlanning(Number(e.target.value)).then(
+            () => setError(""),
+            (err) => setError((err as Error).message),
+          )
+        }
+      >
+        <option value={0}>History only</option>
+        <option value={1}>Goals in Claude</option>
+        <option value={2}>Plans in the app</option>
+        <option value={3}>Follow-ups</option>
+      </select>
+      {error && (
+        <p className="error-text" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
 export function SettingsPanel({
   user,
   shell,
@@ -351,7 +460,8 @@ export function SettingsPanel({
     [busy, setBusy] = useState(false),
     [confirm, setConfirm] = useState(""),
     [leaving, setLeaving] = useState(false),
-    [auto, setAuto] = useState(autoReminder());
+    [auto, setAuto] = useState(autoReminder()),
+    [look, setLook] = useState<Appearance>(appearance());
   const warnUnsent = leaving && unsent > 0;
   const load = () => api<Token[]>("/tokens").then(setTokens);
   const loadSessions = () => api<Session[]>("/sessions").then(setSessions);
@@ -432,6 +542,31 @@ export function SettingsPanel({
           ))}
         </select>
       </section>
+      {!shell && (
+        <section className="settings-block">
+          <div className="settings-title">
+            <SunMoon size={18} />
+            <div>
+              <h3>Appearance</h3>
+              <p>Saved in this browser.</p>
+            </div>
+          </div>
+          <select
+            aria-label="Appearance"
+            value={look}
+            onChange={(e) => {
+              const v = e.target.value as Appearance;
+              setLook(v);
+              setAppearance(v);
+            }}
+          >
+            <option value="system">System</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </section>
+      )}
+      <PlanningSetting />
       <PushSettings />
       {!shell && (
         <section className="token-group">

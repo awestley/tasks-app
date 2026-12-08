@@ -11,7 +11,17 @@ const source = readFileSync(
   "utf8",
 );
 
-function worker(network: (url: string) => Response | null) {
+type Request = {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body?: string;
+};
+
+function worker(
+  network: (url: string, init?: RequestInit) => Response | null,
+  scope = SCOPE,
+) {
   const stored = new Map<string, Response>();
   const key = (r: string | { url: string }) =>
     typeof r === "string" ? r : r.url;
@@ -25,19 +35,49 @@ function worker(network: (url: string) => Response | null) {
     addAll: async () => {},
   };
   const handlers: Record<string, (event: unknown) => void> = {};
+  const shown: { title: string; options: Record<string, any> }[] = [];
+  const requests: Request[] = [];
+  const messages: unknown[] = [];
+  const opened: string[] = [];
+  // One open window of the app: opening a URL navigates it.
+  const window = {
+    url: ORIGIN + "/",
+    frameType: "top-level",
+    postMessage: (m: unknown) => messages.push(m),
+    navigate: async (url: string) => opened.push(url),
+    focus: async () => {},
+  };
+  const clients = {
+    matchAll: async () => [window],
+    openWindow: async (url: string) => opened.push(url),
+  };
   vm.runInNewContext(source, {
     self: {
       addEventListener: (type: string, fn: (event: unknown) => void) =>
         (handlers[type] = fn),
-      registration: { scope: SCOPE },
+      registration: {
+        scope,
+        showNotification: async (title: string, options: Record<string, any>) =>
+          shown.push({ title, options }),
+      },
       location: { origin: ORIGIN },
+      clients,
     },
+    clients,
     caches: {
       open: async () => cache,
       match: async (r: string | { url: string }) => stored.get(key(r))?.clone(),
     },
-    fetch: async (request: { url: string }) => {
-      const response = network(request.url);
+    fetch: async (request: string | { url: string }, init?: RequestInit) => {
+      const url = typeof request === "string" ? request : request.url;
+      if (init?.method && init.method !== "GET")
+        requests.push({
+          url,
+          method: init.method,
+          headers: { ...(init.headers as Record<string, string>) },
+          body: init.body as string | undefined,
+        });
+      const response = network(url, init);
       if (!response) throw new TypeError("offline");
       return response;
     },
@@ -46,12 +86,28 @@ function worker(network: (url: string) => Response | null) {
     Promise,
     JSON,
   });
+  /** Runs an event handler and waits for the work it hands to waitUntil. */
+  const dispatch = async (type: string, event: Record<string, unknown>) => {
+    const waits: Promise<unknown>[] = [];
+    handlers[type]({
+      ...event,
+      waitUntil: (p: Promise<unknown>) => waits.push(p),
+    });
+    await Promise.all(waits);
+  };
+  const push = (data: unknown) =>
+    dispatch("push", { data: { json: () => data } });
+  const click = (data: unknown, action = "") =>
+    dispatch("notificationclick", {
+      action,
+      notification: { data, close: () => {} },
+    });
   /** What the page receives for a request; undefined when the worker leaves it to the browser. */
   const get = async (path: string) => {
     let answer: Promise<Response> | undefined;
     const waits: Promise<unknown>[] = [];
     handlers.fetch({
-      request: { url: SCOPE + path, method: "GET", mode: "cors" },
+      request: { url: scope + path, method: "GET", mode: "cors" },
       respondWith: (p: Promise<Response>) => (answer = p),
       waitUntil: (p: Promise<unknown>) => waits.push(p),
     });
@@ -60,7 +116,7 @@ function worker(network: (url: string) => Response | null) {
     await Promise.all(waits);
     return response && (await response.clone().text());
   };
-  return { get, stored };
+  return { get, stored, push, click, shown, requests, messages, opened };
 }
 
 test("embed.js comes from the network, with the cache as the offline copy", async () => {
@@ -99,4 +155,136 @@ test("task data is never cached", async () => {
   const { get, stored } = worker(() => new Response("[]"));
   assert.equal(await get("api/v1/tasks"), undefined);
   assert.equal(stored.size, 0);
+});
+
+/** Values made inside the worker's context have its prototypes; compare them as plain data. */
+const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
+
+const startCheck = {
+  title: "Start: Write the outline",
+  body: "Your next step is due now.",
+  task_id: "t1",
+  kind: "start",
+  tag: "followup-f1",
+  url: "/?task=t1",
+  actions: false,
+  category: "FOLLOWUP_START",
+  followup_id: "f1",
+};
+
+test("a start check offers Done, Not today and Started", async () => {
+  const { push, shown } = worker(() => new Response("{}"));
+  await push(startCheck);
+  assert.equal(shown.length, 1);
+  const { options } = shown[0];
+  assert.deepEqual(
+    plain(options.actions).map((a: { action: string; title: string }) => [
+      a.action,
+      a.title,
+    ]),
+    [
+      ["done", "Done"],
+      ["not_today", "Not today"],
+      ["started", "Started"],
+    ],
+  );
+  assert.equal(options.data.followup_id, "f1");
+  assert.equal(options.data.task_id, "t1");
+  assert.equal(options.data.kind, "start");
+});
+
+test("other follow-ups and summaries show no actions", async () => {
+  const { push, shown } = worker(() => new Response("{}"));
+  await push({ ...startCheck, kind: "stuck", category: "FOLLOWUP_OPEN" });
+  await push({
+    title: "Today",
+    kind: "summary",
+    task_id: null,
+    actions: false,
+    category: "TASK_SUMMARY",
+  });
+  assert.equal(shown[0].options.actions, undefined);
+  assert.equal(shown[1].options.actions, undefined);
+});
+
+test("reminders keep Complete and Snooze", async () => {
+  const { push, shown } = worker(() => new Response("{}"));
+  await push({
+    title: "Call",
+    task_id: "t2",
+    kind: "reminder",
+    actions: true,
+    category: "TASK_REMINDER",
+  });
+  assert.deepEqual(
+    plain(shown[0].options.actions).map((a: { action: string }) => a.action),
+    ["complete", "snooze"],
+  );
+  assert.equal(shown[0].options.data.followup_id, null);
+});
+
+test("Done answers the follow-up and tells the app", async () => {
+  const { click, requests, messages, opened } = worker(
+    () => new Response("{}"),
+  );
+  await click({ task_id: "t1", followup_id: "f1", kind: "start" }, "done");
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, SCOPE + "api/v1/followups/f1/answer");
+  assert.equal(requests[0].method, "POST");
+  assert.equal(requests[0].headers["X-Tasks-Client"], "web");
+  assert.deepEqual(JSON.parse(requests[0].body!), { answer: "done" });
+  assert.deepEqual(plain(messages), [{ type: "tasks-changed" }]);
+  assert.deepEqual(opened, []);
+});
+
+test("an answer that fails opens the task", async () => {
+  const { click, messages, opened } = worker(
+    () => new Response("{}", { status: 401 }),
+  );
+  await click({ task_id: "t1", followup_id: "f1", kind: "start" }, "not_today");
+  assert.deepEqual(plain(messages), []);
+  assert.deepEqual(opened, [
+    ORIGIN + "/?open=" + encodeURIComponent("pc://tasks/task/t1"),
+  ]);
+});
+
+test("clicking a check-in records it as opened and opens Today", async () => {
+  const { click, requests, opened } = worker(() => new Response("{}"));
+  await click({
+    task_id: null,
+    followup_id: "c1",
+    kind: "checkin",
+    url: "/?view=today&checkin=c1",
+  });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, SCOPE + "api/v1/followups/c1/answer");
+  assert.deepEqual(JSON.parse(requests[0].body!), { answer: "opened" });
+  // The test scope is inside the shell, whose root shows the day.
+  assert.deepEqual(opened, [ORIGIN + "/"]);
+});
+
+test("a check-in opens even when recording it fails", async () => {
+  const { click, opened } = worker(() => null);
+  await click({ task_id: null, followup_id: "c1", kind: "checkin" });
+  assert.deepEqual(opened, [ORIGIN + "/"]);
+});
+
+test("on its own, a check-in opens the Today list", async () => {
+  const { click, requests, opened } = worker(
+    () => new Response("{}"),
+    ORIGIN + "/",
+  );
+  await click({ task_id: null, followup_id: "c1", kind: "checkin" });
+  assert.equal(requests[0].url, ORIGIN + "/api/v1/followups/c1/answer");
+  assert.deepEqual(opened, [ORIGIN + "/#/today"]);
+});
+
+test("on its own, a stuck follow-up opens its task", async () => {
+  const { click, requests, opened } = worker(
+    () => new Response("{}"),
+    ORIGIN + "/",
+  );
+  await click({ task_id: "t1", followup_id: "s1", kind: "stuck" });
+  assert.deepEqual(JSON.parse(requests[0].body!), { answer: "opened" });
+  assert.deepEqual(opened, [ORIGIN + "/?task=t1"]);
 });

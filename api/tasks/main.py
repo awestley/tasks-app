@@ -5,6 +5,7 @@ from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from datetime import date, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,7 +16,7 @@ from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from . import events
+from . import events, followups
 from .agent import interrupted_runs
 from .agent import router as agent_router
 from .auth import (
@@ -33,11 +34,26 @@ from .config import settings
 from .contract import api as contract_api
 from .contract import project_ref, task_ref
 from .contract import router as contract_router
-from .db import Credential, Heading, NotificationSettings, Project, SessionLocal, Task, get_db, now, uid
+from .db import (
+    Credential,
+    FollowUp,
+    Heading,
+    NotificationSettings,
+    PlanDraft,
+    Project,
+    SessionLocal,
+    Task,
+    get_db,
+    now,
+    uid,
+)
 from .links import copy_links, links_of, remove_links
 from .links import router as links_router
 from .mcp_server import http_app, mcp
 from .migrations import upgrade_local_database
+from .planning import router as planning_router
+from .progress import change_events, event_source, record
+from .progress import router as progress_router
 from .push import router as push_router
 from .quick_add import router as quick_router
 from .reminders import queue_sync
@@ -46,6 +62,9 @@ from .scheduling import recurrence_clock
 from .schemas import (
     BulkCreateOut,
     BulkOut,
+    FollowUpAnswerIn,
+    FollowUpAnswerOut,
+    FollowUpOut,
     HeadingCreate,
     HeadingOut,
     HeadingPatch,
@@ -95,7 +114,7 @@ async def lifespan(app):
 
 app = FastAPI(
     title="Tasks API",
-    version="0.3.0",
+    version="0.4.0",
     lifespan=lifespan,
     description="Private task management. Authenticate with a revocable personal access token or a session.",
     # The web build serves the reference page at /docs with a bundled Swagger UI, so FastAPI's
@@ -109,7 +128,7 @@ app.add_middleware(
     allow_origins=[settings.public_url],
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allow_headers=["Content-Type", "Authorization"],
+    allow_headers=["Content-Type", "Authorization", "X-Tasks-Client"],
 )
 app.include_router(auth_router)
 api = APIRouter(prefix="/api/v1", tags=["Workspace"])
@@ -253,6 +272,12 @@ def owned(db, model, resource_id, user):
     return result
 
 
+def record_moved(db, user_id, task_id, project_id, space, source, changes):
+    """An "edited" event for a task changed by a project or heading change rather than by its own PATCH."""
+    task = SimpleNamespace(id=task_id, project_id=project_id, space=space)
+    record(db, user_id, task, "edited", source, {"changes": changes})
+
+
 @api.get("/me", response_model=Profile)
 def me(user=Depends(authenticate)):
     return user
@@ -298,12 +323,58 @@ def existing(db, model, resource_id, user, response):
     return None
 
 
+GOAL_TASKS = {"final_task_id": "final task", "next_task_id": "next step"}
+
+
+def shape_goal(db, user, project, changes):
+    """Check a goal's final task and next step, and make a plain project an active goal when it gets an outcome
+    or a final task. An explicit state, null included, always wins."""
+    for name, label in GOAL_TASKS.items():
+        task_id = changes.get(name)
+        if task_id is not None and not db.scalar(
+            select(Task.id).where(Task.id == task_id, Task.user_id == user.id, Task.project_id == project.id)
+        ):
+            raise HTTPException(422, f"The {label} must be a task in this project")
+    becomes_goal = changes.get("outcome") or changes.get("final_task_id")
+    if becomes_goal and "state" not in changes and project.state is None:
+        project.state = "active"
+
+
+def release_goal_task(db, user_id, project_id, task_id):
+    """A task that is deleted or leaves its project stops being that goal's final task or next step. Returns
+    whether the project changed, so the caller can announce it after committing."""
+    if project_id is None:
+        return False
+    project = db.scalar(select(Project).where(Project.id == project_id, Project.user_id == user_id))
+    changed = False
+    for name in GOAL_TASKS:
+        if project is not None and getattr(project, name) == task_id:
+            setattr(project, name, None)
+            changed = True
+    return changed
+
+
+def follow_successor(db, user_id, project_id, task_id, successor_id):
+    """A recurring final task or next step points at its next occurrence once this one is done."""
+    if project_id is None:
+        return False
+    project = db.scalar(select(Project).where(Project.id == project_id, Project.user_id == user_id))
+    changed = False
+    for name in GOAL_TASKS:
+        if project is not None and getattr(project, name) == task_id:
+            setattr(project, name, successor_id)
+            changed = True
+    return changed
+
+
 @api.post("/projects", response_model=ProjectOut, status_code=201)
 def create_project(data: ProjectCreate, response: Response, user=Depends(authenticate), db: Session = Depends(get_db)):
     fields = data.model_dump(exclude={"id"})
     if data.id and (found := existing(db, Project, str(data.id), user, response)):
         return found
-    project = Project(user_id=user.id, **fields, **({"id": str(data.id)} if data.id else {}))
+    # The id is set now, not at flush, so shape_goal never compares tasks with a null project id (Inbox).
+    project = Project(id=str(data.id) if data.id else uid(), user_id=user.id, **fields)
+    shape_goal(db, user, project, data.model_dump(exclude_unset=True))
     db.add(project)
     db.commit()
     events.publish(user.id, project_ref(project.id), "updated")
@@ -311,11 +382,27 @@ def create_project(data: ProjectCreate, response: Response, user=Depends(authent
 
 
 @api.patch("/projects/{project_id}", response_model=ProjectOut)
-def edit_project(project_id: str, data: ProjectPatch, user=Depends(authenticate), db: Session = Depends(get_db)):
+def edit_project(
+    project_id: str,
+    data: ProjectPatch,
+    user=Depends(authenticate),
+    source=Depends(event_source),
+    db: Session = Depends(get_db),
+):
     project = owned(db, Project, project_id, user)
-    for name, value in data.model_dump(exclude_unset=True).items():
+    changes = data.model_dump(exclude_unset=True)
+    for name, value in changes.items():
         setattr(project, name, value)
-    # A project's tasks are always in its space, so they move with it.
+    shape_goal(db, user, project, changes)
+    # A project's tasks are always in its space, so they move with it. RETURNING gives new values, so the old
+    # ones for the history are read first.
+    before = dict(
+        db.execute(
+            select(Task.id, Task.space).where(
+                Task.project_id == project.id, Task.user_id == user.id, Task.space != project.space
+            )
+        ).all()
+    )
     moved = db.execute(
         update(Task)
         .where(Task.project_id == project.id, Task.user_id == user.id, Task.space != project.space)
@@ -323,6 +410,9 @@ def edit_project(project_id: str, data: ProjectPatch, user=Depends(authenticate)
         .returning(Task.id, Task.version)
         .execution_options(synchronize_session=False)
     ).all()
+    for task_id, _ in moved:
+        changes = {"space": {"from": before.get(task_id), "to": project.space}}
+        record_moved(db, user.id, task_id, project.id, project.space, source, changes)
     db.commit()
     events.publish(user.id, project_ref(project.id), "updated")
     for task_id, version in moved:
@@ -331,15 +421,31 @@ def edit_project(project_id: str, data: ProjectPatch, user=Depends(authenticate)
 
 
 @api.delete("/projects/{project_id}", status_code=204)
-def delete_project(project_id: str, user=Depends(authenticate), db: Session = Depends(get_db)):
+def delete_project(
+    project_id: str, user=Depends(authenticate), source=Depends(event_source), db: Session = Depends(get_db)
+):
     project = owned(db, Project, project_id, user)
+    headings = dict(
+        db.execute(select(Task.id, Task.heading_id).where(Task.project_id == project.id, Task.user_id == user.id)).all()
+    )
     moved = db.execute(
         update(Task)
         .where(Task.project_id == project.id, Task.user_id == user.id)
         .values(project_id=None, heading_id=None, version=Task.version + 1, updated_at=now())
         .returning(Task.id, Task.version)
     ).all()
+    for task_id, _ in moved:
+        changes = {"project_id": {"from": project.id, "to": None}}
+        if headings.get(task_id):
+            changes["heading_id"] = {"from": headings[task_id], "to": None}
+        record_moved(db, user.id, task_id, None, project.space, source, changes)
     remove_links(db, "project", project.id)
+    # The goal is gone, so its open plans are set aside rather than left to make a new goal when applied.
+    db.execute(
+        update(PlanDraft)
+        .where(PlanDraft.project_id == project.id, PlanDraft.user_id == user.id, PlanDraft.status == "open")
+        .values(status="discarded")
+    )
     db.delete(project)
     db.commit()
     events.publish(user.id, project_ref(project_id), "deleted")
@@ -348,7 +454,9 @@ def delete_project(project_id: str, user=Depends(authenticate), db: Session = De
 
 
 @api.post("/projects/{project_id}/uncheck", response_model=BulkOut)
-def uncheck_project(project_id: str, user=Depends(authenticate), db: Session = Depends(get_db)):
+def uncheck_project(
+    project_id: str, user=Depends(authenticate), source=Depends(event_source), db: Session = Depends(get_db)
+):
     """Uncheck every checked item in a list (or project), for example to reuse a packing list. No versions are
     needed: each item is reopened at its current version, and the response lists each outcome like PATCH /tasks.
     A checked recurring item whose next occurrence already exists is left as it is."""
@@ -361,7 +469,7 @@ def uncheck_project(project_id: str, user=Depends(authenticate), db: Session = D
     return each_task(
         db,
         [TaskVersionIn(task_id=task_id, version=version) for task_id, version in checked],
-        lambda item: mutate(db, user, item.task_id, TaskPatch(version=item.version, completed=False)),
+        lambda item: mutate(db, user, item.task_id, TaskPatch(version=item.version, completed=False), source),
     )
 
 
@@ -404,7 +512,9 @@ def edit_heading(heading_id: str, data: HeadingPatch, user=Depends(authenticate)
 
 
 @api.delete("/headings/{heading_id}", status_code=204)
-def delete_heading(heading_id: str, user=Depends(authenticate), db: Session = Depends(get_db)):
+def delete_heading(
+    heading_id: str, user=Depends(authenticate), source=Depends(event_source), db: Session = Depends(get_db)
+):
     """Remove a heading. Its tasks stay in the project, without a heading."""
     heading = owned(db, Heading, heading_id, user)
     project_id = heading.project_id
@@ -412,9 +522,13 @@ def delete_heading(heading_id: str, user=Depends(authenticate), db: Session = De
         update(Task)
         .where(Task.heading_id == heading.id, Task.user_id == user.id)
         .values(heading_id=None, version=Task.version + 1, updated_at=now())
-        .returning(Task.id, Task.version)
+        .returning(Task.id, Task.version, Task.space)
         .execution_options(synchronize_session=False)
     ).all()
+    for task_id, _, space in moved:
+        changes = {"heading_id": {"from": heading.id, "to": None}}
+        record_moved(db, user.id, task_id, project_id, space, source, changes)
+    moved = [(task_id, version) for task_id, version, _ in moved]
     db.delete(heading)
     db.commit()
     events.publish(user.id, project_ref(project_id), "updated")
@@ -494,13 +608,19 @@ def labels(space: Space | None = None, user=Depends(authenticate), db: Session =
 
 
 @api.post("/tasks", response_model=TaskOut, status_code=201)
-def create_task(data: TaskCreate, response: Response, user=Depends(authenticate), db: Session = Depends(get_db)):
+def create_task(
+    data: TaskCreate,
+    response: Response,
+    user=Depends(authenticate),
+    source=Depends(event_source),
+    db: Session = Depends(get_db),
+):
     if data.id and (found := existing(db, Task, str(data.id), user, response)):
         return found
-    return insert_task(db, user, data)
+    return insert_task(db, user, data, source)
 
 
-def insert_task(db, user, data):
+def insert_task(db, user, data, source="api"):
     fields = data.model_dump(exclude={"id"})
     # A heading deleted on another device before this task synced: keep the task, without the heading.
     heading = found_heading(db, user, data.heading_id)
@@ -514,6 +634,9 @@ def insert_task(db, user, data):
     fields["completed_at"] = (fields["completed_at"] or now()) if fields["completed"] else None
     task = Task(id=str(data.id) if data.id else uid(), user_id=user.id, **fields)
     db.add(task)
+    record(db, user.id, task, "created", source, {"due_date": task.due_date and task.due_date.isoformat()})
+    if task.completed:
+        record(db, user.id, task, "completed", source, {"at": task.completed_at.isoformat()})
     if task.alert_style == "alarm":
         queue_sync(db, user.id, task.id, alarm=True)
     db.commit()
@@ -558,11 +681,14 @@ def place_under_heading(db, user, task, changes, validated):
     validated.space = project.space
 
 
-def mutate(db, user, task_id, data):
+def mutate(db, user, task_id, data, source="api"):
     task = owned(db, Task, task_id, user)
     changes = data.model_dump(exclude_unset=True)
     version = changes.pop("version")
     undo = changes.pop("undo", None)
+    if task.version != version:
+        # Checked here as well as in the update, because the history and push count are built from this copy.
+        raise HTTPException(409, "This task changed on another device. Refresh and try again.")
     # Read the stored values without validating them, so a task that no longer passes can still be corrected.
     snapshot = {name: getattr(task, name) for name in TaskIn.model_fields}
     snapshot.update({k: v for k, v in changes.items() if k != "completed"})
@@ -622,9 +748,14 @@ def mutate(db, user, task_id, data):
                 "due_date": upcoming,
                 "due_time": recurrence_clock(upcoming, series_time, validated.time_zone),
                 "checklist": [{**item.model_dump(), "completed": False} for item in validated.checklist],
+                # The next occurrence comes from the series, not from a plan draft.
+                "origin": None,
             },
         )
         changes["successor_id"] = successor.id
+    history = change_events(task, changes, complete)
+    if any(kind == "rescheduled" and data["later"] for kind, data in history):
+        changes["push_count"] = task.push_count + 1
     changes.update(version=version + 1, updated_at=now())
     result = db.execute(
         update(Task)
@@ -635,18 +766,32 @@ def mutate(db, user, task_id, data):
     if result.rowcount != 1:
         db.rollback()
         raise HTTPException(409, "This task changed on another device. Refresh and try again.")
+    # Before the commit, from the values the task had: the stored object is refreshed only afterwards.
+    after = {"project_id": validated.project_id, "space": validated.space}
+    for kind, details in history:
+        record(db, user.id, task, kind, source, details, **after)
+    follows = False
     if successor:
         db.add(successor)
         copy_links(db, user.id, task.id, successor.id)
+        follows = follow_successor(db, user.id, successor.project_id, task.id, successor.id)
+        record(db, user.id, successor, "created", source, {"recurring_from": task.id, "due_date": upcoming.isoformat()})
     if needs_sync:
         queue_sync(db, user.id, task.id, alarm=alarm)
+    left = validated.project_id != task.project_id and release_goal_task(db, user.id, task.project_id, task.id)
     if discard:
         queue_sync(db, user.id, discard.id, alarm=discard.alert_style == "alarm")
         remove_links(db, "task", discard.id)
+        record(db, user.id, discard, "deleted", source, {"title": discard.title, "undo": True})
         db.delete(discard)
+    old_project = task.project_id
     db.commit()
     db.refresh(task)
     events.publish(user.id, task_ref(task.id), "updated", task.version)
+    if left:
+        events.publish(user.id, project_ref(old_project), "updated")
+    if follows:
+        events.publish(user.id, project_ref(successor.project_id), "updated")
     if discard:
         events.publish(user.id, task_ref(discard.id), "deleted")
     if successor:
@@ -655,7 +800,9 @@ def mutate(db, user, task_id, data):
 
 
 @api.post("/tasks/create", response_model=BulkCreateOut)
-def create_tasks(data: TaskBulkCreate, user=Depends(authenticate), db: Session = Depends(get_db)):
+def create_tasks(
+    data: TaskBulkCreate, user=Depends(authenticate), source=Depends(event_source), db: Session = Depends(get_db)
+):
     """Create up to 100 tasks, for example one per checkbox in a note. Each is created on its own, exactly like
     POST /tasks: a task whose id already exists in your account is returned as it is, so a retried request
     creates nothing twice, and a missing project fails only that task. Results follow the order of the request;
@@ -666,7 +813,7 @@ def create_tasks(data: TaskBulkCreate, user=Depends(authenticate), db: Session =
             found = existing(db, Task, str(item.id), user, Response()) if item.id else None
             if not found:
                 try:
-                    task = insert_task(db, user, item)
+                    task = insert_task(db, user, item, source)
                 except IntegrityError:
                     # Another request inserted the same chosen id first.
                     db.rollback()
@@ -684,24 +831,40 @@ def create_tasks(data: TaskBulkCreate, user=Depends(authenticate), db: Session =
 
 
 @api.patch("/tasks/{task_id}", response_model=TaskOut)
-def edit_task(task_id: str, data: TaskPatch, user=Depends(authenticate), db: Session = Depends(get_db)):
-    return mutate(db, user, task_id, data)
+def edit_task(
+    task_id: str,
+    data: TaskPatch,
+    user=Depends(authenticate),
+    source=Depends(event_source),
+    db: Session = Depends(get_db),
+):
+    return mutate(db, user, task_id, data, source)
 
 
 @api.post("/tasks/{task_id}/complete", response_model=TaskOut)
-def complete_task(task_id: str, data: Version, user=Depends(authenticate), db: Session = Depends(get_db)):
-    return mutate(db, user, task_id, TaskPatch(version=data.version, completed=True))
+def complete_task(
+    task_id: str, data: Version, user=Depends(authenticate), source=Depends(event_source), db: Session = Depends(get_db)
+):
+    return mutate(db, user, task_id, TaskPatch(version=data.version, completed=True), source)
 
 
 @api.post("/tasks/{task_id}/reopen", response_model=TaskOut)
-def reopen_task(task_id: str, data: Reopen, user=Depends(authenticate), db: Session = Depends(get_db)):
+def reopen_task(
+    task_id: str, data: Reopen, user=Depends(authenticate), source=Depends(event_source), db: Session = Depends(get_db)
+):
     """Mark a completed task as not done. With undo, right after completing, also remove the next occurrence
     that completing a recurring task created, if it hasn't been changed."""
-    return mutate(db, user, task_id, TaskPatch(version=data.version, completed=False, undo=data.undo or None))
+    return mutate(db, user, task_id, TaskPatch(version=data.version, completed=False, undo=data.undo or None), source)
 
 
 @api.post("/tasks/{task_id}/snooze", response_model=TaskOut)
-def snooze_task(task_id: str, data: SnoozeIn, user=Depends(authenticate), db: Session = Depends(get_db)):
+def snooze_task(
+    task_id: str,
+    data: SnoozeIn,
+    user=Depends(authenticate),
+    source=Depends(event_source),
+    db: Session = Depends(get_db),
+):
     """Notify every enabled device again at a later time. Works from a notification without the task's version."""
     task = owned(db, Task, task_id, user)
     if task.completed:
@@ -714,6 +877,7 @@ def snooze_task(task_id: str, data: SnoozeIn, user=Depends(authenticate), db: Se
     if not instant < until <= instant + timedelta(days=7):
         raise HTTPException(422, "Snooze to a time within the next 7 days")
     queue_sync(db, user.id, task.id, alarm=task.alert_style == "alarm")
+    record(db, user.id, task, "snoozed", source, {"until": until.isoformat()})
     db.execute(
         update(Task)
         .where(Task.id == task.id)
@@ -726,7 +890,7 @@ def snooze_task(task_id: str, data: SnoozeIn, user=Depends(authenticate), db: Se
     return task
 
 
-def remove_task(db, user, task_id, version):
+def remove_task(db, user, task_id, version, source="api"):
     task = owned(db, Task, task_id, user)
     # Queued first: deleting the task removes the deliveries that show it was notified.
     queue_sync(db, user.id, task.id, alarm=task.alert_style == "alarm")
@@ -734,13 +898,23 @@ def remove_task(db, user, task_id, version):
     if result.rowcount != 1:
         raise HTTPException(409, "This task changed on another device. Refresh and try again.")
     remove_links(db, "task", task_id)
+    record(db, user.id, task, "deleted", source, {"title": task.title, "completed": task.completed})
+    released = release_goal_task(db, user.id, task.project_id, task_id)
     db.commit()
     events.publish(user.id, task_ref(task_id), "deleted")
+    if released:
+        events.publish(user.id, project_ref(task.project_id), "updated")
 
 
 @api.delete("/tasks/{task_id}", status_code=204)
-def delete_task(task_id: str, version: int = Query(ge=1), user=Depends(authenticate), db: Session = Depends(get_db)):
-    remove_task(db, user, task_id, version)
+def delete_task(
+    task_id: str,
+    version: int = Query(ge=1),
+    user=Depends(authenticate),
+    source=Depends(event_source),
+    db: Session = Depends(get_db),
+):
+    remove_task(db, user, task_id, version, source)
 
 
 def each_task(db, items, action):
@@ -758,44 +932,133 @@ def each_task(db, items, action):
 
 
 @api.patch("/tasks", response_model=BulkOut)
-def edit_tasks(data: TaskBulkUpdate, user=Depends(authenticate), db: Session = Depends(get_db)):
+def edit_tasks(
+    data: TaskBulkUpdate, user=Depends(authenticate), source=Depends(event_source), db: Session = Depends(get_db)
+):
     """Apply one change to up to 100 tasks, as selecting several tasks in the apps does: complete or reopen,
     date, priority, project, space or labels. Each task needs the version from your last read and is changed on
     its own, exactly like PATCH /tasks/{id}. The response lists each outcome; a 409 for one task leaves the
     others changed."""
     changes = data.changes.model_dump(exclude_unset=True)
     return each_task(
-        db, data.tasks, lambda item: mutate(db, user, item.task_id, TaskPatch(version=item.version, **changes))
+        db, data.tasks, lambda item: mutate(db, user, item.task_id, TaskPatch(version=item.version, **changes), source)
     )
 
 
 @api.post("/tasks/delete", response_model=BulkOut)
-def delete_tasks(data: TaskBulkDelete, user=Depends(authenticate), db: Session = Depends(get_db)):
+def delete_tasks(
+    data: TaskBulkDelete, user=Depends(authenticate), source=Depends(event_source), db: Session = Depends(get_db)
+):
     """Permanently delete up to 100 tasks, each with the version from your last read. Each is deleted on its own,
     exactly like DELETE /tasks/{id}, and the response lists each outcome."""
-    return each_task(db, data.tasks, lambda item: remove_task(db, user, item.task_id, item.version))
+    return each_task(db, data.tasks, lambda item: remove_task(db, user, item.task_id, item.version, source))
 
 
 def notification_preferences(db, user):
     return db.get(NotificationSettings, user.id) or NotificationSettings(
-        user_id=user.id, summary_zone="UTC", time_sensitive_priority=1
+        user_id=user.id, summary_zone="UTC", time_sensitive_priority=1, followups={}
+    )
+
+
+def settings_out(db, user, row):
+    states = {kind: followups.kind_state(row, kind) for kind in followups.KINDS}
+    return NotificationSettingsOut(
+        summary_time=row.summary_time,
+        summary_zone=row.summary_zone,
+        overdue_minutes=row.overdue_minutes,
+        time_sensitive_priority=row.time_sensitive_priority,
+        checkin_time=row.checkin_time,
+        followups={
+            kind: {"on": state["on"], "paused": bool(state["paused_at"]), "paused_at": state["paused_at"]}
+            for kind, state in states.items()
+        },
+        followups_active=followups.active(db, user.id),
     )
 
 
 @api.get("/notifications/settings", response_model=NotificationSettingsOut, tags=["Push"])
 def notification_settings(user=Depends(authenticate), db: Session = Depends(get_db)):
-    return notification_preferences(db, user)
+    return settings_out(db, user, notification_preferences(db, user))
 
 
 @api.put("/notifications/settings", response_model=NotificationSettingsOut, tags=["Push"])
 def save_notification_settings(data: NotificationSettingsIn, user=Depends(authenticate), db: Session = Depends(get_db)):
+    """Follow-ups (start checks, stuck, almost done, daily check-in) are on by default and are sent from planning
+    phase 3. A kind pauses after 3 in a row go unanswered; send {"paused": false} for it to resume. Changing the
+    check-in time also resumes check-ins."""
     row = notification_preferences(db, user)
-    for name, value in data.model_dump().items():
-        setattr(row, name, value)
-    row.updated_at = now()
+    given = data.model_fields_set
+    for name in ("summary_time", "summary_zone", "overdue_minutes", "time_sensitive_priority"):
+        setattr(row, name, getattr(data, name))
+    instant = now()
+    if "checkin_time" in given:
+        if data.checkin_time != row.checkin_time:
+            followups.set_kind_state(row, "checkin", paused_at=None, resumed_at=followups.iso(instant), asked=False)
+        row.checkin_time = data.checkin_time
+    for kind, change in data.followups.items():
+        if "on" in change.model_fields_set:
+            followups.set_kind_state(row, kind, on=change.on)
+        if change.paused is False and followups.kind_state(row, kind)["paused_at"]:
+            followups.set_kind_state(row, kind, paused_at=None, resumed_at=followups.iso(instant), asked=False)
+    row.updated_at = instant
     db.add(row)
     db.commit()
-    return row
+    return settings_out(db, user, row)
+
+
+@api.get("/followups", response_model=list[FollowUpOut], tags=["Push"])
+def list_followups(
+    limit: int = Query(default=20, ge=1, le=100),
+    space: Space | None = None,
+    user=Depends(authenticate),
+    db: Session = Depends(get_db),
+):
+    """Recent follow-ups, newest first, with whether and how each was answered. Check-ins have space "both"."""
+    query = select(FollowUp).where(FollowUp.user_id == user.id, FollowUp.sent_at.is_not(None))
+    if space:
+        query = query.where(FollowUp.space.in_((space, "both")))
+    return db.scalars(query.order_by(FollowUp.scheduled_for.desc()).limit(limit)).all()
+
+
+@api.post("/followups/{followup_id}/answer", response_model=FollowUpAnswerOut, tags=["Push"])
+def answer_followup(
+    followup_id: str,
+    data: FollowUpAnswerIn,
+    user=Depends(authenticate),
+    source=Depends(event_source),
+    db: Session = Depends(get_db),
+):
+    """Answer a follow-up from its notification, without the task's version. done completes the task; not_today
+    moves its due date to tomorrow, keeping the time, which counts as a push; started and opened only record the
+    answer. Answering again does nothing more to a task that is already done."""
+    row = owned(db, FollowUp, followup_id, user)
+    allowed = followups.TASK_ANSWERS.get(data.answer)
+    if allowed and (row.kind not in allowed or not row.task_id):
+        raise HTTPException(422, f"A {row.kind} follow-up cannot be answered with {data.answer}")
+    task = db.get(Task, row.task_id) if row.task_id else None
+    # The first real answer stands: another device's copy of the notification cannot change it.
+    if row.answer and row.answer != "opened":
+        return {"followup": row, "task": task}
+    if task and not task.completed and data.answer in ("done", "not_today"):
+        changes = {"completed": True} if data.answer == "done" else {"due_date": followups.tomorrow(task, now())}
+        for attempt in range(2):
+            try:
+                task = mutate(db, user, task.id, TaskPatch(version=task.version, **changes), source)
+                break
+            except HTTPException as error:
+                # Changed on another device a moment ago: apply the answer to the newer copy once.
+                if error.status_code != 409 or attempt:
+                    raise
+                task = db.get(Task, row.task_id)
+                db.refresh(task)
+                if task.completed:
+                    break
+    row = db.get(FollowUp, followup_id)
+    row.answered_at = row.answered_at or now()
+    if data.answer != "opened" or not row.answer:
+        row.answer = data.answer
+    db.commit()
+    return {"followup": row, "task": task}
 
 
 @api.get("/tokens", response_model=list[TokenOut])
@@ -858,6 +1121,9 @@ app.include_router(quick_router)
 app.include_router(links_router)
 app.include_router(agent_router)
 app.include_router(voice_router)
+app.include_router(progress_router)
+# Before the workspace routes, so /tasks/stuck is not read as a task id.
+app.include_router(planning_router)
 app.include_router(api)
 app.include_router(contract_api)
 app.include_router(contract_router)

@@ -42,7 +42,7 @@ Read `docs/architecture.md` and `docs/authentication.md` first; they are accurat
 - **Siri.** App Intents for add, complete, snooze, move and open, Spotlight indexing, on-screen annotations and donations. "Remind me in Tasks" phrases alone could not make "Remind me to take out the trash" use this app, because every App Shortcut phrase must contain the app name, so the app adopted Apple's reminders schema domain. See section 5.
 - **Platform floor.** The Apple apps require iOS 27 and macOS 27. CI's `apple` job runs on an `xcode-27` runner because `macos-latest` only has Xcode 26.
 - **Deployment.** DigitalOcean App Platform and Droplet (Docker Compose behind Caddy) configs exist with placeholders, but no cloud resources were ever created. "Deploy" currently means the local Mac setup (section 7 and the `local-deploy` skill).
-- **No in-app logo.** The stacked checkmark appears only as the app icon and favicon. Its source is `design/app-icon/task-stack.svg`; `node design/app-icon/task-stack.mjs` writes the Icon Composer bundle `AppIcon.icon` (used by both Apple targets) and the web icons from it.
+- **No in-app logo.** The checklist book appears only as the app icon and favicon. Its sources are `design/app-icon/tasks-book-light.svg` and `tasks-book-dark.svg`; `node design/app-icon/tasks-book.mjs` writes the Icon Composer bundle `AppIcon.icon` (used by both Apple targets) and the web icons from it.
 
 ### Tried and rejected
 
@@ -98,7 +98,7 @@ Names only. Values live in gitignored files or the owner's own stores.
 - **Mac accounts:** the repo belongs to one macOS account, and a second administrator account was given ACL access on 2026-11-17 so it could run `start.sh`. A backend started by one account cannot be stopped by the other.
 - **Local secrets files (gitignored, never read or commit):** `api/.env` (may hold `ANTHROPIC_API_KEY`, VAPID and APNs keys), `~/.todoist_token`. Import state: `~/.config/tasks/todoist-import.json`.
 - **DigitalOcean:** `doctl` has saved contexts, but they belong to other projects. Nothing exists for Tasks.
-- **Apple Developer:** release builds use team `56G4XNC8NZ` and bundle id prefix `com.westley.tasks` (`.ios`, `.macos`, and `.notifications` under each). `scripts/apple-release.sh` builds them for release. Debug builds use the same ids (`TASKS_BUNDLE_ID` in `apple/project.yml`). The script signs with an App Store Connect API key in `~/.appstoreconnect/` or the account in Xcode; each Mac that releases needs one of them.
+- **Apple Developer:** team `56G4XNC8NZ`, bundle ids `com.westley.tasks.*`, App Store Connect app "Westley Tasks". TestFlight uploads and the notarized Mac app come from `scripts/apple-release.sh`; setup per Mac (Xcode account plus an App Store Connect API key in `~/.appstoreconnect/`) is in `docs/apple-release.md`. The released Mac app has no Sign in with Apple, which Developer ID apps cannot have.
 
 ## 8. Claude setup carried by the repo
 

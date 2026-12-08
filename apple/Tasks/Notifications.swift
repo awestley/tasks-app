@@ -17,6 +17,13 @@ enum NotificationAction {
     static let snooze15 = "SNOOZE_15"
     static let snooze60 = "SNOOZE_60"
     static let tomorrow = "TOMORROW"
+    /// A start check about a goal's next step, which can be answered from the notification.
+    static let followUpStartCategory = "FOLLOWUP_START"
+    /// Stuck, almost done and check-in follow-ups, which open the task or the app when tapped.
+    static let followUpOpenCategory = "FOLLOWUP_OPEN"
+    static let followUpDone = "FOLLOWUP_DONE"
+    static let followUpStarted = "FOLLOWUP_STARTED"
+    static let followUpNotToday = "FOLLOWUP_NOT_TODAY"
     /// The server's collapse ID, which APNs uses as the notification's identifier on the device.
     static func identifier(task id: String) -> String { "task-" + id }
 
@@ -29,7 +36,14 @@ enum NotificationAction {
         ]
         let reminder = UNNotificationCategory(identifier: reminderCategory, actions: actions, intentIdentifiers: [], options: [])
         let summary = UNNotificationCategory(identifier: summaryCategory, actions: [], intentIdentifiers: [], options: [])
-        UNUserNotificationCenter.current().setNotificationCategories([reminder, summary])
+        let answers = [
+            UNNotificationAction(identifier: followUpDone, title: "Done", options: [], icon: UNNotificationActionIcon(systemImageName: "checkmark.circle")),
+            UNNotificationAction(identifier: followUpStarted, title: "Started", options: [], icon: UNNotificationActionIcon(systemImageName: "play.circle")),
+            UNNotificationAction(identifier: followUpNotToday, title: "Not today", options: [], icon: UNNotificationActionIcon(systemImageName: "moon")),
+        ]
+        let start = UNNotificationCategory(identifier: followUpStartCategory, actions: answers, intentIdentifiers: [], options: [])
+        let open = UNNotificationCategory(identifier: followUpOpenCategory, actions: [], intentIdentifiers: [], options: [])
+        UNUserNotificationCenter.current().setNotificationCategories([reminder, summary, start, open])
     }
 }
 
@@ -124,7 +138,8 @@ enum NotificationAction {
     }
 
     /// Keeps the badge and delivered notifications in step with the task list after each refresh.
-    func didRefresh(_ tasks: [TodoTask]) async {
+    /// Once the plan shows, waiting tasks leave the badge as they leave Today.
+    func didRefresh(_ tasks: [TodoTask], hidesWaiting: Bool = false) async {
         #if os(iOS)
         await Alarms.shared.sync(tasks)
         #endif
@@ -132,7 +147,7 @@ enum NotificationAction {
         guard await center.notificationSettings().authorizationStatus == .authorized else { return }
         let today = DateOnly.string(Date())
         let open = tasks.filter { !$0.completed }
-        try? await center.setBadgeCount(open.filter { ($0.due_date ?? "9999") <= today }.count)
+        try? await center.setBadgeCount(open.filter { ($0.due_date ?? "9999") <= today && !(hidesWaiting && $0.isWaiting) }.count)
         let current = Set(open.map { NotificationAction.identifier(task: $0.id) })
         let stale = await center.deliveredNotifications().map(\.request.identifier).filter { $0.hasPrefix("task-") && !current.contains($0) }
         if !stale.isEmpty { center.removeDeliveredNotifications(withIdentifiers: stale) }
@@ -157,7 +172,12 @@ enum NotificationAction {
         [.banner, .sound, .list, .badge]
     }
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let id = response.notification.request.content.userInfo["task_id"] as? String
+        let info = response.notification.request.content.userInfo
+        let id = info["task_id"] as? String
+        if let followUp = info["followup_id"] as? String {
+            await answer(followUp, task: id, action: response.actionIdentifier)
+            return
+        }
         // The summary has no task and opens the app on its task list.
         guard let id else { return }
         do {
@@ -168,6 +188,24 @@ enum NotificationAction {
             case NotificationAction.tomorrow: try await TaskActions.snooze(id, until: TaskActions.tomorrowMorning())
             case UNNotificationDismissActionIdentifier: return
             default: await open(id)
+            }
+        } catch {
+            await report(error)
+        }
+    }
+    /// Answers a follow-up from its notification. A tap records that it was opened and opens its task;
+    /// a check-in has no task and only brings the app forward.
+    private func answer(_ followUp: String, task id: String?, action: String) async {
+        do {
+            switch action {
+            case NotificationAction.followUpDone: try await TaskActions.answerFollowUp(followUp, answer: "done")
+            case NotificationAction.followUpStarted: try await TaskActions.answerFollowUp(followUp, answer: "started")
+            case NotificationAction.followUpNotToday: try await TaskActions.answerFollowUp(followUp, answer: "not_today")
+            case UNNotificationDismissActionIdentifier: return
+            default:
+                // Failing to record the tap should not keep the task from opening.
+                try? await TaskActions.answerFollowUp(followUp, answer: "opened", refresh: false)
+                if let id { open(id) }
             }
         } catch {
             await report(error)

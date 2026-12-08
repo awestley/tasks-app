@@ -177,7 +177,12 @@ test("service worker shows reminders, opens the task and completes from the noti
       body: "Order pizza",
       tag: "reminder-test-1",
       icon: "https://tasks.example.com/icon-192.png",
-      data: { task_id: "test/task" },
+      data: {
+        task_id: "test/task",
+        followup_id: null,
+        url: null,
+        kind: undefined,
+      },
       renotify: true,
       silent: false,
       actions: [

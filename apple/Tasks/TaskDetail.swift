@@ -20,6 +20,8 @@ struct TaskDetailView: View {
     @State private var currentID: String
     @State private var title = ""
     @State private var notes = ""
+    /// The if-then cue, such as "After lunch, I send the NDA". Shown once the plan shows.
+    @State private var cue = ""
     @State private var checklist: [ChecklistItem] = []
     @State private var newLabel = ""
     @State private var showDate = false
@@ -27,7 +29,7 @@ struct TaskDetailView: View {
     @State private var pendingSave: Task<Void, Never>?
     @FocusState private var focus: Field?
 
-    enum Field: Hashable { case title, notes, item(String), label }
+    enum Field: Hashable { case title, notes, item(String), label, cue }
 
     init(taskID: String, list: [String], goToProject: @escaping (String?) -> Void) {
         self.list = list
@@ -85,6 +87,9 @@ struct TaskDetailView: View {
             }
             .onChange(of: task?.description) { (_: String?, value: String?) in
                 if focus != .notes, let value { notes = value }
+            }
+            .onChange(of: task?.cue) { (_: String?, value: String?) in
+                if focus != .cue { cue = value ?? "" }
             }
             .onChange(of: task?.checklist) { (_: [ChecklistItem]?, value: [ChecklistItem]?) in
                 if let value, !editingChecklist { checklist = value }
@@ -181,6 +186,7 @@ struct TaskDetailView: View {
                 Button("Tomorrow 09:00") { Task { await store.snooze(task, until: TaskActions.tomorrowMorning()) } }
             } label: { Label("Snooze", systemImage: "zzz") }
         }
+        GoalStepItems(task: task)
         Button { Task { await store.duplicate(task) } } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
         Button { copyLink(task) } label: { Label("Copy link to task", systemImage: "link") }
         Divider()
@@ -223,6 +229,9 @@ struct TaskDetailView: View {
             }
             checklistSection(task).padding(.leading, Self.gutter + 12)
             DetailLinks(owner: "/api/v1/tasks/\(task.id)").padding(.leading, Self.gutter + 12)
+            if store.showsPlan && task.isStuck {
+                StuckSection(task: task).padding(.leading, Self.gutter + 12)
+            }
             AgentSection(taskID: task.id, changed: { Task { try? await store.refresh() } }, plain: true)
                 .padding(.leading, Self.gutter + 12)
         }
@@ -332,6 +341,16 @@ struct TaskDetailView: View {
                 .accessibilityLabel("Priority, \(Self.priorityName(task.priority))")
             }
             DetailRow("Labels") { labels(task) }
+            if store.showsPlan {
+                DetailRow("Cue") {
+                    TextField("After lunch, I send it", text: $cue, axis: .vertical)
+                        .textFieldStyle(.plain).foregroundStyle(Clean.text)
+                        .focused($focus, equals: .cue)
+                        .onSubmit { focus = nil }
+                        .onChange(of: cue) { scheduleSave() }
+                        .accessibilityLabel("Cue")
+                }
+            }
             DetailRow("Reminder") { reminder(task) }
             if task.time_zone != TimeZone.current.identifier {
                 DetailRow("Time zone") { Text(task.time_zone).foregroundStyle(Clean.text).accessibilityIdentifier("taskTimeZone") }
@@ -418,6 +437,7 @@ struct TaskDetailView: View {
         guard let task else { return }
         title = task.title
         notes = task.description
+        cue = task.cue ?? ""
         checklist = task.checklist
         newLabel = ""
     }
@@ -428,6 +448,8 @@ struct TaskDetailView: View {
         let name = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         if !name.isEmpty && name != task.title { fields["title"] = name }
         if notes != task.description { fields["description"] = notes }
+        let typedCue = cue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if store.showsPlan && typedCue != (task.cue ?? "") { fields["cue"] = typedCue.isEmpty ? NSNull() : typedCue }
         // A new item waits until it has a name.
         if checklist != task.checklist && !checklist.contains(where: { $0.title.trimmingCharacters(in: .whitespaces).isEmpty }) {
             fields["checklist"] = checklist.map { ["id": $0.id, "title": $0.title, "completed": $0.completed] }

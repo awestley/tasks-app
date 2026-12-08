@@ -25,6 +25,12 @@ enum TaskActions {
         let _: TodoTask = try await SavedSession.require().request("/api/v1/tasks/\(id)/snooze", method: "POST", body: API.body(["until": value]))
         await refreshApp()
     }
+    /// Answers a follow-up without the task's version: done completes the task, not_today moves it to tomorrow,
+    /// started and opened are only recorded.
+    static func answerFollowUp(_ id: String, answer: String, refresh: Bool = true) async throws {
+        try await SavedSession.require().send("/api/v1/followups/\(id)/answer", method: "POST", body: API.body(["answer": answer]))
+        if refresh { await refreshApp() }
+    }
     /// 09:00 tomorrow on this device.
     static func tomorrowMorning(from now: Date = Date()) -> Date {
         let calendar = Calendar.current

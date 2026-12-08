@@ -61,6 +61,11 @@ def test_settings_defaults_validation_and_ownership(workspace):
         "summary_zone": "UTC",
         "overdue_minutes": None,
         "time_sensitive_priority": 1,
+        "checkin_time": None,
+        "followups": {
+            kind: {"on": True, "paused": False, "paused_at": None} for kind in ("start", "stuck", "almost", "checkin")
+        },
+        "followups_active": False,
     }
     saved = save_settings(
         client, summary_time="08:00", summary_zone="Europe/London", overdue_minutes=60, time_sensitive_priority=2

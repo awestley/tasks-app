@@ -98,5 +98,5 @@ Clean's "no gradients, barely there shadows" rule is for interface surfaces. The
 
 | App | Pieces | Mark | Where its icon is installed |
 |---|---|---|---|
-| Tasks | not from this generator: a red-orange stack of three layers, drawn in `task-stack.svg` | white check | `node design/app-icon/task-stack.mjs` writes `AppIcon.icon` (in both app targets in `apple/project.yml`, with no image set), the flattened SVGs, `png/` and the web icons. The art keeps its colours in light and dark; only the ground changes |
+| Tasks | not from this generator: a full-face planner cover with a spine, red in light and charcoal in dark, drawn in `tasks-book-light.svg` and `tasks-book-dark.svg` | two checked task lines | `node design/app-icon/tasks-book.mjs` writes `AppIcon.icon` (in both app targets in `apple/project.yml`, with no image set; one full-bleed layer per appearance, the other hidden), the flattened SVGs, `png/` and the web icons. Each drawing brings its own background |
 | Notebook | blue glass page over a tilted, thinner blue sheet | folded corner, a title and two lines | `design/app-icon` exports to `macos/Resources/AppIcon.svg` and `AppIcon-dark.svg`; `npm run generate-favicons` and `node scripts/build-ios-icon.js` take everything else from those |

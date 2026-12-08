@@ -30,6 +30,25 @@ Every notification is short and factual. A task notification shows the task titl
 
 Settings for the summary, follow-ups and Time Sensitive apply to every device and are under **Settings > Reminders & notifications** (`GET`/`PUT /api/v1/notifications/settings`). The summary uses the time zone of the device that last saved the settings.
 
+## Deep think follow-ups
+
+Follow-ups are notifications tied to one task or goal, sent through the same worker, devices and settings as reminders. They start in planning phase 3 (`PUT /api/v1/planning/settings`), so nothing changes before then, and quick add, Today and Upcoming are not affected. Each one is a fixed, factual template; the language model only speaks inside conversations.
+
+| Follow-up | When | From the notification |
+| --- | --- | --- |
+| Start check | A goal's next step (`projects.next_task_id` on an active goal) at its due time. Needs a due time. | Done (completes it), Started, Not today (moves it to tomorrow at the same time, which counts as a push) |
+| Stuck | A task pushed back 3 times, at its due time, or 09:00 on its due date when it has no time. Again at 6, 9 and so on. | Open (`?task=<id>&stuck=1`) |
+| Almost done | A goal with 2 open steps left before its final task, once at least one step is done. Sent once per goal at the next check-in time, else the summary time, else 09:00. Text: `2 left, then: <final task>` | Open, on the next step |
+| Daily check-in | `checkin_time` in the settings' time zone. Counts tasks done in the last day and open tasks due, per space: `Work: 2 done, 3 due · Personal: 1 done, 1 due` | Open, on Today |
+
+- A start check or stuck follow-up at the same moment as the task's reminder is sent instead of that reminder, with the same tag in browsers, so it shows once. A stuck follow-up takes precedence over a start check for the same task and time.
+- Follow-ups are dropped when more than 2 hours late, and cancelled when they no longer apply (the task is done, the next step changed, the goal is no longer active, the check-in time changed).
+- Apple devices use the categories `FOLLOWUP_START` (Done, Started, Not today) and `FOLLOWUP_OPEN` (tap only). Browsers show the same buttons where they support actions; some show only the first two (Done, Not today). Answers call `POST /api/v1/followups/{id}/answer` with `done`, `started`, `not_today` or `opened` and work without opening the app. A tap records `opened` and opens the task, or the app for a check-in. The first real answer stands; a later answer from another device's copy is ignored. Finishing the task any other way also counts as an answer.
+- **Back-off.** When 3 follow-ups of one kind in a row reach a device and go unanswered, that kind pauses. The next check-in says so once ("Paused after 3 unanswered: Start checks. Change in Settings."). Settings show the pause with a Resume button (`{"followups": {"start": {"paused": false}}}`); changing the check-in time also resumes check-ins.
+- Each follow-up records its space (`both` for check-ins). `GET /api/v1/followups?space=work` lists recent ones and how they were answered.
+- **Settings.** `GET`/`PUT /api/v1/notifications/settings` adds `checkin_time` (null turns the check-in off), `followups` (`start`, `stuck`, `almost`, `checkin`, each `{on, paused, paused_at}`, all on by default) and `followups_active`. A save that leaves out `checkin_time` or `followups` keeps them. Under **Settings > Follow-ups** on web, macOS and iOS.
+- APNs needs the Apple push credentials below; until then follow-ups reach browsers only.
+
 ## Siri, Shortcuts and alarms (iOS 27 and macOS 27)
 
 The Apple apps require iOS 27 and macOS 27.
