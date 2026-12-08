@@ -1062,6 +1062,7 @@ struct WorkspaceView: View {
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .deepThinkSheet(item: $deepThink)
+        .deepThinkStubLaunch($deepThink)
         // A check-in or stuck notification opens its conversation, over whatever was open.
         .onChange(of: notifications.conversationRequest, initial: true) { _, request in
             guard let request else { return }

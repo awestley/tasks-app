@@ -213,7 +213,8 @@ extension Store {
         }
         guard available == true else { return }
         do {
-            let opened = try await client.open(target)
+            var opened = try await client.open(target)
+            if DeepThinkStub.enabled, opened.messages.count == 1 { opened = DeepThinkStub.shared.play(opened.id) }
             conversation = opened
             await loadDraft(client)
             await store.reloadOpenConversations()
@@ -1096,6 +1097,35 @@ struct StuckLine: View {
 
 // MARK: - Stub
 
+extension View {
+    /// With the stub, -deep-think-open opens a conversation at launch, and on a Mac -snapshot-dir saves each window
+    /// as a PNG a few seconds later, so screenshots need no clicking.
+    func deepThinkStubLaunch(_ target: Binding<DeepThinkTarget?>) -> some View { modifier(DeepThinkStubLaunch(target: target)) }
+}
+private struct DeepThinkStubLaunch: ViewModifier {
+    @EnvironmentObject var store: Store
+    @Binding var target: DeepThinkTarget?
+    @State private var done = false
+    func body(content: Content) -> some View {
+        if DeepThinkStub.enabled, DeepThinkStub.launchRequest != nil {
+            content.task(id: store.allTasks.count) {
+                guard !done, let request = DeepThinkStub.launchRequest, let next = DeepThinkStub.target(request, store: store) else { return }
+                done = true
+                try? await Task.sleep(for: .milliseconds(500))
+                target = next
+                #if os(macOS)
+                if let directory = DeepThinkStub.argument("-snapshot-dir") {
+                    try? await Task.sleep(for: .seconds(4))
+                    DeepThinkStub.snapshot(to: directory)
+                }
+                #endif
+            }
+        } else {
+            content
+        }
+    }
+}
+
 /// An in-memory stand-in for the conversation server, for UI tests and screenshots: launch with -deep-think-stub.
 /// -deep-think-unavailable shows the state of a server without the assistant.
 @MainActor final class DeepThinkStub {
@@ -1115,6 +1145,47 @@ struct StuckLine: View {
     private var drafts: [String: PlanDraft] = [:]
     private var order: [String] = []
     static let delay: TimeInterval = 1.2
+    static func argument(_ name: String) -> String? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: name), index + 1 < arguments.count else { return nil }
+        return arguments[index + 1]
+    }
+    /// "project:<name>", "task:<title>", "unstick:<title>" or "checkin".
+    static var launchRequest: String? { argument("-deep-think-open") }
+    /// Replies sent as soon as the conversation opens, separated by |, such as "Filed|Want to|7|Not enough time".
+    static var launchReplies: [String] { argument("-deep-think-replies")?.split(separator: "|").map(String.init) ?? [] }
+    static func target(_ request: String, store: Store) -> DeepThinkTarget? {
+        if request == "checkin" { return .checkin }
+        let parts = request.split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { return nil }
+        switch parts[0] {
+        case "project": return store.allProjects.first { $0.name == parts[1] }.map { .plan($0) }
+        case "task": return store.allTasks.first { $0.title == parts[1] }.map { .plan($0) }
+        case "unstick": return store.allTasks.first { $0.title == parts[1] }.map { .unstick($0) }
+        default: return nil
+        }
+    }
+    /// Plays the launch replies at once.
+    func play(_ id: String) -> Conversation {
+        for reply in Self.launchReplies {
+            guard (try? send(id, text: reply)) != nil else { break }
+            entries[id]?.readyAt = Date()
+            _ = try? get(id)
+        }
+        return entries[id]!.conversation
+    }
+    #if os(macOS)
+    /// Writes every visible window, sheets included, without the screen recording permission screencapture needs.
+    static func snapshot(to directory: String) {
+        for (index, window) in NSApp.windows.enumerated() where window.isVisible {
+            guard let view = window.contentView?.superview ?? window.contentView,
+                  let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+            view.cacheDisplay(in: view.bounds, to: image)
+            let name = window.isSheet ? "sheet" : "window-\(index)"
+            try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: directory).appendingPathComponent(name + ".png"))
+        }
+    }
+    #endif
 
     func summaries() -> [ConversationSummary] {
         order.compactMap { entries[$0]?.conversation }.filter { $0.status != "closed" }.map {
