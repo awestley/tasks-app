@@ -31,6 +31,14 @@ import Combine
     @Published var unreachable: String?
     @Published var busy = false
     @Published var server = UserDefaults.standard.string(forKey: "serverURL") ?? ""
+    /// True from launch until the saved session has loaded, so a signed-in person never sees the sign-in card flash.
+    @Published var restoring: Bool
+    /// The hosted server, offered on the sign-in card the first time.
+    static let hostedServer = "https://tasks-8gaxw.ondigitalocean.app"
+    init() {
+        let saved = UserDefaults.standard.string(forKey: "serverURL") ?? ""
+        restoring = !saved.isEmpty && Keychain.read(server: saved) != nil
+    }
     var api: API { API(server: server, token: Keychain.read(server: server)) }
     private var waiting: [CheckedContinuation<Void, Never>] = []
     /// Runs work one at a time, in order. Work started during a refresh waits its turn instead of being lost.
@@ -100,6 +108,7 @@ import Combine
         UserDefaults.standard.set(value, forKey: "serverURL")
     }
     func restore() async {
+        defer { restoring = false }
         guard Keychain.read(server: server) != nil else { return }
         await perform { try await self.refresh() }
     }
