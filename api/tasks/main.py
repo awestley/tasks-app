@@ -34,6 +34,8 @@ from .config import settings
 from .contract import api as contract_api
 from .contract import project_ref, task_ref
 from .contract import router as contract_router
+from .conversations import interrupted_turns
+from .conversations import router as conversations_router
 from .db import (
     Credential,
     FollowUp,
@@ -105,6 +107,7 @@ async def lifespan(app):
     if settings.replicated:
         replica.start_guard(engine)
     interrupted_runs()
+    interrupted_turns()
     stop = asyncio.Event()
     worker = asyncio.create_task(background_work(stop))
     try:
@@ -1129,6 +1132,7 @@ app.include_router(voice_router)
 app.include_router(progress_router)
 # Before the workspace routes, so /tasks/stuck is not read as a task id.
 app.include_router(planning_router)
+app.include_router(conversations_router)
 app.include_router(api)
 app.include_router(contract_api)
 app.include_router(contract_router)

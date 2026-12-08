@@ -14,14 +14,14 @@ from uuid import UUID, uuid4, uuid5
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import Field, ValidationError, model_validator
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from . import events
 from .auth import authenticate
-from .contract import project_ref
+from .contract import project_ref, task_ref
 from .db import PlanDraft, Project, Task, get_db, now
 from .progress import STUCK_PUSHES, event_source
 from .schemas import ChecklistItem, Model, ProjectOut, Space, TaskCreate, TaskOut, TaskPatch
@@ -118,6 +118,10 @@ class PlanDraftOut(Model):
     status: str
     created_at: datetime
     applied_at: datetime | None
+    # The task a deep think conversation started from. In a plan, the item with id "task" is that task: applying
+    # moves it into the goal instead of writing a copy, unless its title was changed. An unstick split writes its
+    # first step onto it.
+    task_id: str | None = None
 
 
 class Decision(Model):
@@ -135,7 +139,9 @@ class ApplyIn(Model):
 
 class ApplyOut(Model):
     draft: PlanDraftOut
-    project: ProjectOut
+    # Null only for an unstick split of a task that is in no project.
+    project: ProjectOut | None
+    # The tasks written now, in order. An unstick split starts with the original task, which became the first step.
     created: list[TaskOut]
     # Accepted items kept in the draft for a later milestone.
     deferred: list[str]
@@ -156,6 +162,16 @@ def propose_plan(data: PlanDraftIn, response: Response, user=Depends(authenticat
             return draft_out(found)
         if found:
             raise HTTPException(409, "This id is already in use")
+    draft = PlanDraft(id=str(data.id) if data.id else str(uuid4()), user_id=user.id, status="open")
+    fill_draft(db, user, draft, data)
+    db.add(draft)
+    db.commit()
+    return draft_out(draft)
+
+
+def fill_draft(db, user, draft, data: PlanDraftIn, task_id: str | None = None):
+    """Check a proposed plan and write it into a draft, new or open. A deep think conversation calls this again
+    as the plan changes, which replaces the items and the user's earlier decisions on them."""
     space = data.space
     if data.project_id:
         project = owned(db, Project, data.project_id, user)
@@ -168,24 +184,18 @@ def propose_plan(data: PlanDraftIn, response: Response, user=Depends(authenticat
         raise HTTPException(422, "A new goal needs a final task: the task that is the done")
     for item in data.items:
         task_fields(item.model_dump(mode="json"))
-    draft = PlanDraft(
-        id=str(data.id) if data.id else str(uuid4()),
-        user_id=user.id,
-        kind=data.kind,
-        project_id=data.project_id,
-        name=data.name,
-        space=space,
-        outcome=data.outcome,
-        why=data.why,
-        confidence=data.confidence,
-        obstacle=data.obstacle,
-        assumptions=data.assumptions,
-        items=[PlanItemOut(**item.model_dump()).model_dump(mode="json") for item in data.items],
-        status="open",
-    )
-    db.add(draft)
-    db.commit()
-    return draft_out(draft)
+    draft.kind = data.kind
+    draft.project_id = data.project_id
+    draft.name = data.name
+    draft.space = space
+    draft.outcome = data.outcome
+    draft.why = data.why
+    draft.confidence = data.confidence
+    draft.obstacle = data.obstacle
+    draft.assumptions = list(data.assumptions)
+    draft.task_id = task_id
+    save_items(draft, [PlanItemOut(**item.model_dump()).model_dump(mode="json") for item in data.items])
+    return draft
 
 
 @router.get("/plans", response_model=list[PlanDraftOut])
@@ -324,6 +334,8 @@ def apply_plan(
     draft = owned(db, PlanDraft, plan_id, user)
     if draft.status == "discarded":
         raise HTTPException(409, "This plan was discarded")
+    if draft.kind == "unstick" and draft.task_id:
+        return apply_split(db, user, draft, data, source)
     project = None
     if draft.project_id:
         project = db.scalar(select(Project).where(Project.id == draft.project_id, Project.user_id == user.id))
@@ -366,6 +378,12 @@ def apply_plan(
 
     created = []
     for item in batch:
+        source_task = from_source(db, user, draft, item)
+        if source_task is not None:
+            item["task_id"] = move_into(db, user, source_task, project, item, source).id
+            save_items(draft, items)
+            db.commit()
+            continue
         task_id = item_task_id(draft.id, item["id"])
         task = db.get(Task, task_id)
         if task is None:
@@ -392,16 +410,162 @@ def apply_plan(
         project.next_task_id = first_step["task_id"]
     if not waiting(items) and all(item["status"] != "proposed" for item in items):
         draft.status = "applied"
-    if created:
+    if created or any(item["id"] == SOURCE_ITEM and item["task_id"] for item in batch):
         draft.applied_at = now()
     db.commit()
     events.publish(user.id, project_ref(project.id), "updated")
+    written = [item for item in batch if item["task_id"]]
+    if written:
+        from .conversations import note_applied
+
+        following = db.get(Task, project.next_task_id) if project.next_task_id else None
+        text = f"Added {len(written)} {'task' if len(written) == 1 else 'tasks'} to {project.name}."
+        note_applied(db, draft, text + (f" Next: {following.title}." if following else ""), project.id)
     return {
         "draft": draft_out(draft),
         "project": project,
         "created": created,
         "deferred": [item["id"] for item in deferred],
         "next_task_id": project.next_task_id,
+    }
+
+
+# The item of a conversation's plan that stands for the task the conversation started from.
+SOURCE_ITEM = "task"
+
+
+def from_source(db, user, draft, item):
+    """The task a plan started from, when this item is that task under its own title. Renaming the item in the
+    plan makes it a new task, and the original stays where it is."""
+    if not draft.task_id or item["id"] != SOURCE_ITEM:
+        return None
+    task = db.scalar(select(Task).where(Task.id == draft.task_id, Task.user_id == user.id))
+    if task is None or task.completed or item["title"].strip() != task.title.strip():
+        return None
+    return task
+
+
+def move_into(db, user, task, project, item, source):
+    """Put the original task into the goal, with the item's cue and effort when the plan gives them."""
+    from .main import mutate
+
+    changes = {}
+    if task.project_id != project.id:
+        changes["project_id"] = project.id
+    for name in ("cue", "effort_minutes"):
+        if item.get(name) is not None and item[name] != getattr(task, name):
+            changes[name] = item[name]
+    if not changes:
+        return task
+    return mutate(db, user, task.id, TaskPatch(version=task.version, **changes), source)
+
+
+def apply_split(db, user, draft, data, source):
+    """An unstick split replaces the stuck task with its steps: the first included step is written onto the task
+    itself, so its history, links and place in the goal stay, and its push count starts again; the other steps
+    become new tasks beside it, in its project, heading and space. Nothing becomes a goal."""
+    from .main import insert_task, mutate
+
+    task = db.scalar(select(Task).where(Task.id == draft.task_id, Task.user_id == user.id))
+    if task is None:
+        draft.status = "discarded"
+        db.commit()
+        raise HTTPException(409, "The task was deleted, so its split was set aside")
+    items = copy.deepcopy(draft.items)
+    decide(items, data.decisions)
+    steps = [item for item in waiting(items) if item["kind"] == "step"][:MAX_APPLY_STEPS]
+    project = db.scalar(select(Project).where(Project.id == task.project_id)) if task.project_id else None
+    if not steps:
+        done = [db.get(Task, item["task_id"]) for item in items if item["task_id"]]
+        if not done:
+            raise HTTPException(422, "Include at least one step")
+        # Applied already, as a retry after a lost response: report what is there.
+        return {
+            "draft": draft_out(draft),
+            "project": project,
+            "created": [step for step in done if step is not None],
+            "deferred": [],
+            "next_task_id": project.next_task_id if project else None,
+        }
+    if task.completed and not any(item["task_id"] == task.id for item in items):
+        raise HTTPException(409, "The task is already done")
+    # A goal's final task is its done, so it keeps its title: every step becomes a new task instead.
+    keep = project is not None and project.final_task_id == task.id
+    chosen = None
+    if data.next_item_id:
+        chosen = next((item for item in steps if item["id"] == data.next_item_id), None)
+        if chosen is None:
+            raise HTTPException(422, "The next step must be one of the steps written now")
+    save_items(draft, items)
+    db.commit()
+    written = []
+    for index, item in enumerate(steps):
+        if index == 0 and not keep and not any(other["task_id"] == task.id for other in items):
+            changes = {"title": item["title"]}
+            for name in ("cue", "effort_minutes"):
+                if item.get(name) is not None:
+                    changes[name] = item[name]
+            if item.get("description"):
+                changes["description"] = item["description"]
+            task_fields({**item, "due_date": task.due_date, "due_time": task.due_time})
+            task = mutate(db, user, task.id, TaskPatch(version=task.version, **changes), source)
+            if task.push_count:
+                # A new step, so it has not been pushed back yet.
+                db.execute(
+                    update(Task)
+                    .where(Task.id == task.id, Task.version == task.version)
+                    .values(push_count=0, version=Task.version + 1, updated_at=now())
+                    .execution_options(synchronize_session=False)
+                )
+                db.commit()
+                db.refresh(task)
+                events.publish(user.id, task_ref(task.id), "updated", task.version)
+            item["task_id"] = task.id
+            written.append(task)
+        else:
+            task_id = item_task_id(draft.id, item["id"])
+            step = db.get(Task, task_id)
+            if step is None:
+                try:
+                    fields = task_fields(
+                        item,
+                        id=UUID(task_id),
+                        project_id=task.project_id,
+                        heading_id=task.heading_id,
+                        space=task.space,
+                        time_zone=task.time_zone,
+                        labels=list(task.labels),
+                        origin=draft.id,
+                    )
+                    step = insert_task(db, user, fields, source)
+                except IntegrityError:
+                    db.rollback()
+                    step = db.get(Task, task_id)
+            if step is None or step.user_id != user.id:
+                raise HTTPException(409, "This split could not be applied. Try again.")
+            item["task_id"] = step.id
+            written.append(step)
+        save_items(draft, items)
+        db.commit()
+    if project is not None and chosen is not None:
+        project.next_task_id = chosen["task_id"]
+    elif keep and project.next_task_id in (None, task.id):
+        project.next_task_id = written[0].id
+    if not waiting(items) and all(item["status"] != "proposed" for item in items):
+        draft.status = "applied"
+    draft.applied_at = now()
+    db.commit()
+    if project is not None:
+        events.publish(user.id, project_ref(project.id), "updated")
+    from .conversations import note_applied
+
+    note_applied(db, draft, f"Split into {len(written)} steps. Next: {written[0].title}.", None)
+    return {
+        "draft": draft_out(draft),
+        "project": project,
+        "created": written,
+        "deferred": [],
+        "next_task_id": project.next_task_id if project else None,
     }
 
 
