@@ -793,12 +793,6 @@ private struct PaneSwitch: View {
             Spacer()
         }
         .animation(.snappy(duration: 0.2), value: pane)
-        .accessibilityRepresentation {
-            Picker("View", selection: $pane) {
-                Text("Conversation").tag(DeepThinkView.Pane.conversation)
-                Text(planTitle).tag(DeepThinkView.Pane.plan)
-            }.pickerStyle(.segmented)
-        }
     }
     func option(_ value: DeepThinkView.Pane, _ title: String) -> some View {
         let selected = value == pane
@@ -807,7 +801,7 @@ private struct PaneSwitch: View {
                 HStack(spacing: 5) {
                     Text(title)
                     if value == .plan && planChanged && !selected {
-                        Circle().fill(Clean.accent).frame(width: 6, height: 6).accessibilityLabel("Changed")
+                        Circle().fill(Clean.accent).frame(width: 6, height: 6)
                     }
                 }
                 .font(.subheadline.weight(selected ? .semibold : .regular))
@@ -823,6 +817,10 @@ private struct PaneSwitch: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // Read as tabs: the title, selected or not, and Changed for the dot.
+        .accessibilityLabel(title)
+        .accessibilityValue(value == .plan && planChanged && !selected ? "Changed" : "")
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 }
 
@@ -1035,6 +1033,9 @@ private struct PlanSection<Content: View>: View {
     }
 }
 
+/// The include circle's column, shared with Later's dots so every title in the Plan starts at the same edge.
+private enum PlanRowMetrics { static let leading: CGFloat = 24 }
+
 /// A step or the final task, drawn like a task row: include circle, editable title, and one quiet line with
 /// Next, the cue and the effort guess. Remove is in the row's menu, and on a Mac also on hover.
 private struct PlanItemRow: View {
@@ -1057,7 +1058,10 @@ private struct PlanItemRow: View {
         }
         if session.edited(item) && !added { parts.append(Text("Edited")) }
         if let cue = item.cue?.trimmingCharacters(in: .whitespacesAndNewlines), !cue.isEmpty { parts.append(Text(cue)) }
-        if let minutes = item.effort_minutes { parts.append(Text("about \(Self.effort(minutes)) (guess)")) }
+        // No-break spaces keep the guess on one line when the meta line wraps.
+        if let minutes = item.effort_minutes {
+            parts.append(Text("about \(Self.effort(minutes)) (guess)".replacingOccurrences(of: " ", with: "\u{00A0}")))
+        }
         guard let first = parts.first else { return nil }
         return parts.dropFirst().reduce(first) { Text("\($0)  ·  \($1)") }
     }
@@ -1076,21 +1080,17 @@ private struct PlanItemRow: View {
                 }
             }
             .font(.title3)
+            .frame(width: PlanRowMetrics.leading)
             VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    if item.kind == "final" {
-                        Image(systemName: "flag.checkered").font(.subheadline).foregroundStyle(Clean.textSecondary)
-                    }
-                    if added {
-                        Text(item.title).font(.body).foregroundStyle(Clean.textMuted)
-                    } else {
-                        TextField("Title", text: titleBinding, axis: .vertical)
-                            .textFieldStyle(.plain)
-                            .font(.body)
-                            .foregroundStyle(included ? Clean.text : Clean.textMuted)
-                            .strikethrough(!included, color: Clean.textMuted)
-                            .accessibilityLabel("Title")
-                    }
+                if added {
+                    Text(item.title).font(.body).foregroundStyle(Clean.textMuted)
+                } else {
+                    TextField("Title", text: titleBinding, axis: .vertical)
+                        .textFieldStyle(.plain)
+                        .font(.body)
+                        .foregroundStyle(included ? Clean.text : Clean.textMuted)
+                        .strikethrough(!included, color: Clean.textMuted)
+                        .accessibilityLabel("Title")
                 }
                 if let meta {
                     meta.font(.caption).foregroundStyle(Clean.textMuted).fixedSize(horizontal: false, vertical: true)
@@ -1131,7 +1131,7 @@ private struct MilestoneRow: View {
     let item: PlanItem
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Circle().fill(Clean.borderStrong).frame(width: 5, height: 5).frame(width: 22)
+            Circle().fill(Clean.borderStrong).frame(width: 5, height: 5).frame(width: PlanRowMetrics.leading)
             Text(session.title(item)).font(.subheadline).foregroundStyle(Clean.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
