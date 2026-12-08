@@ -1,6 +1,6 @@
 # DigitalOcean deployment
 
-The hosted server runs on DigitalOcean App Platform, built from `main` so it always runs the released version. The SQLite database lives in a DigitalOcean Space: [Litestream](https://litestream.io) copies every change there within a second, and each new container restores it. This costs about $15 a month (a $10 instance and a $5 Space) and needs no database server.
+The hosted server runs on DigitalOcean App Platform, built from `main` so it always runs the released version. The SQLite database lives in a DigitalOcean Space: [Litestream](https://litestream.io) copies every change there within a second, and each new container restores it. This costs about $10 a month (the smallest $5 instance, 512 MB with a shared CPU, and the $5 Spaces subscription, which covers every Space in the account) and needs no database server.
 
 Option B, a Droplet with Docker Compose and PostgreSQL, is kept for reference.
 

@@ -14,7 +14,7 @@ services:
     http_port: 8080
     # One instance: the database belongs to one container at a time.
     instance_count: 1
-    instance_size_slug: apps-s-1vcpu-1gb-fixed
+    instance_size_slug: apps-s-1vcpu-0.5gb
     health_check:
       http_path: /health
       initial_delay_seconds: 30
