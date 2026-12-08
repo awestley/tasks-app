@@ -106,7 +106,9 @@ class Settings(BaseSettings):
 
     @property
     def apple_key_ready(self):
-        return bool(self.apple_team_id and self.apple_key_id and self.apple_private_key)
+        values = (self.apple_team_id, self.apple_key_id, self.apple_private_key)
+        # The app spec's REPLACE_ placeholders count as missing.
+        return all(values) and not any("REPLACE" in value for value in values)
 
     @property
     def apple_ready(self):
