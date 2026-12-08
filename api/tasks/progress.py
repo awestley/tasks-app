@@ -1,5 +1,4 @@
-"""Task history for deep think: an event for each change to a task, the figures built from it, and the setting
-that turns on each phase of the rollout.
+"""Task history for deep think: an event for each change to a task and the figures built from it.
 
 Events are written in the same transaction as the change, from the API's own task routes, so every client
 (web, Apple, Siri, MCP, the agent) is covered without changes of its own.
@@ -16,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .auth import authenticate
-from .db import PlanningSettings, Project, Task, TaskEvent, get_db, now
+from .db import Project, Task, TaskEvent, get_db, now
 from .scheduling import zone_name
 from .schemas import Model, Space
 
@@ -107,14 +106,8 @@ def change_events(task, changes, complete):
     return found
 
 
-def planning_phase(db, user_id) -> int:
-    row = db.get(PlanningSettings, user_id)
-    return row.phase if row else 0
-
-
 class PlanningSettingsIn(Model):
-    # 0: event log only. 1: goals and deep think in Claude over MCP. 2: the everyday apps show plans and the
-    # Stuck action. 3: follow-ups. Each phase includes the ones before it.
+    # Kept so apps that still send a phase get a normal answer. Deep think is always on, so the value is ignored.
     phase: int = Field(ge=0, le=PHASES)
 
 
@@ -123,21 +116,20 @@ class PlanningSettingsOut(Model):
     updated_at: datetime | None = None
 
 
-@router.get("/planning/settings", response_model=PlanningSettingsOut)
-def planning_settings(user=Depends(authenticate), db: Session = Depends(get_db)):
-    """Which deep think phase is on. Phases turn on in order, so one number covers them all."""
-    return db.get(PlanningSettings, user.id) or {"phase": 0, "updated_at": None}
+ALWAYS_ON = {"phase": PHASES, "updated_at": None}
 
 
-@router.put("/planning/settings", response_model=PlanningSettingsOut)
-def save_planning_settings(data: PlanningSettingsIn, user=Depends(authenticate), db: Session = Depends(get_db)):
-    """Set the deep think phase. A lower number turns off every phase above it; nothing stored is removed."""
-    row = db.get(PlanningSettings, user.id) or PlanningSettings(user_id=user.id)
-    row.phase = data.phase
-    row.updated_at = now()
-    db.add(row)
-    db.commit()
-    return row
+@router.get("/planning/settings", response_model=PlanningSettingsOut, deprecated=True)
+def planning_settings(user=Depends(authenticate)):
+    """Always phase 3: goals, deep think, the everyday views and follow-ups are on for everyone. Kept for apps
+    that still read it (0.5.1 and earlier), so they show everything."""
+    return ALWAYS_ON
+
+
+@router.put("/planning/settings", response_model=PlanningSettingsOut, deprecated=True)
+def save_planning_settings(data: PlanningSettingsIn, user=Depends(authenticate)):
+    """Accepted and ignored: there is nothing to turn on or off. Answers phase 3."""
+    return ALWAYS_ON
 
 
 class TaskEventOut(Model):

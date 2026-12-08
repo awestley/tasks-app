@@ -1,5 +1,6 @@
-// Deep think in the everyday app: next steps lead Today, goals show progress, completing a step
-// says what is next, Stuck appears after three pushes, and waiting tasks stay out of Today.
+// Deep think in the everyday app, always on: next steps lead Today, goals show progress, completing a
+// step says what is next, Stuck appears after three pushes, and waiting tasks stay out of Today.
+// The conversation is in deep-think-conversation.spec.ts.
 import { test, expect, type Page } from "@playwright/test";
 
 /** Set DEEP_THINK_SCREENSHOTS to a folder to keep pictures of Today and the goal. */
@@ -42,14 +43,6 @@ async function call<T>(
 test.describe("deep think", () => {
   test.use({ deviceScaleFactor: 2 });
 
-  test.afterEach(async ({ page }) => {
-    // Other tests expect the plain app.
-    await page.request.put("/api/v1/planning/settings", {
-      data: { phase: 0 },
-      headers: { Origin: new URL(page.url()).origin },
-    });
-  });
-
   test("next step, progress, completion line, Stuck and waiting", async ({
     page,
   }) => {
@@ -59,7 +52,6 @@ test.describe("deep think", () => {
 
     const stamp = Date.now();
     const name = `Taxes ${stamp}`;
-    await call(page, "put", "/planning/settings", { phase: 2 });
     type P = { id: string; space: string };
     const project = await call<P>(page, "post", "/projects", {
       id: crypto.randomUUID(),
@@ -164,103 +156,17 @@ test.describe("deep think", () => {
     );
     if (shots) await page.screenshot({ path: `${shots}/web-goal.png` });
 
-    // Stuck: the detail offers ways forward, or says the agent is off.
+    // Stuck: the detail has one line and opens the conversation.
     await page.getByRole("button", { name: "Today" }).first().click();
     await stuck.locator(".task-body").click();
-    const panel = page.locator(".stuck-panel");
-    await expect(panel).toContainText("Pushed back 3 times");
+    const line = page.locator(".stuck-line");
+    await expect(line).toContainText("Stuck: pushed back 3 times");
     await expect(
-      panel
-        .getByRole("button", { name: "Split it" })
-        .or(panel.getByText("The agent is not set up on this server.")),
+      line.getByRole("button", { name: "Talk it through" }),
     ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Split it" })).toHaveCount(0);
     if (shots) await page.screenshot({ path: `${shots}/web-stuck.png` });
 
     expect(errors).toEqual([]);
-  });
-
-  test("with planning off, Today is unchanged", async ({ page }) => {
-    await signIn(page);
-    await call(page, "put", "/planning/settings", { phase: 1 });
-    await page.reload();
-    await expect(page.locator('[data-group="next"]')).toHaveCount(0);
-    await expect(page.locator(".waiting-line")).toHaveCount(0);
-  });
-
-  test("Stuck shows the agent's proposal, editable, and accepts it", async ({
-    page,
-  }) => {
-    await signIn(page);
-    await call(page, "put", "/planning/settings", { phase: 2 });
-    const stamp = Date.now();
-    let task = await call<{ id: string; version: number }>(
-      page,
-      "post",
-      "/tasks",
-      {
-        id: crypto.randomUUID(),
-        title: `Text my sister ${stamp}`,
-        due_date: localDate(-3),
-      },
-    );
-    for (let i = -2; i <= 0; i++)
-      task = await call(page, "patch", `/tasks/${task.id}`, {
-        due_date: localDate(i),
-        version: task.version,
-      });
-    // The agent is stood in for: the Stuck backend contract, answered here.
-    const run = {
-      id: "run-1",
-      status: "done",
-      instruction: "",
-      summary: "",
-      actions: [],
-      error: null,
-      mode: "draft",
-      proposal: {
-        hard_part: "Starting the message",
-        draft: "Hi, sorry for the slow reply.",
-        cue: "After dinner, I send it",
-      },
-      proposal_status: "pending",
-    };
-    let accepted: unknown = null;
-    await page.route("**/api/v1/agent", (route) =>
-      route.fulfill({ json: { available: true, servers: [] } }),
-    );
-    await page.route(`**/api/v1/tasks/${task.id}/agent-runs`, (route) =>
-      route.request().method() === "POST"
-        ? route.fulfill({
-            status: 202,
-            json: { ...run, status: "running", proposal: null },
-          })
-        : route.fulfill({ json: [] }),
-    );
-    await page.route("**/api/v1/agent-runs/run-1", (route) =>
-      route.fulfill({ json: run }),
-    );
-    await page.route("**/api/v1/agent-runs/run-1/accept", (route) => {
-      accepted = route.request().postDataJSON();
-      return route.fulfill({ json: { run, task, created: [] } });
-    });
-    await page.reload();
-
-    await page
-      .locator(".task-row", { hasText: `Text my sister ${stamp}` })
-      .locator(".task-body")
-      .click();
-    const panel = page.locator(".stuck-panel");
-    await panel.getByRole("button", { name: "Draft the message" }).click();
-    await expect(panel).toContainText("Starting the message");
-    await panel.getByLabel("Draft").fill("Hi! Sorry, long week.");
-    await expect(panel.getByLabel("Cue")).toHaveValue(
-      "After dinner, I send it",
-    );
-    await panel.getByRole("button", { name: "Accept" }).click();
-    await expect(panel.getByRole("button", { name: "Split it" })).toBeVisible();
-    expect(accepted).toMatchObject({
-      draft: "Hi! Sorry, long week.",
-      cue: "After dinner, I send it",
-    });
   });
 });

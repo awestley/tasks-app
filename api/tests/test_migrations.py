@@ -21,8 +21,10 @@ def test_upgrade_fresh_database_and_repeated_start(tmp_path):
     assert {"outcome", "state", "next_task_id"} <= {c["name"] for c in inspect(engine).get_columns("projects")}
     assert {"cue", "effort_minutes", "origin"} <= {c["name"] for c in inspect(engine).get_columns("tasks")}
     assert {"mode", "proposal"} <= {c["name"] for c in inspect(engine).get_columns("agent_runs")}
+    assert {"conversations", "conversation_messages", "conversation_changes"} <= set(inspect(engine).get_table_names())
+    assert "task_id" in {c["name"] for c in inspect(engine).get_columns("plan_drafts")}
     with engine.connect() as connection:
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0013"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0014"
     engine.dispose()
 
 

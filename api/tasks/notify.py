@@ -32,6 +32,11 @@ class Message:
     sync: list[str] = field(default_factory=list)
     # A follow-up's id, so an answer from the notification is recorded against it.
     followup_id: str | None = None
+    # Where a tap goes: {"conversation": "checkin"}, {"conversation": "unstick", "task_id": ...},
+    # {"project_id": ...} or {"task_id": ...}. Empty for task reminders, which open their task.
+    open: dict = field(default_factory=dict)
+    # Answers a follow-up offers as buttons (done, not_today, started), for POST /followups/{id}/answer.
+    answers: list[str] = field(default_factory=list)
 
 
 def day_label(day, today):
@@ -105,26 +110,6 @@ def task_message(db, task, kind, preferences, instant):
         badge=today + overdue,
         collapse="task-" + task.id,
         url="/?task=" + task.id,
-    )
-
-
-def summary_message(db, user_id, preferences, instant):
-    """None when nothing is due today or overdue, so an empty summary is never sent."""
-    today, overdue = open_counts(db, user_id, instant, preferences.summary_zone)
-    parts = ([f"{today} due today"] if today else []) + ([f"{overdue} overdue"] if overdue else [])
-    if not parts:
-        return None
-    return Message(
-        kind="summary",
-        title="Today",
-        body=", ".join(parts),
-        thread="summary",
-        category="TASK_SUMMARY",
-        level="passive",
-        relevance=0.5,
-        badge=today + overdue,
-        collapse="summary",
-        url="/?view=today",
     )
 
 

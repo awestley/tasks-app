@@ -8,13 +8,6 @@ from test_mcp import mcp  # noqa: F401 (fixture)
 from tasks.db import PlanDraft, PlanningSettings, Task, User
 
 
-def turn_on(session, apple_sub="owner"):
-    with session() as db:
-        user = db.scalar(select(User).where(User.apple_sub == apple_sub))
-        db.merge(PlanningSettings(user_id=user.id, phase=1))
-        db.commit()
-
-
 def push(session, task_id, count):
     with session() as db:
         db.get(Task, task_id).push_count = count
@@ -23,9 +16,7 @@ def push(session, task_id, count):
 
 @pytest.fixture
 def planner(workspace):
-    client, other, session = workspace
-    turn_on(session)
-    return client, other, session
+    return workspace
 
 
 def tax_plan(**extra):
@@ -49,17 +40,19 @@ def tax_plan(**extra):
     }
 
 
-def test_routes_are_off_until_phase_one(workspace):
+def test_routes_are_always_on(workspace):
     client, _, session = workspace
-    assert client.post("/api/v1/plans", json=tax_plan()).status_code == 409
-    assert client.get("/api/v1/planning/context").status_code == 409
-    turn_on(session)
+    # A phase stored by an older version turns nothing off.
+    with session() as db:
+        user = db.scalar(select(User).where(User.apple_sub == "owner"))
+        db.merge(PlanningSettings(user_id=user.id, phase=0))
+        db.commit()
     assert client.get("/api/v1/planning/context").status_code == 200
+    assert client.post("/api/v1/plans", json=tax_plan()).status_code == 201
 
 
 def test_a_proposed_plan_changes_nothing_until_applied(planner):
     client, other, session = planner
-    turn_on(session, "other")
     draft = client.post("/api/v1/plans", json=tax_plan()).json()
     assert draft["status"] == "open" and draft["project_id"] is None and draft["space"] == "work"
     assert {item["status"] for item in draft["items"]} == {"proposed"}
@@ -215,7 +208,7 @@ def test_stuck_tasks_by_space(planner):
     assert [task["push_count"] for task in found] == [4, 3]
     assert [t["title"] for t in client.get("/api/v1/tasks/stuck?space=personal").json()] == ["Reply to my sister"]
     assert len(client.get("/api/v1/tasks/stuck?min_pushes=1").json()) == 3
-    assert client.get("/api/v1/tasks/stuck", headers=other).status_code == 409
+    assert client.get("/api/v1/tasks/stuck", headers=other).json() == []
 
 
 def test_planning_context(planner):
@@ -262,11 +255,10 @@ def test_deep_think_over_mcp(mcp):  # noqa: F811
     assert "space='work'" in prompt("deep_think", {"goal": "Sort out taxes", "space": "work"})
     assert "What's hard about it?" in prompt("unstick_task", {"task_id": "t1"})
     assert "both the Work and the Personal space" in prompt("daily_checkin", {})
-    assert "phase 1" in mcp.failure("get_planning_context", {})
+    assert "goals" in mcp.tool("get_planning_context", {})
 
 
 def test_plan_flow_over_mcp(mcp, workspace):  # noqa: F811
-    turn_on(workspace[2])
     draft = mcp.tool("propose_plan", {**tax_plan(), "items": tax_plan()["items"][:3]})
     assert mcp.tool("list_tasks") == []
     decisions = [{"item_id": i, "decision": "accept"} for i in ("final", "s1")]
