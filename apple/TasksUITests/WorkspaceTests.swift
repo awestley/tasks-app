@@ -555,7 +555,9 @@ final class WorkspaceTests: XCTestCase {
         open.tap()
         XCTAssertTrue(app.staticTexts["What will be true when this is finished?"].waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(app.staticTexts["The plan appears here as you talk."].exists || app.buttons["Plan"].exists, app.debugDescription)
-        let input = app.textFields["deep-think-input"].exists ? app.textFields["deep-think-input"] : app.textViews["deep-think-input"]
+        // A vertical TextField reports itself as a text field or a text view depending on the OS, so match any type.
+        let input = app.descendants(matching: .any).matching(identifier: "deep-think-input").firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout: 5), app.debugDescription)
         input.tap(); input.typeText("The return is filed")
         app.buttons["Send"].tap()
         XCTAssertTrue(app.otherElements["typing-indicator"].waitForExistence(timeout: 3) || app.staticTexts["typing-indicator"].exists || app.buttons["Want to"].exists)
@@ -601,7 +603,8 @@ final class WorkspaceTests: XCTestCase {
         app.buttons["Close"].tap()
 
         // The task detail's Stuck line resumes the same conversation.
-        let task = app.buttons.containing(.staticText, identifier: "\(taskTitle) call the accountant").firstMatch
+        // The title, not the row's center: the center is close enough to the chip to reopen the conversation.
+        let task = app.staticTexts["\(taskTitle) call the accountant"].firstMatch
         XCTAssertTrue(task.waitForExistence(timeout: 5), app.debugDescription)
         task.tap()
         let talk = app.buttons["talk-it-through"]

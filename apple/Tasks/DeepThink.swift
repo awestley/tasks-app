@@ -469,6 +469,8 @@ struct DeepThinkView: View {
             session.active = false
             Task { await recorder.cancel() }
         }
+        // Contain keeps each control's own identifier; without it the sheet's identifier replaces them all.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("deep-think")
     }
 
