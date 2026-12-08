@@ -35,7 +35,7 @@ esac
 
 if [[ -f $HOME/.appstoreconnect/tasks.env ]]; then
     while IFS='=' read -r k v; do
-        [[ $k == ASC_KEY_ID || $k == ASC_ISSUER_ID ]] && [[ -z ${!k:-} ]] && export "$k=$v"
+        if [[ $k == ASC_KEY_ID || $k == ASC_ISSUER_ID ]] && [[ -z ${!k:-} ]]; then export "$k=$v"; fi
     done <"$HOME/.appstoreconnect/tasks.env"
 fi
 auth=()
@@ -60,10 +60,10 @@ mkdir -p "$out"
 
 xcodegen generate --spec apple/project.yml --quiet
 
-archive() { # scheme, destination, archive path
+archive() { # scheme, destination, archive path, extra build settings
     echo "Archiving $1 $version ($build) as $bundle, team $team"
     xcodebuild -quiet archive -project apple/Tasks.xcodeproj -scheme "$1" -configuration Release \
-        -destination "$2" -archivePath "$3" -derivedDataPath "$derived" \
+        -destination "$2" -archivePath "$3" -derivedDataPath "$derived" "${@:4}" \
         MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$build" TASKS_BUNDLE_ID="$bundle" \
         CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM="$team" -allowProvisioningUpdates ${auth[@]+"${auth[@]}"} \
         >"$out/archive-$1.log" 2>&1 || { tail -40 "$out/archive-$1.log" >&2; exit 1; }
@@ -96,8 +96,32 @@ if [[ $what == ios || $what == all ]]; then
 fi
 
 if [[ $what == mac || $what == all ]]; then
-    archive Tasks-macOS 'generic/platform=macOS' "$out/Tasks-macOS.xcarchive"
-    export_options developer-id export >"$out/ExportOptions-mac.plist"
+    # Developer ID apps cannot have Sign in with Apple, so the Mac app is signed
+    # without it and signs in another way (a server account or local workspace).
+    entitlements=$PWD/$out/macOS-DeveloperID.entitlements
+    cp apple/macOS.entitlements "$entitlements"
+    /usr/libexec/PlistBuddy -c 'Delete :com.apple.developer.applesignin' "$entitlements"
+    archive Tasks-macOS 'generic/platform=macOS' "$out/Tasks-macOS.xcarchive" TASKS_MACOS_ENTITLEMENTS="$entitlements"
+    if [[ -n ${ASC_KEY_ID:-} ]]; then
+        # An API key cannot use Xcode's cloud-managed Developer ID certificate, so the
+        # export signs manually with the one in the keychain and a profile from the API.
+        api/.venv/bin/python scripts/developer_id_profiles.py "$bundle.macos" >"$out/profiles-mac.txt"
+        profile=$(cut -f2 "$out/profiles-mac.txt")
+        cat >"$out/ExportOptions-mac.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>method</key><string>developer-id</string>
+<key>destination</key><string>export</string>
+<key>teamID</key><string>$team</string>
+<key>signingStyle</key><string>manual</string>
+<key>signingCertificate</key><string>Developer ID Application</string>
+<key>provisioningProfiles</key><dict><key>$bundle.macos</key><string>$profile</string></dict>
+</dict></plist>
+PLIST
+    else
+        export_options developer-id export >"$out/ExportOptions-mac.plist"
+    fi
     rm -rf "$out/mac"
     xcodebuild -exportArchive -archivePath "$out/Tasks-macOS.xcarchive" -exportOptionsPlist "$out/ExportOptions-mac.plist" \
         -exportPath "$out/mac" -allowProvisioningUpdates ${auth[@]+"${auth[@]}"} >"$out/export-mac.log" 2>&1 \

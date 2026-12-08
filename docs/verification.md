@@ -255,12 +255,13 @@ A second review found and fixed: the migration above; a queued move merged into 
 
 ## Release builds for TestFlight and the Mac, December 7, 2026
 
-`scripts/apple-release.sh` archives the iPhone app for TestFlight and the Mac app for Developer ID, with the `com.westley.tasks` bundle ids.
+`scripts/apple-release.sh` archives the iPhone app for TestFlight and the Mac app for Developer ID, with the `com.westley.tasks` bundle ids. Setup is in `docs/apple-release.md`.
 
-- A Release macOS build with signing disabled produced `com.westley.tasks.macos`, version 0.3.0.
-- The placeholder bundle ids were replaced with `com.westley.tasks` everywhere, Debug builds included. Existing dev installs had a different bundle id, so they start with no server URL or sign-in.
+- iOS 0.3.0 (129) from the v0.3.0 tag uploaded to App Store Connect ("Westley Tasks") with the API key, from marvin-01.
+- macOS 0.3.0 (129) exported with Developer ID, notarized (Accepted) and stapled; `spctl` reports "Notarized Developer ID". Installed in `~/Applications` on marvin-01, where it kept the server URL.
+- The placeholder bundle ids were replaced with `com.westley.tasks` everywhere, Debug builds included.
 
-Not verified: signing, the TestFlight upload and notarization. The Mac used had no account in Xcode and no App Store Connect API key, so archiving stopped at "No Accounts".
+Not verified: TestFlight processing and install on a phone, the release script on the second Mac, and signing in to the released Mac app (it has no Sign in with Apple).
 
 ## Old build cleanup, December 7, 2026
 
