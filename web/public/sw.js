@@ -71,8 +71,9 @@ self.addEventListener('push', event => {
     body, tag: data.tag || 'tasks-reminder',
     icon: new URL('icon-192.png', scope()).href,
     data: { task_id: data.task_id, followup_id: data.followup_id || null, url: data.url || null, kind: data.kind },
-    // Replacing an earlier notification for the same task should still alert. The summary arrives quietly.
-    renotify: Boolean(data.tag), silent: data.kind === 'summary',
+    // Replacing an earlier notification for the same task should still alert. A passive one (the daily
+    // check-in when it names no goal) arrives quietly.
+    renotify: Boolean(data.tag), silent: data.kind === 'summary' || data.level === 'passive',
   };
   if (data.followup_id) {
     // A start check asks about a goal's next step. Browsers may show only the first two actions,

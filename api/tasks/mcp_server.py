@@ -609,7 +609,7 @@ async def parse_tasks(ctx: Context, text: str, time_zone: str, space: str = "per
     return await call(ctx, "/voice/parse", "POST", {"transcript": text, "time_zone": time_zone, "space": space})
 
 
-# Deep think. The API refuses these until the user turns on planning phase 1.
+# Deep think. Always on: goals, plans, next steps and stuck tasks.
 
 
 @mcp.tool(annotations=read_only)

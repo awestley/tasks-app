@@ -42,14 +42,6 @@ async function call<T>(
 test.describe("deep think", () => {
   test.use({ deviceScaleFactor: 2 });
 
-  test.afterEach(async ({ page }) => {
-    // Other tests expect the plain app.
-    await page.request.put("/api/v1/planning/settings", {
-      data: { phase: 0 },
-      headers: { Origin: new URL(page.url()).origin },
-    });
-  });
-
   test("next step, progress, completion line, Stuck and waiting", async ({
     page,
   }) => {
@@ -177,14 +169,6 @@ test.describe("deep think", () => {
     if (shots) await page.screenshot({ path: `${shots}/web-stuck.png` });
 
     expect(errors).toEqual([]);
-  });
-
-  test("with planning off, Today is unchanged", async ({ page }) => {
-    await signIn(page);
-    await call(page, "put", "/planning/settings", { phase: 1 });
-    await page.reload();
-    await expect(page.locator('[data-group="next"]')).toHaveCount(0);
-    await expect(page.locator(".waiting-line")).toHaveCount(0);
   });
 
   test("Stuck shows the agent's proposal, editable, and accepts it", async ({

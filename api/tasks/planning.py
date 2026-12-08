@@ -23,22 +23,15 @@ from . import events
 from .auth import authenticate
 from .contract import project_ref
 from .db import PlanDraft, Project, Task, get_db, now
-from .progress import STUCK_PUSHES, event_source, planning_phase
+from .progress import STUCK_PUSHES, event_source
 from .schemas import ChecklistItem, Model, ProjectOut, Space, TaskCreate, TaskOut, TaskPatch
 
 router = APIRouter(prefix="/api/v1", tags=["Planning"])
 
-# Phase 1 of the deep think plan turns these routes on. Phase 0 only records the baseline.
-PLANNING_PHASE = 1
 # One apply writes at most this many steps, so a long draft can never flood the list.
 MAX_APPLY_STEPS = 10
 MAX_ITEMS = 50
 WORD = re.compile(r"[a-z0-9]{4,}")
-
-
-def require_planning(db, user):
-    if planning_phase(db, user.id) < PLANNING_PHASE:
-        raise HTTPException(409, "Deep think is off. Turn on phase 1 in planning settings first")
 
 
 def owned(db, model, resource_id, user):
@@ -156,7 +149,6 @@ def draft_out(draft) -> PlanDraftOut:
 @router.post("/plans", response_model=PlanDraftOut, status_code=201)
 def propose_plan(data: PlanDraftIn, response: Response, user=Depends(authenticate), db: Session = Depends(get_db)):
     """Store a proposed plan as a draft. Nothing in the list changes until the plan is applied."""
-    require_planning(db, user)
     if data.id:
         found = db.get(PlanDraft, str(data.id))
         if found and found.user_id == user.id:
@@ -205,7 +197,6 @@ def plans(
     db: Session = Depends(get_db),
 ):
     """Plan drafts, newest first."""
-    require_planning(db, user)
     query = select(PlanDraft).where(PlanDraft.user_id == user.id)
     if project_id:
         query = query.where(PlanDraft.project_id == project_id)
@@ -216,14 +207,12 @@ def plans(
 
 @router.get("/plans/{plan_id}", response_model=PlanDraftOut)
 def get_plan(plan_id: str, user=Depends(authenticate), db: Session = Depends(get_db)):
-    require_planning(db, user)
     return draft_out(owned(db, PlanDraft, plan_id, user))
 
 
 @router.post("/plans/{plan_id}/discard", response_model=PlanDraftOut)
 def discard_plan(plan_id: str, user=Depends(authenticate), db: Session = Depends(get_db)):
     """Set a draft aside. Tasks already written from it stay."""
-    require_planning(db, user)
     draft = owned(db, PlanDraft, plan_id, user)
     draft.status = "discarded"
     db.commit()
@@ -332,7 +321,6 @@ def apply_plan(
     becomes next_item_id, or the first step written now when the goal has no open next step."""
     from .main import insert_task  # main mounts this router, so import it when first needed.
 
-    require_planning(db, user)
     draft = owned(db, PlanDraft, plan_id, user)
     if draft.status == "discarded":
         raise HTTPException(409, "This plan was discarded")
@@ -442,7 +430,6 @@ def set_next_step(
     it a goal."""
     from .main import mutate
 
-    require_planning(db, user)
     task = owned(db, Task, task_id, user)
     if task.project_id is None:
         raise HTTPException(422, "A next step belongs to a goal: move the task into a project first")
@@ -472,7 +459,6 @@ def stuck_tasks(
     db: Session = Depends(get_db),
 ):
     """Open tasks whose due date has moved later at least min_pushes times, most pushed first."""
-    require_planning(db, user)
     return db.scalars(stuck_query(user, space, project_id, min_pushes).limit(limit)).all()
 
 
@@ -566,7 +552,6 @@ def planning_context(
     tasks and open drafts. Without: every active goal in the space (or both spaces) with its next step. Both give
     the user's typical days to finish a task, and similar_to lists finished tasks whose titles share words with
     it, so an estimate comes from the user's own history."""
-    require_planning(db, user)
     project = owned(db, Project, project_id, user) if project_id else None
     scope = project.space if project else space
     since = now() - timedelta(days=days)
