@@ -24,6 +24,18 @@ class Settings(BaseSettings):
     # Header a trusted proxy sets to the client's address, such as x-forwarded-for or do-connecting-ip.
     client_ip_header: str = ""
 
+    # Hosting on DigitalOcean App Platform keeps the SQLite database in a Space: Litestream copies every
+    # change there and the next container restores it. See docs/deployment.md.
+    spaces_bucket: str = ""
+    spaces_region: str = "nyc3"
+    spaces_access_key_id: str = ""
+    spaces_secret_access_key: str = ""
+    spaces_prefix: str = "tasks"
+    # Only for testing against another S3-compatible service; Spaces is reached at its regional address.
+    spaces_endpoint_url: str = ""
+    # Written by `python -m tasks.replica boot`: which copy of the database this process owns.
+    replica_state_file: str = "/data/replica.json"
+
     # Personal Command: when SHELL_URL is set, the app runs inside the shell at that origin. People sign
     # in through the shell, and this API verifies the shell's tokens instead of running its own sign in.
     shell_url: str = ""
@@ -93,8 +105,26 @@ class Settings(BaseSettings):
         return self.shell_jwks_url or self.shell_url.rstrip("/") + "/auth/.well-known/jwks.json"
 
     @property
+    def apple_key_ready(self):
+        return bool(self.apple_team_id and self.apple_key_id and self.apple_private_key)
+
+    @property
     def apple_ready(self):
-        return bool(self.apple_team_id and self.apple_key_id and self.apple_private_key and self.apple_web_client_id)
+        """Sign in with Apple on the web, which also needs a Services ID."""
+        return self.apple_key_ready and bool(self.apple_web_client_id)
+
+    @property
+    def apple_native_ready(self):
+        """Sign in with Apple in the iPhone and Mac apps, which needs only the key and the apps' bundle IDs."""
+        return self.apple_key_ready and bool(self.native_client_ids)
+
+    @property
+    def replicated(self):
+        return bool(self.spaces_bucket)
+
+    @property
+    def spaces_endpoint(self):
+        return self.spaces_endpoint_url or f"https://{self.spaces_region}.digitaloceanspaces.com"
 
     @property
     def apple_account_allowlist(self):
@@ -111,8 +141,15 @@ class Settings(BaseSettings):
                 or "REPLACE" in self.secret_key
             ):
                 raise RuntimeError("Production requires a strong SECRET_KEY and DEV_LOGIN=false")
-            if not self.public_url.startswith("https://") or not self.database_url.startswith("postgres"):
-                raise RuntimeError("Production requires HTTPS PUBLIC_URL and PostgreSQL DATABASE_URL")
+            if not self.public_url.startswith("https://"):
+                raise RuntimeError("Production requires an HTTPS PUBLIC_URL")
+            # SQLite is only safe in production when Litestream keeps a copy in a Space.
+            if not self.database_url.startswith("postgres") and not (
+                self.database_url.startswith("sqlite") and self.replicated
+            ):
+                raise RuntimeError("Production requires a PostgreSQL DATABASE_URL, or SQLite with SPACES_BUCKET")
+            if self.replicated and not (self.spaces_access_key_id and self.spaces_secret_access_key):
+                raise RuntimeError("SPACES_BUCKET requires SPACES_ACCESS_KEY_ID and SPACES_SECRET_ACCESS_KEY")
             if urlsplit(self.public_url).path:
                 raise RuntimeError("PUBLIC_URL must be an origin, without a path")
             if self.notebook_web_url and not self.notebook_web_url.startswith("https://"):
@@ -124,7 +161,9 @@ class Settings(BaseSettings):
                     raise RuntimeError("Production in the shell requires BASE_PATH, such as /apps/tasks")
             else:
                 # The shell decides who can sign in. On its own, this server has to.
-                if self.apple_base_url != "https://appleid.apple.com" or not self.apple_ready:
+                if self.apple_base_url != "https://appleid.apple.com" or not (
+                    self.apple_ready or self.apple_native_ready
+                ):
                     raise RuntimeError("Production requires configured Sign in with Apple")
                 if not self.apple_account_allowlist or "REPLACE" in self.allowed_apple_accounts:
                     raise RuntimeError("Production requires ALLOWED_APPLE_ACCOUNTS so only your accounts can sign in")

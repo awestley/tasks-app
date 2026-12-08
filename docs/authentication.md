@@ -14,7 +14,7 @@ How people sign in to the web, Mac and iPhone apps, and why. [Apple setup](apple
 | Method | Clients | Available | Credential issued |
 | --- | --- | --- | --- |
 | Sign in with Apple, web flow | Browser | When Apple is configured | `web` session in an HttpOnly cookie |
-| Sign in with Apple, native flow | Mac, iPhone | When Apple is configured and the app's bundle ID is listed | `native` session, bearer token in Keychain |
+| Sign in with Apple, native flow | Mac, iPhone | When Apple's key is configured and the app's bundle ID is listed; a Services ID is not needed | `native` session, bearer token in Keychain |
 | Local workspace | Browser, Debug builds of the apps | `DEV_LOGIN=true`, outside production, from this computer only | `web` or `native` session for one shared local account |
 | Personal access token | MCP, scripts, Debug builds | Created in Settings by a signed-in session | `api` token: tasks and projects only |
 
