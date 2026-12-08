@@ -263,11 +263,11 @@ A second review found and fixed: the migration above; a queued move merged into 
 
 Not verified: TestFlight processing and install on a phone, the release script on the second Mac, and signing in to the released Mac app (it has no Sign in with Apple).
 
-## Appearance setting, December 7, 2026
+## Old build cleanup, December 7, 2026
 
-Dark mode already followed the system on every platform. This adds a choice of System, Light or Dark in Settings, saved per device: `localStorage` (`tasks.appearance`) on web and `@AppStorage("appearance")` on macOS and iOS. On web the setting is hidden inside the shell, whose theme still wins, and a forced choice also sets the browser bar color. It is a display preference, so it is not in the REST API, MCP tools or Siri intents.
+`scripts/clean-builds.sh` removes older Tasks archives, stale DerivedData, build output in other worktrees, stray app copies and old start.sh logs, keeping the newest build. `scripts/start.sh` now runs it after building.
 
-Verified in the cloud:
+Verified on the owner's Mac: a dry run, then a real run that removed three empty Xcode DerivedData folders and build output in two idle worktrees (355 MB). It kept the 0.3.0 (122) archives, the marked release worktree, the main checkout's builds and `~/Applications/Tasks.app`. Archive selection was also checked with a dry run against made-up archives under a temporary home folder: older build numbers were listed for removal per app, across the old and new bundle ids, and other apps' archives were left out.
 
 - Web production build and unit tests.
 - New browser test `web/tests/appearance.spec.ts` against a temporary SQLite backend: Dark overrides a light system and survives a reload, and System follows a system change again.
@@ -308,7 +308,6 @@ Verified in the cloud:
 
 Not verified: PostgreSQL, and the migrations on the owner's real `api/tasks.db` (back it up first).
 
-
 ## Deep think plans on macOS and iOS, December 7, 2026
 
 Phase 2 of the deep think plan in the shared `apple/Tasks` code, matching the web (docs/deep-think-ui.md in the web PR). Everything shows only when `GET /api/v1/planning/settings` returns phase 2 or more; below that the apps look as before.
@@ -324,3 +323,17 @@ Phase 2 of the deep think plan in the shared `apple/Tasks` code, matching the we
 Verified: CI's macOS and iOS Simulator builds (see the PR). A fresh review of the diff for compile and logic errors.
 
 Not verified: running either app, the new UI test (needs `scripts/test-ios.sh` on a Mac with a backend that has migrations 0012 and 0013), the Stuck flow against a real model, VoiceOver, iPad layout, and how the Next steps group and completion line look on a Mac.
+
+## Deep think follow-ups, December 7, 2026
+
+Added Phase 3 follow-ups: start checks, stuck, almost done and a daily check-in, with notification answers on Apple and web, back-off after 3 unanswered in a row, and check-in time and per-kind settings. Built on the schema branch (migration 0013 holds the `followups` table and settings columns).
+
+- API: 19 new tests in `api/tests/test_followups.py` with the in-process APNs fake: each kind's timing and text, phase gating, a follow-up replacing the reminder at the same moment (including ticks up to a day later), stuck at 09:00 for date-only tasks and once per 3 pushes, almost done only after a step is done and dropped when no longer true, check-in counts per space, answers (done, not_today, started, opened, ownership, refused answers, first answer stands), pause after 3 ignored, the one-time paused note on every device, resume, and settings that keep follow-up fields when an older client saves. Full API suite: 348 passed, 1 skipped. OpenAPI snapshot regenerated.
+- Web: production build, and 71 unit tests including new service worker tests for follow-up buttons, answers, the failure fallback and opening Today for a check-in.
+- A separate review of the diff found and fixed: a replaced reminder going out 2 hours later, an earlier stuck follow-up suppressing a start check, the paused note reaching only one device, almost done firing on a freshly planned goal, resume alone turning a kind on, and later answers overwriting the first.
+
+- CI on PR #41: API, web (including Playwright) and Apple jobs passed; the Apple job builds the macOS and iOS Simulator apps with Xcode 27.2.
+
+Not verified: the Apple changes were not run, the iOS settings UI test was not run, live Web Push and APNs delivery of the new categories and actions (APNs credentials are not set up), how many buttons each browser shows, and the web settings layout in a browser. The Apple settings screen saves `checkin_time` and every kind's on/off from its loaded copy, so a stale screen can undo a change made on another device, as it already can for the summary settings. Several follow-ups of one kind sent at the same moment count separately toward the pause.
+
+Not verified: removal of stray app copies (none existed), removal of real older archives (none existed), and `scripts/start.sh` calling the script end to end.

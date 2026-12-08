@@ -110,6 +110,11 @@ if $build_apple; then
   echo "iOS Simulator app: apple/DerivedData-iOS/Build/Products/Debug-iphonesimulator/Tasks.app"
 fi
 
+if $build; then
+  step "Removing older builds elsewhere on this Mac"
+  scripts/clean-builds.sh || echo "Skipped removing older builds." >&2
+fi
+
 if ! $serve; then
   step "Done. Start the backend later with ./scripts/start.sh --no-build"
   exit 0

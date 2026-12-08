@@ -1501,6 +1501,10 @@ struct SettingsView: View {
         let parts = value.split(separator: ":").compactMap { Int($0) }
         return Calendar.current.date(bySettingHour: parts.first ?? 8, minute: parts.last ?? 0, second: 0, of: Date()) ?? Date()
     }
+    /// HH:mm on this device, as the server stores summary and check-in times.
+    static func clockText(_ value: Date) -> String {
+        value.formatted(.verbatim("\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)", timeZone: .current, calendar: .current))
+    }
     /// Saves at once. The summary uses this device's time zone.
     func savePreferences(_ change: (inout NotificationPreferences) -> Void) {
         guard var next = preferences else { return }
@@ -1556,7 +1560,7 @@ struct SettingsView: View {
                         })).tint(Clean.success)
                         if let time = loaded.summary_time {
                             DatePicker("Summary time", selection: Binding(get: { Self.clock(time) }, set: { value in
-                                savePreferences { $0.summary_time = value.formatted(.verbatim("\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)", timeZone: .current, calendar: .current)) }
+                                savePreferences { $0.summary_time = Self.clockText(value) }
                             }), displayedComponents: .hourAndMinute)
                         }
                         Picker("Overdue follow-up", selection: Binding(get: { loaded.overdue_minutes ?? 0 }, set: { value in
@@ -1579,6 +1583,8 @@ struct SettingsView: View {
                         Text("The summary lists tasks due today and overdue, and is not sent when there are none. Follow-ups apply to tasks with a reminder. Time Sensitive reminders can break through Focus.")
                     }
                 }
+                // Only servers with follow-ups report them.
+                if let loaded = preferences, let kinds = loaded.followups { followUpSection(loaded, kinds) }
                 Section("Signed-in devices") {
                     ForEach(sessions) { session in
                         HStack {
@@ -1631,6 +1637,54 @@ struct SettingsView: View {
                     try await loadTokens(); try await loadSessions()
                 } catch { store.report(error) }
             }
+    }
+    /// Check-in time and the follow-up kinds, saved for every device.
+    @ViewBuilder func followUpSection(_ loaded: NotificationPreferences, _ kinds: [String: FollowUpPreference]) -> some View {
+        let checkinOn = loaded.checkin_time != nil && kinds["checkin"]?.on != false
+        Section {
+            Toggle("Daily check-in", isOn: Binding(get: { checkinOn }, set: { on in
+                savePreferences {
+                    $0.checkin_time = on ? ($0.checkin_time ?? "17:00") : nil
+                    $0.followups?["checkin", default: FollowUpPreference()].on = on
+                }
+            })).tint(Clean.success).accessibilityIdentifier("followUpCheckin")
+            if checkinOn, let time = loaded.checkin_time {
+                DatePicker("Check-in time", selection: Binding(get: { Self.clock(time) }, set: { value in
+                    savePreferences { $0.checkin_time = Self.clockText(value) }
+                }), displayedComponents: .hourAndMinute).accessibilityIdentifier("followUpCheckinTime")
+                followUpPaused("checkin", kinds)
+            }
+            followUpToggle("start", "Start checks", kinds)
+            followUpToggle("stuck", "Stuck tasks", kinds)
+            followUpToggle("almost", "Almost done", kinds)
+        } header: {
+            Text("Follow-ups")
+        } footer: {
+            if loaded.followups_active != true { Text("Follow-ups start in planning phase 3.") }
+        }
+    }
+    /// A follow-up kind's switch, with its pause when it has one.
+    @ViewBuilder func followUpToggle(_ kind: String, _ label: String, _ kinds: [String: FollowUpPreference]) -> some View {
+        let on = kinds[kind]?.on ?? true
+        Toggle(label, isOn: Binding(get: { on }, set: { value in
+            savePreferences { $0.followups?[kind, default: FollowUpPreference()].on = value }
+        })).tint(Clean.success).accessibilityIdentifier("followUp" + kind.capitalized)
+        if on { followUpPaused(kind, kinds) }
+    }
+    /// Shown after 3 follow-ups of a kind go unanswered in a row. Resume turns that kind back on.
+    @ViewBuilder func followUpPaused(_ kind: String, _ kinds: [String: FollowUpPreference]) -> some View {
+        if kinds[kind]?.paused == true {
+            HStack {
+                Text("Paused after 3 unanswered").font(.caption).foregroundStyle(Clean.textMuted)
+                Spacer()
+                Button("Resume") {
+                    savePreferences {
+                        $0.followups?[kind, default: FollowUpPreference()].on = true
+                        $0.followups?[kind]?.paused = false
+                    }
+                }.buttonStyle(.borderless).accessibilityIdentifier("followUpResume" + kind.capitalized)
+            }
+        }
     }
     func loadTokens() async throws { tokens = try await store.api.request("/api/v1/tokens") }
     func loadSessions() async throws { sessions = try await store.api.request("/api/v1/sessions") }

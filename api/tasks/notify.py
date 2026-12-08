@@ -10,7 +10,9 @@ from .db import Project, Task
 from .scheduling import local_today, safe_due
 
 RELEVANCE = {1: 1.0, 2: 0.75, 3: 0.5, 4: 0.25}
-TASK_KINDS = ("reminder", "snooze", "overdue")
+TASK_KINDS = ("reminder", "snooze", "overdue", "start", "stuck", "almost")
+# Kinds whose notification offers Complete and Snooze.
+REMINDER_KINDS = ("reminder", "snooze", "overdue")
 
 
 @dataclass
@@ -28,6 +30,8 @@ class Message:
     collapse: str = ""
     url: str = "/"
     sync: list[str] = field(default_factory=list)
+    # A follow-up's id, so an answer from the notification is recorded against it.
+    followup_id: str | None = None
 
 
 def day_label(day, today):
