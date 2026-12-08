@@ -114,7 +114,7 @@ async def lifespan(app):
 
 app = FastAPI(
     title="Tasks API",
-    version="0.3.0",
+    version="0.4.0",
     lifespan=lifespan,
     description="Private task management. Authenticate with a revocable personal access token or a session.",
     # The web build serves the reference page at /docs with a bundled Swagger UI, so FastAPI's
