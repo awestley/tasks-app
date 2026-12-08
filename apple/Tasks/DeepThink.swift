@@ -490,7 +490,7 @@ struct DeepThinkView: View {
         }
         .background(Clean.surface)
         #if os(macOS)
-        .frame(minWidth: hasPlan ? 760 : 560, idealWidth: hasPlan ? 880 : 640, minHeight: 520, idealHeight: 620)
+        .frame(minWidth: hasPlan ? 880 : 640, idealWidth: hasPlan ? 880 : 640, minHeight: 560, idealHeight: 620)
         #endif
         .overlay(alignment: .bottom) {
             if let line = session.toast {
@@ -700,7 +700,7 @@ struct DeepThinkView: View {
             }
             .padding(3)
             .background(Clean.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(composing ? Clean.borderControl : Clean.borderStrong))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(composing ? Clean.borderControl : Clean.borderStrong))
             .frame(maxWidth: 680)
             .padding(.horizontal, 16).padding(.vertical, 12)
             .disabled(session.available != true || conversation == nil || conversation?.status == "closed")
@@ -781,7 +781,8 @@ struct DeepThinkView: View {
                         .disabled(session.addCount == 0 || session.applying)
                         .accessibilityIdentifier("plan-add")
                     }
-                    .padding(16)
+                    // The same inset as the plan above, so the button lines up with the cards.
+                    .padding(.horizontal, 18).padding(.vertical, 16)
                     .background(Clean.surface)
                     .overlay(alignment: .top) { Rectangle().fill(Clean.border).frame(height: 1) }
                 }
@@ -898,7 +899,7 @@ private struct QuickReplyStyle: ButtonStyle {
             .foregroundStyle(Clean.text)
             .padding(.horizontal, 14).padding(.vertical, 7)
             .background(configuration.isPressed ? Clean.muted : Clean.surface, in: Capsule())
-            .overlay(Capsule().stroke(Clean.borderStrong))
+            .overlay(Capsule().strokeBorder(Clean.borderStrong))
             .opacity(isEnabled ? 1 : 0.5)
             .contentShape(Capsule())
     }
