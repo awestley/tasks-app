@@ -457,10 +457,12 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(app.alerts.staticTexts["Apple push needs to be configured on the server."].waitForExistence(timeout: 5))
         app.alerts.buttons["OK"].tap()
         // Notification preferences are saved on the server for every device.
-        let summary = app.switches["Morning summary"]
+        // The morning summary is now the Daily check-in: one notification, one time.
+        let summary = app.switches.matching(NSPredicate(format: "identifier == %@ OR label == %@", "dailyCheckin", "Daily check-in")).firstMatch
         if !summary.isHittable { app.swipeUp() }
         XCTAssertTrue(summary.waitForExistence(timeout: 5), app.debugDescription)
-        summary.switches.firstMatch.tap()
+        let summarySwitch = summary.switches.firstMatch
+        (summarySwitch.exists ? summarySwitch : summary).tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Overdue follow-up")).firstMatch.exists, app.debugDescription)
         var saved: [String: Any] = [:]
         for _ in 0..<10 {
@@ -469,24 +471,12 @@ final class WorkspaceTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(300))
         }
         XCTAssertEqual(saved["summary_time"] as? String, "08:00")
-        // The daily check-in starts at 17:00 when turned on.
-        let checkin = app.switches.matching(NSPredicate(format: "identifier == %@ OR label == %@", "followUpCheckin", "Daily check-in")).firstMatch
-        if !checkin.exists || !checkin.isHittable { app.swipeUp() }
-        XCTAssertTrue(checkin.waitForExistence(timeout: 5), app.debugDescription)
-        let checkinSwitch = checkin.switches.firstMatch
-        (checkinSwitch.exists ? checkinSwitch : checkin).tap()
-        for _ in 0..<10 {
-            saved = try await request("/api/v1/notifications/settings") as! [String: Any]
-            if saved["checkin_time"] as? String != nil { break }
-            try await Task.sleep(for: .milliseconds(300))
-        }
-        XCTAssertEqual(saved["checkin_time"] as? String, "17:00")
         let remove = app.buttons["Remove local session"]
         for _ in 0..<3 where !remove.exists || !remove.isHittable { app.swipeDown() }
         remove.tap()
         XCTAssertTrue(app.textFields["Your server URL"].waitForExistence(timeout: 5))
     }
-    /// Phase 2 of deep think: a goal's next step leads Today with its goal line, waiting tasks stay out of Today,
+    /// Deep think in the everyday views: a goal's next step leads Today with its goal line, waiting tasks stay out of Today,
     /// and completing the step says what moved and what is next.
     @MainActor func testGoalNextStepLeadsTodayAndCompletionSaysWhatIsNext() async throws {
         let today = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate])

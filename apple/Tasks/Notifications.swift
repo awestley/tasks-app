@@ -180,7 +180,9 @@ enum NotificationAction {
         let id = info["task_id"] as? String
         let kind = info["kind"] as? String
         if let followUp = info["followup_id"] as? String {
-            await answer(followUp, task: id, kind: kind, action: response.actionIdentifier)
+            // Only strings cross to the main actor.
+            let open = (info["open"] as? [String: Any])?.compactMapValues { $0 as? String } ?? [:]
+            await answer(followUp, task: id, kind: kind, open: open, action: response.actionIdentifier)
             return
         }
         // The daily check-in (the morning summary on older servers) opens the check-in conversation.
@@ -204,7 +206,7 @@ enum NotificationAction {
     }
     /// Answers a follow-up from its notification. A tap records that it was opened, then opens what it is about:
     /// the check-in conversation, the unstick conversation for a stuck task, the goal that is almost done, or the task.
-    private func answer(_ followUp: String, task id: String?, kind: String?, action: String) async {
+    private func answer(_ followUp: String, task id: String?, kind: String?, open: [String: String], action: String) async {
         do {
             switch action {
             case NotificationAction.followUpDone: try await TaskActions.answerFollowUp(followUp, answer: "done")
@@ -214,11 +216,19 @@ enum NotificationAction {
             default:
                 // Failing to record the tap should not keep the task from opening.
                 try? await TaskActions.answerFollowUp(followUp, answer: "opened", refresh: false)
-                switch kind {
-                case "checkin": await openConversation(.checkin)
-                case "stuck": if let id { await openConversation(DeepThinkTarget(kind: .unstick, taskID: id)) }
-                case "almost": if let id { openGoal(of: id) }
-                default: if let id { open(id) }
+                // Newer servers say where a tap goes in "open"; older ones only give the kind.
+                let conversation = open["conversation"] ?? (kind == "stuck" ? "unstick" : kind == "checkin" ? "checkin" : nil)
+                let task = open["task_id"] ?? id
+                if conversation == "checkin" {
+                    await openConversation(.checkin)
+                } else if conversation == "unstick", let task {
+                    await openConversation(DeepThinkTarget(kind: .unstick, taskID: task))
+                } else if let project = open["project_id"] {
+                    openProject(project)
+                } else if kind == "almost", let id {
+                    openGoal(of: id)
+                } else if let task {
+                    self.open(task)
                 }
             }
         } catch {
@@ -227,6 +237,12 @@ enum NotificationAction {
     }
     private func openConversation(_ target: DeepThinkTarget) async {
         conversationRequest = target
+    }
+    private func openProject(_ id: String) {
+        Task {
+            if let store { await store.perform { try await store.refresh() } }
+            selectedProjectID = id
+        }
     }
     /// Opens the goal the task belongs to once the list is fresh, or the task when it has no project.
     private func openGoal(of id: String) {
