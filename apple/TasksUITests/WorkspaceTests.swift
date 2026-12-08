@@ -399,7 +399,8 @@ final class WorkspaceTests: XCTestCase {
         app.buttons["Use development token"].tap()
         XCTAssertTrue(app.buttons["Add task"].waitForExistence(timeout: 15), app.debugDescription)
         dismissSavePassword(app)
-        app.buttons["Add task"].tap()
+        // Today has the toolbar button and the list's own "Add task" row; either opens the composer.
+        app.buttons["Add task"].firstMatch.tap()
         let field = app.textViews["composerTitle"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap(); field.typeText(taskTitle + " Friday afternoon")
