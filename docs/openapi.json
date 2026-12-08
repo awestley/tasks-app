@@ -3,7 +3,7 @@
   "info": {
     "title": "Tasks API",
     "description": "Private task management. Authenticate with a revocable personal access token or a session.",
-    "version": "0.3.0"
+    "version": "0.4.0"
   },
   "paths": {
     "/auth/config": {
