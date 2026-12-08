@@ -464,7 +464,10 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(summary.waitForExistence(timeout: 5), app.debugDescription)
         let summarySwitch = summary.switches.firstMatch
         (summarySwitch.exists ? summarySwitch : summary).tap()
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Overdue follow-up")).firstMatch.exists, app.debugDescription)
+        // The check-in section grew (time, Start checks, Stuck, Almost done), so the picker may start below the fold.
+        let overdue = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Overdue follow-up")).firstMatch
+        for _ in 0..<3 where !overdue.exists { app.swipeUp() }
+        XCTAssertTrue(overdue.waitForExistence(timeout: 5), app.debugDescription)
         var saved: [String: Any] = [:]
         for _ in 0..<10 {
             saved = try await request("/api/v1/notifications/settings") as! [String: Any]
