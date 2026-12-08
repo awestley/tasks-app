@@ -269,22 +269,68 @@ test("a check-in opens even when recording it fails", async () => {
   assert.deepEqual(opened, [ORIGIN + "/"]);
 });
 
-test("on its own, a check-in opens the Today list", async () => {
+test("on its own, a check-in opens the check-in conversation", async () => {
   const { click, requests, opened } = worker(
     () => new Response("{}"),
     ORIGIN + "/",
   );
   await click({ task_id: null, followup_id: "c1", kind: "checkin" });
   assert.equal(requests[0].url, ORIGIN + "/api/v1/followups/c1/answer");
-  assert.deepEqual(opened, [ORIGIN + "/#/today"]);
+  assert.deepEqual(opened, [ORIGIN + "/?deepthink=checkin#/today"]);
 });
 
-test("on its own, a stuck follow-up opens its task", async () => {
+test("the daily summary opens the check-in conversation too", async () => {
+  const { click, requests, opened } = worker(() => null, ORIGIN + "/");
+  await click({ task_id: null, kind: "summary" });
+  assert.equal(requests.length, 0);
+  assert.deepEqual(opened, [ORIGIN + "/?deepthink=checkin#/today"]);
+});
+
+test("on its own, a stuck follow-up opens the unstick conversation", async () => {
   const { click, requests, opened } = worker(
     () => new Response("{}"),
     ORIGIN + "/",
   );
   await click({ task_id: "t1", followup_id: "s1", kind: "stuck" });
   assert.deepEqual(JSON.parse(requests[0].body!), { answer: "opened" });
-  assert.deepEqual(opened, [ORIGIN + "/?task=t1"]);
+  assert.deepEqual(opened, [ORIGIN + "/?deepthink=unstick&task=t1"]);
+});
+
+test("in the shell, a stuck follow-up opens its task in a column", async () => {
+  const { click, opened } = worker(() => new Response("{}"));
+  await click({ task_id: "t1", followup_id: "s1", kind: "stuck" });
+  assert.deepEqual(opened, [
+    ORIGIN + "/?open=" + encodeURIComponent("pc://tasks/task/t1"),
+  ]);
+});
+
+test("the server's open field says where a tap goes", async () => {
+  const { click, opened } = worker(() => new Response("{}"), ORIGIN + "/");
+  await click({
+    task_id: "t2",
+    followup_id: "s2",
+    kind: "stuck",
+    open: { conversation: "unstick", task_id: "t2" },
+  });
+  await click({
+    task_id: "t3",
+    followup_id: "a2",
+    kind: "almost",
+    open: { project_id: "p2" },
+  });
+  assert.deepEqual(opened, [
+    ORIGIN + "/?deepthink=unstick&task=t2",
+    ORIGIN + "/#/project/p2",
+  ]);
+});
+
+test("an almost done follow-up opens the goal", async () => {
+  const { click, opened } = worker(() => new Response("{}"), ORIGIN + "/");
+  await click({
+    task_id: "t1",
+    project_id: "p1",
+    followup_id: "a1",
+    kind: "almost",
+  });
+  assert.deepEqual(opened, [ORIGIN + "/#/project/p1"]);
 });

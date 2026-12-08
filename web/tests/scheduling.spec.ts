@@ -179,9 +179,11 @@ test("service worker shows reminders, opens the task and completes from the noti
       icon: "https://tasks.example.com/icon-192.png",
       data: {
         task_id: "test/task",
+        project_id: null,
         followup_id: null,
         url: null,
         kind: undefined,
+        open: null,
       },
       renotify: true,
       silent: false,
