@@ -12,6 +12,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Target,
   X,
 } from "lucide-react";
 import { kindOf, spaceNames } from "./api";
@@ -21,6 +22,31 @@ import { SelectionBar } from "./SelectionBar";
 import { WeekStrip } from "./pieces";
 import { store, type View } from "./routes";
 import type { W } from "./workspaceContext";
+
+/** A project's Deep think button. Lists are never goals, so they have none. */
+function thinkButton(w: W, compact: boolean) {
+  const project = w.selectedProject;
+  if (!project || kindOf(project) !== "project") return null;
+  const target = { kind: "plan" as const, project_id: project.id };
+  const label = w.thinkLabel(target);
+  return compact ? (
+    <button
+      className="icon-button"
+      aria-label={label}
+      title={label}
+      onClick={() => w.deepThink(target)}
+    >
+      <Target size={20} />
+    </button>
+  ) : (
+    <button
+      className="secondary think-button"
+      onClick={() => w.deepThink(target)}
+    >
+      <Target size={15} /> {label}
+    </button>
+  );
+}
 
 export type LayoutParts = {
   sections: React.ReactNode;
@@ -149,6 +175,7 @@ export function PhonePage({
           <span className="phone-bar-title">{title}</span>
           <div className="phone-bar-actions">
             {status}
+            {thinkButton(w, true)}
             {selectedProject && (
               <button
                 className="icon-button"
@@ -306,6 +333,7 @@ export function MainColumn({ w, parts }: { w: W; parts: LayoutParts }) {
               {title}
             </h1>
             <div>
+              {thinkButton(w, false)}
               {selectedProject && (
                 <button
                   className="icon-button"

@@ -12,6 +12,8 @@ import {
   ChevronUp,
   ExternalLink,
   Globe,
+  History,
+  Hourglass,
   Inbox,
   MoreHorizontal,
   Repeat2,
@@ -26,9 +28,9 @@ import { ChecklistEditor } from "./ChecklistEditor";
 import type { MenuEntry } from "./ContextMenu";
 import { autoReminder } from "./reminders";
 import { LinksEditor } from "./LinksEditor";
-import { isStuck } from "./goals";
-import { StuckPanel } from "./StuckPanel";
-import { getState, refresh, useStore, type TaskChanges } from "./store";
+import type { ThinkTarget } from "./deepthink";
+import { isStuck, isWaiting } from "./goals";
+import { getState, refresh, type TaskChanges } from "./store";
 import {
   AutoText,
   DatePicker,
@@ -57,6 +59,7 @@ export function TaskDetail({
   priorityMenu,
   openInColumn,
   linked,
+  think,
 }: {
   task: Task;
   projects: Project[];
@@ -81,8 +84,9 @@ export function TaskDetail({
   priorityMenu: () => MenuEntry[];
   openInColumn?: () => void;
   linked?: React.ReactNode;
+  /** Opens a deep think conversation; the companion has none. */
+  think?: (target: ThinkTarget) => void;
 }) {
-  const planning = useStore((s) => s.planning) >= 2;
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description);
   const [checklist, setChecklist] = useState(task.checklist);
@@ -367,7 +371,20 @@ export function TaskDetail({
             />
           </div>
           <LinksEditor owner={`/tasks/${task.id}`} />
-          {planning && isStuck(task) && <StuckPanel task={task} />}
+          {isStuck(task) && (
+            <div className="stuck-line" role="group" aria-label="Stuck">
+              <History size={15} />
+              <span>Stuck: pushed back {task.push_count} times</span>
+              {think && (
+                <button
+                  className="secondary"
+                  onClick={() => think({ kind: "unstick", task_id: task.id })}
+                >
+                  Talk it through
+                </button>
+              )}
+            </div>
+          )}
           <AgentPanel taskId={task.id} changed={() => refresh()} />
         </div>
         <div className="detail-side">
@@ -416,33 +433,31 @@ export function TaskDetail({
               )}
             </button>
           </div>
-          {planning && (
-            <div className="detail-field">
-              <span>Cue</span>
-              <label className="detail-select detail-cue">
-                <Signpost size={15} />
-                <input
-                  // Picks up a cue changed elsewhere, unless it is being typed in.
-                  key={task.id}
-                  ref={(el) => {
-                    if (el && document.activeElement !== el)
-                      el.value = task.cue ?? "";
-                  }}
-                  aria-label="Cue"
-                  placeholder="After lunch, I start it"
-                  defaultValue={task.cue ?? ""}
-                  maxLength={300}
-                  onBlur={(e) => {
-                    const cue = e.target.value.trim() || null;
-                    if (cue !== (task.cue ?? null)) patch({ cue });
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") e.currentTarget.blur();
-                  }}
-                />
-              </label>
-            </div>
-          )}
+          <div className="detail-field">
+            <span>Cue</span>
+            <label className="detail-select detail-cue">
+              <Signpost size={15} />
+              <input
+                // Picks up a cue changed elsewhere, unless it is being typed in.
+                key={task.id}
+                ref={(el) => {
+                  if (el && document.activeElement !== el)
+                    el.value = task.cue ?? "";
+                }}
+                aria-label="Cue"
+                placeholder="After lunch, I start it"
+                defaultValue={task.cue ?? ""}
+                maxLength={300}
+                onBlur={(e) => {
+                  const cue = e.target.value.trim() || null;
+                  if (cue !== (task.cue ?? null)) patch({ cue });
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.currentTarget.blur();
+                }}
+              />
+            </label>
+          </div>
           <div className="detail-field">
             <span>Priority</span>
             <button onClick={(e) => menuButton(e, priorityMenu(), "Priority")}>
@@ -558,6 +573,28 @@ export function TaskDetail({
               </datalist>
             </div>
           </div>
+          <label className="detail-field detail-toggle">
+            <span>Waiting</span>
+            <span className="detail-toggle-row">
+              <Hourglass size={15} />
+              Waiting on someone
+              <input
+                type="checkbox"
+                className="switch"
+                role="switch"
+                checked={isWaiting(task)}
+                onChange={(e) =>
+                  patch({
+                    labels: e.target.checked
+                      ? [...task.labels, "waiting"]
+                      : task.labels.filter(
+                          (l) => l.toLowerCase() !== "waiting",
+                        ),
+                  })
+                }
+              />
+            </span>
+          </label>
           {showZone ? (
             <div className="detail-field">
               <span>Time zone</span>

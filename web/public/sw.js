@@ -70,7 +70,10 @@ self.addEventListener('push', event => {
   const options = {
     body, tag: data.tag || 'tasks-reminder',
     icon: new URL('icon-192.png', scope()).href,
-    data: { task_id: data.task_id, followup_id: data.followup_id || null, url: data.url || null, kind: data.kind },
+    data: {
+      task_id: data.task_id, project_id: data.project_id || null, followup_id: data.followup_id || null,
+      url: data.url || null, kind: data.kind, open: data.open || null,
+    },
     // Replacing an earlier notification for the same task should still alert. A passive one (the daily
     // check-in when it names no goal) arrives quietly.
     renotify: Boolean(data.tag), silent: data.kind === 'summary' || data.level === 'passive',
@@ -141,6 +144,33 @@ function openToday() {
   return openUrl(inShell() ? new URL('/', base.origin).href : new URL('#/today', base).href);
 }
 
+// A deep think conversation: ?deepthink=checkin or ?deepthink=unstick&task=<id>. The shell has no route
+// for one, so there the task opens, or the shell itself for the check-in.
+function openThink(kind, task) {
+  if (inShell()) return task ? openTask(task) : openToday();
+  const query = '?deepthink=' + kind + (task ? '&task=' + encodeURIComponent(task) : '');
+  return openUrl(new URL(query + (task ? '' : '#/today'), scope()).href);
+}
+
+function openProject(project, task) {
+  if (!project || inShell()) return openTask(task);
+  return openUrl(new URL('#/project/' + encodeURIComponent(project), scope()).href);
+}
+
+// Where a tap goes, as the server says in open: the check-in conversation, the unstick conversation for a
+// stuck task, the goal that is almost done, or the task. Older servers say only the kind.
+function openFor(data) {
+  const open = data?.open || {};
+  const task = open.task_id || data?.task_id;
+  const kind = open.conversation || (data?.kind === 'checkin' || data?.kind === 'summary' ? 'checkin'
+    : data?.kind === 'stuck' && task ? 'unstick' : null);
+  if (kind === 'checkin') return openThink('checkin');
+  if (kind === 'unstick' && task) return openThink('unstick', task);
+  const project = open.project_id || (data?.kind === 'almost' ? data.project_id : null);
+  if (project) return openProject(project, task);
+  return task ? openTask(task) : openToday();
+}
+
 function openUrl(url) {
   return clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async windows => {
     const existing = windows.find(client => new URL(client.url).origin === self.location.origin && client.frameType !== 'nested');
@@ -160,7 +190,7 @@ self.addEventListener('notificationclick', event => {
   const task = event.notification.data?.task_id;
   const followup = event.notification.data?.followup_id;
   if (followup) {
-    const open = () => (task ? openTask(task) : openToday());
+    const open = () => openFor(event.notification.data);
     if (FOLLOWUP_ACTIONS.includes(event.action)) {
       // Answer without opening anything; open the task if that fails (signed out, offline).
       event.waitUntil(answerFollowup(followup, event.action).then(tasksChanged).catch(open));
@@ -176,7 +206,7 @@ self.addEventListener('notificationclick', event => {
     event.waitUntil(action.then(tasksChanged).catch(() => openTask(task)));
     return;
   }
-  event.waitUntil(openTask(task));
+  event.waitUntil(event.notification.data?.kind === 'summary' ? openFor(event.notification.data) : openTask(task));
 });
 
 // The page sends the IDs of open tasks, so notifications for tasks finished elsewhere can be removed.

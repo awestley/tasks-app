@@ -57,7 +57,7 @@ test("links, alert style, snooze, notification settings and the API reference", 
   await detail.getByRole("button", { name: "Close task" }).click();
   await expect(detail).toBeHidden();
   await page.getByRole("button", { name: "Settings & integrations" }).click();
-  await page.getByLabel("Morning summary").check();
+  await page.getByLabel("Daily check-in").check();
   await expect
     .poll(
       async () =>
@@ -65,7 +65,7 @@ test("links, alert style, snooze, notification settings and the API reference", 
           .summary_time,
     )
     .toBe("08:00");
-  await page.getByLabel("Morning summary").uncheck();
+  await page.getByLabel("Daily check-in").uncheck();
   await expect(
     page.getByRole("link", { name: "API reference" }),
   ).toHaveAttribute("href", "docs");

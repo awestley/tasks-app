@@ -11,11 +11,11 @@ import {
   ExternalLink,
   Flag,
   FolderInput,
-  LifeBuoy,
   Inbox,
   Link,
   ListTree,
   Pencil,
+  StepForward,
   Sofa,
   SquareCheck,
   Sunrise,
@@ -28,7 +28,7 @@ import { api, spaceNames, type Space, type Task } from "./api";
 import { ProjectIcon, projectEntries } from "./ProjectIcon";
 import { otherSpace, spaceIcons } from "./SpaceSwitch";
 import { isoDate, nextWeekDate, weekendDate } from "./parse";
-import { isGoal, isStuck } from "./goals";
+import { isGoal } from "./goals";
 import { patchProject, refreshSoon } from "./store";
 import { taskLink } from "./routes";
 import {
@@ -418,17 +418,25 @@ export function selectionMenu(w: W): MenuEntry[] {
   ];
 }
 
-/** The menu for a row: the selection's actions when the row is one of several selected tasks. */
-/** Mark a goal's next step or final task, and open Stuck on a task pushed back again and again. */
+/** Deep think on the task, and marking a goal's next step or final task. */
 function goalEntries(task: Task, w: W): MenuEntry[] {
-  if (!w.planning || task.completed) return [];
+  if (task.completed) return [];
+  const think = { kind: "plan" as const, task_id: task.id };
+  const entries: MenuEntry[] = w.companion
+    ? []
+    : [
+        {
+          label: w.thinkLabel(think),
+          icon: <Target size={16} />,
+          action: () => w.deepThink(think),
+        },
+      ];
   const goal = w.projects.find((p) => p.id === task.project_id && isGoal(p));
-  const entries: MenuEntry[] = [];
   if (goal)
     entries.push(
       {
         label: "Make next step",
-        icon: <Target size={16} />,
+        icon: <StepForward size={16} />,
         checked: goal.next_task_id === task.id,
         action: () =>
           patchProject(goal.id, {
@@ -445,25 +453,10 @@ function goalEntries(task: Task, w: W): MenuEntry[] {
           }),
       },
     );
-  if (isStuck(task))
-    entries.push({
-      label: "Stuck...",
-      icon: <LifeBuoy size={16} />,
-      action: () => {
-        w.openDetail(task);
-        // The detail mounts on the next frames; bring its Stuck section into view.
-        setTimeout(
-          () =>
-            document
-              .querySelector<HTMLElement>(".stuck-panel")
-              ?.scrollIntoView({ block: "nearest" }),
-          120,
-        );
-      },
-    });
   return entries;
 }
 
+/** The menu for a row: the selection's actions when the row is one of several selected tasks. */
 export function rowMenu(task: Task, w: W) {
   return w.picked.has(task.id) && w.chosen.length > 1
     ? { entries: () => selectionMenu(w), title: `${w.chosen.length} tasks` }
