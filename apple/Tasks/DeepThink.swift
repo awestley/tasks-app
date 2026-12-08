@@ -93,7 +93,8 @@ struct PlanDraft: Codable, Identifiable, Hashable {
 }
 struct PlanApplied: Decodable {
     let draft: PlanDraft
-    let project: Project
+    /// nil only for a split of an Inbox task.
+    let project: Project?
     let next_task_id: String?
 }
 
@@ -232,6 +233,9 @@ extension Store {
             await loadDraft(client, initial: true)
             await store.reloadOpenConversations()
             await follow(client, store: store)
+        } catch let error as APIError where error.status == 503 {
+            // The server has no assistant: the same line as when /agent says so.
+            available = false
         } catch {
             failure = store.message(for: error)
         }
@@ -248,6 +252,7 @@ extension Store {
             await accept(try await client.send(current.id, text: words), client: client, store: store)
             await follow(client, store: store)
         } catch {
+            if let error = error as? APIError, error.status == 503 { available = false; return }
             failure = store.message(for: error)
             conversation = (try? await client.get(current.id)) ?? current
         }
@@ -366,6 +371,7 @@ extension Store {
                 decisions.append(["item_id": item.id, "decision": "accept"])
             }
         }
+        let batchSize = addCount
         do {
             let result = try await client.apply(draft.id, decisions: decisions, next: nextItemID)
             self.draft = result.draft
@@ -374,7 +380,13 @@ extension Store {
             Self.kept[draft.id] = nil
             await store.perform { try await store.refresh() }
             let next = result.next_task_id.flatMap { id in store.allTasks.first { $0.id == id } }
-            toast = "\(result.project.name): goal set" + (next.map { ". Next: \($0.title)" } ?? "")
+            let added = batchSize
+            let nextLine = next.map { ". Next: \($0.title)" } ?? ""
+            if target.kind == .plan, let project = result.project {
+                toast = "\(project.name): goal set" + nextLine
+            } else {
+                toast = (added == 1 ? "Added 1 task" : "Added \(added) tasks") + nextLine
+            }
             // The conversation stays open; the server adds a short closing message.
             if let id = conversation?.id, let latest = try? await client.get(id) {
                 await accept(latest, client: client, store: store)
