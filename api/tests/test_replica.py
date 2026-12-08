@@ -283,6 +283,13 @@ def test_production_accepts_sqlite_only_with_a_space():
     assert spaced.apple_native_ready and not spaced.apple_ready
     with pytest.raises(RuntimeError, match="Sign in with Apple"):
         Settings(
+            **{**complete, "apple_key_id": "REPLACE_WITH_APPLE_KEY_ID"},
+            spaces_bucket="b",
+            spaces_access_key_id="k",
+            spaces_secret_access_key="s",
+        ).validate_production()
+    with pytest.raises(RuntimeError, match="Sign in with Apple"):
+        Settings(
             **{**complete, "apple_native_client_ids": ""},
             spaces_bucket="b",
             spaces_access_key_id="k",
