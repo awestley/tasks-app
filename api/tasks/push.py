@@ -243,6 +243,8 @@ def apns_payload(message):
     body = {"aps": aps, "kind": message.kind}
     if message.task_id:
         body["task_id"] = message.task_id
+    if message.followup_id:
+        body["followup_id"] = message.followup_id
     return {"apns-push-type": "alert", "apns-priority": "10" if message.level != "passive" else "5"}, body
 
 
@@ -257,6 +259,8 @@ def web_payload(message, delivery_id, tag=None):
         "badge": message.badge,
         "url": message.url,
         "actions": message.kind in ("reminder", "snooze", "overdue"),
+        "category": message.category,
+        "followup_id": message.followup_id,
     }
 
 

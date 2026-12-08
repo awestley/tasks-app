@@ -268,4 +268,71 @@ Not verified: signing, the TestFlight upload and notarization. The Mac used had 
 
 Verified on the owner's Mac: a dry run, then a real run that removed three empty Xcode DerivedData folders and build output in two idle worktrees (355 MB). It kept the 0.3.0 (122) archives, the marked release worktree, the main checkout's builds and `~/Applications/Tasks.app`. Archive selection was also checked with a dry run against made-up archives under a temporary home folder: older build numbers were listed for removal per app, across the old and new bundle ids, and other apps' archives were left out.
 
+- Web production build and unit tests.
+- New browser test `web/tests/appearance.spec.ts` against a temporary SQLite backend: Dark overrides a light system and survives a reload, and System follows a system change again.
+- Screenshots of Today and the task detail in dark mode reviewed.
+
+Not verified: the macOS and iOS builds (no Xcode in the cloud; CI builds both), how the picker looks in native Settings, and dark mode on a physical iPhone.
+
+## Task history and progress figures, December 7, 2026
+
+Phase 0 of the deep think plan: the app now records how tasks change, so a baseline exists before any planning feature ships. Nothing in the interface changes.
+
+- Migration 0011 adds `task_events` (one row per created, completed, reopened, rescheduled, snoozed, edited or deleted task, with old and new values, the task's project and space, and the client), `tasks.push_count`, and `planning_settings.phase` (0 to 3).
+- Events are written in the same transaction as the change, in the API's task routes, so web, Apple, Siri, MCP and the agent are all covered. The client comes from the credential (an agent run is always `agent`) or an `X-Tasks-Client` header (`web`, `apple`, `siri`, `voice`, `mcp`); the MCP server sends `mcp`.
+- Tasks moved by a project's space change, a project delete or a heading delete get an "edited" event too.
+- A push is a due date moved to a later day. Adding, removing or bringing a date forward is recorded but not counted. Descriptions are recorded only as changed, and checklist ticks are not recorded.
+- New endpoints: `GET /api/v1/progress`, `GET /api/v1/tasks/{id}/events`, `GET` and `PUT /api/v1/planning/settings`. New MCP tool: `get_progress`.
+
+Verified in the cloud:
+
+- API suite on SQLite (ruff, format check, pytest), including new tests for push counting, every event kind and source, bulk edits, recurring successors and undo, progress figures by space, the phase setting, stale versions recording nothing, and privacy between accounts.
+- Migration 0011 upgrade and downgrade on SQLite with foreign keys on: existing tasks keep their versions and reminder deliveries survive.
+- MCP over HTTP in process: `get_progress`, and changes made through MCP recorded as `mcp`.
+
+Not verified: PostgreSQL, the migration on the owner's real `api/tasks.db` (back it up to `api/.backups/` first), `scripts/check_mcp.py` against a running backend, and the web and Apple clients sending `X-Tasks-Client` (they do not yet; their changes are recorded as `web` and `apple` from the credential, Siri as `apple`).
+
+## Goal fields, plan drafts and follow-up tables, December 7, 2026
+
+Schema for phases 1 to 3 of the deep think plan. Routes and interfaces come from their own branches.
+
+- Migration 0012: projects get `outcome`, `why`, `state` (active, someday, dropped; null for a plain project), `final_task_id` and `next_task_id`; tasks get `cue`, `effort_minutes` and `origin`; new `plan_drafts` table. Setting an outcome or final task on a plain project makes it an active goal, unless the same request sets the state. The final task and next step must be tasks of that project, and are cleared when the task is deleted or moves out. Empty planning text clears a field.
+- Migration 0013: `notification_settings.checkin_time` and `followups`, a `followups` table, and `agent_runs.mode`, `proposal` and `proposal_status`.
+- All new columns are plain and nullable (or have a server default), added in place on SQLite without rebuilding `tasks` or `projects`.
+
+Verified in the cloud:
+
+- API suite on SQLite, with new `tests/test_goals.py` (goal state rules in both spaces, task membership checks, clearing on move and delete, task planning fields and their history, recurring successors keeping the cue).
+- 0012 and 0013 upgrade and downgrade on SQLite with foreign keys on and existing rows in every touched table; reminder deliveries survive. A new test compares the migrated schema with the models.
+
+Not verified: PostgreSQL, and the migrations on the owner's real `api/tasks.db` (back it up first).
+
+## Deep think plans on macOS and iOS, December 7, 2026
+
+Phase 2 of the deep think plan in the shared `apple/Tasks` code, matching the web (docs/deep-think-ui.md in the web PR). Everything shows only when `GET /api/v1/planning/settings` returns phase 2 or more; below that the apps look as before.
+
+- Today starts with a Next steps group: each active goal's next step with a goal line (goal name and why), not repeated below. Waiting tasks (label `waiting`, any case) stay out of Today, which ends with an "N waiting" row that opens the label. They also leave the app badge.
+- A goal's page shows the pie and "3 of 9 done", then "2 left, then: <final task>", "Last step: ...", "All done", with Done when and Why lines and a pill for someday or dropped goals. The final task sorts last and shows a Final chip.
+- Completing a step of a goal shows "<Goal>: 4 of 9 done. Next: <step>" for 7 seconds, with Undo.
+- Rows show the cue and, for open tasks pushed back 3 or more times, "Pushed N times". Task detail has a Cue field and a Stuck section (Split it, Draft the message, Set a time limit) whose proposal can be edited, then accepted or discarded. The row menu has Stuck..., Make next step and Make final task. Flesh out shows only its own runs.
+- Settings has a Planning choice (History only, Goals in Claude, Plans in the app, Follow-ups). The project editor has a Goal choice with Done when and Why.
+- The apps send `X-Tasks-Client`: `apple`, `siri` from App Intents and `voice` for voice capture.
+- New UI test `testGoalNextStepLeadsTodayAndCompletionSaysWhatIsNext`.
+
+Verified: CI's macOS and iOS Simulator builds (see the PR). A fresh review of the diff for compile and logic errors.
+
+Not verified: running either app, the new UI test (needs `scripts/test-ios.sh` on a Mac with a backend that has migrations 0012 and 0013), the Stuck flow against a real model, VoiceOver, iPad layout, and how the Next steps group and completion line look on a Mac.
+
+## Deep think follow-ups, December 7, 2026
+
+Added Phase 3 follow-ups: start checks, stuck, almost done and a daily check-in, with notification answers on Apple and web, back-off after 3 unanswered in a row, and check-in time and per-kind settings. Built on the schema branch (migration 0013 holds the `followups` table and settings columns).
+
+- API: 19 new tests in `api/tests/test_followups.py` with the in-process APNs fake: each kind's timing and text, phase gating, a follow-up replacing the reminder at the same moment (including ticks up to a day later), stuck at 09:00 for date-only tasks and once per 3 pushes, almost done only after a step is done and dropped when no longer true, check-in counts per space, answers (done, not_today, started, opened, ownership, refused answers, first answer stands), pause after 3 ignored, the one-time paused note on every device, resume, and settings that keep follow-up fields when an older client saves. Full API suite: 348 passed, 1 skipped. OpenAPI snapshot regenerated.
+- Web: production build, and 71 unit tests including new service worker tests for follow-up buttons, answers, the failure fallback and opening Today for a check-in.
+- A separate review of the diff found and fixed: a replaced reminder going out 2 hours later, an earlier stuck follow-up suppressing a start check, the paused note reaching only one device, almost done firing on a freshly planned goal, resume alone turning a kind on, and later answers overwriting the first.
+
+- CI on PR #41: API, web (including Playwright) and Apple jobs passed; the Apple job builds the macOS and iOS Simulator apps with Xcode 27.2.
+
+Not verified: the Apple changes were not run, the iOS settings UI test was not run, live Web Push and APNs delivery of the new categories and actions (APNs credentials are not set up), how many buttons each browser shows, and the web settings layout in a browser. The Apple settings screen saves `checkin_time` and every kind's on/off from its loaded copy, so a stale screen can undo a change made on another device, as it already can for the summary settings. Several follow-ups of one kind sent at the same moment count separately toward the pause.
+
 Not verified: removal of stray app copies (none existed), removal of real older archives (none existed), and `scripts/start.sh` calling the script end to end.

@@ -1,5 +1,5 @@
-// Tasks service worker: reminders (push and the app's own), Complete and Snooze on a reminder, and
-// the app's files for offline use. Task data is never cached here; the app keeps its own replica.
+// Tasks service worker: reminders (push and the app's own), Complete and Snooze on a reminder, answers to
+// follow-ups, and the app's files for offline use. Task data is never cached here; the app keeps its own replica.
 const CACHE = 'tasks-app-v1';
 // Hashed files kept for offline use. Each deploy adds new ones, and the oldest make way.
 const ASSET_LIMIT = 60;
@@ -69,12 +69,21 @@ self.addEventListener('push', event => {
   const body = data.subtitle ? `${data.subtitle} · ${data.body || ''}` : data.body || 'A task is due.';
   const options = {
     body, tag: data.tag || 'tasks-reminder',
-    icon: new URL('icon-192.png', scope()).href, data: { task_id: data.task_id },
+    icon: new URL('icon-192.png', scope()).href,
+    data: { task_id: data.task_id, followup_id: data.followup_id || null, url: data.url || null, kind: data.kind },
     // Replacing an earlier notification for the same task should still alert. The summary arrives quietly.
     renotify: Boolean(data.tag), silent: data.kind === 'summary',
   };
-  // Older servers send no actions flag; every reminder from them is about a task.
-  if (data.task_id && data.actions !== false) {
+  if (data.followup_id) {
+    // A start check asks about a goal's next step. Browsers may show only the first two actions,
+    // so the two that change the task come first. Other follow-ups open when clicked.
+    if (data.category === 'FOLLOWUP_START') {
+      options.actions = [
+        { action: 'done', title: 'Done' }, { action: 'not_today', title: 'Not today' }, { action: 'started', title: 'Started' },
+      ];
+    }
+  } else if (data.task_id && data.actions !== false) {
+    // Older servers send no actions flag; every reminder from them is about a task.
     options.actions = [{ action: 'complete', title: 'Complete' }, { action: 'snooze', title: 'Snooze 15 min' }];
   }
   event.waitUntil(Promise.all([self.registration.showNotification(data.title || 'Task reminder', options), setBadge(data.badge)]));
@@ -104,12 +113,34 @@ async function completeTask(id) {
   if (!done.ok) throw new Error('update failed');
 }
 
+// Records an answer to a follow-up. done completes the task and not_today moves it to tomorrow on the server.
+async function answerFollowup(id, answer) {
+  const api = new URL('api/v1/followups/' + encodeURIComponent(id) + '/answer', scope()).href;
+  const done = await fetch(api, {
+    method: 'POST', credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', 'X-Tasks-Client': 'web' },
+    body: JSON.stringify({ answer }),
+  });
+  if (!done.ok) throw new Error('answer failed');
+}
+
+const inShell = () => scope().pathname.startsWith('/apps/');
+
 function openTask(task) {
   // Inside the shell (served under /apps/), open the task in a column there; on its own, in the app.
   const base = scope();
-  const url = base.pathname.startsWith('/apps/')
+  return openUrl(inShell()
     ? new URL(task ? '/?open=' + encodeURIComponent('pc://tasks/task/' + task) : '/', base.origin).href
-    : new URL(task ? '?task=' + encodeURIComponent(task) : '', base).href;
+    : new URL(task ? '?task=' + encodeURIComponent(task) : '', base).href);
+}
+
+function openToday() {
+  // A check-in is about the whole day: open Today, or the shell itself.
+  const base = scope();
+  return openUrl(inShell() ? new URL('/', base.origin).href : new URL('#/today', base).href);
+}
+
+function openUrl(url) {
   return clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async windows => {
     const existing = windows.find(client => new URL(client.url).origin === self.location.origin && client.frameType !== 'nested');
     if (existing) {
@@ -119,15 +150,29 @@ function openTask(task) {
   });
 }
 
+const FOLLOWUP_ACTIONS = ['done', 'started', 'not_today'];
+const tasksChanged = () => clients.matchAll({ includeUncontrolled: true })
+  .then(all => all.forEach(c => c.postMessage({ type: 'tasks-changed' })));
+
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   const task = event.notification.data?.task_id;
+  const followup = event.notification.data?.followup_id;
+  if (followup) {
+    const open = () => (task ? openTask(task) : openToday());
+    if (FOLLOWUP_ACTIONS.includes(event.action)) {
+      // Answer without opening anything; open the task if that fails (signed out, offline).
+      event.waitUntil(answerFollowup(followup, event.action).then(tasksChanged).catch(open));
+      return;
+    }
+    // Opening counts as an answer. Recording it is best effort and does not hold up opening.
+    event.waitUntil(Promise.all([answerFollowup(followup, 'opened').catch(() => {}), open()]));
+    return;
+  }
   if ((event.action === 'complete' || event.action === 'snooze') && task) {
     // Act without opening anything; open the task if that fails (signed out, offline).
     const action = event.action === 'complete' ? completeTask(task) : snoozeTask(task);
-    event.waitUntil(action
-      .then(() => clients.matchAll({ includeUncontrolled: true }).then(all => all.forEach(c => c.postMessage({ type: 'tasks-changed' }))))
-      .catch(() => openTask(task)));
+    event.waitUntil(action.then(tasksChanged).catch(() => openTask(task)));
     return;
   }
   event.waitUntil(openTask(task));
