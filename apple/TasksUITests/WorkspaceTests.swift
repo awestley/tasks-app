@@ -576,8 +576,8 @@ final class WorkspaceTests: XCTestCase {
         // The Plan: final task, three steps, two milestones; four tasks to add.
         let planTab = app.buttons["Plan (4)"]
         if planTab.exists { planTab.tap() }
-        // The first step's quiet line: Next, its cue and the effort guess.
-        let nextLine = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Next", "about 20 min (guess)")).firstMatch
+        // The first step's quiet line: Next, its cue and the effort guess, whose spaces do not break.
+        let nextLine = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label MATCHES %@", "Next", ".*about.20.min.\\(guess\\)$")).firstMatch
         XCTAssertTrue(nextLine.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(app.staticTexts["New goal in Personal"].exists || app.staticTexts["Adds to \(projectName)"].exists, app.debugDescription)
         shot("Deep think plan")
