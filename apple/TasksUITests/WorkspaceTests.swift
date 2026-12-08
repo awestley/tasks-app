@@ -525,4 +525,97 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(app.buttons["Complete \(taskTitle) send the report"].waitForExistence(timeout: 10), app.debugDescription)
 
     }
+
+    /// Deep think against the in-app stub (the conversation server is separate work): a plan from a project,
+    /// then unstick from a stuck task's detail. Screenshots are attached; TASKS_TEST_APPEARANCE=dark takes them dark.
+    @MainActor func testDeepThinkPlanFromProjectAndUnstickFromTask() async throws {
+        let calendar = Calendar.current
+        func day(_ offset: Int) -> String {
+            ISO8601DateFormatter.string(from: calendar.date(byAdding: .day, value: offset, to: Date())!, timeZone: .current, formatOptions: [.withFullDate])
+        }
+        _ = try await request("/auth/dev", method: "POST")
+        let projectName = "\(taskTitle) taxes"
+        let project = try await request("/api/v1/projects", method: "POST", body: ["name": projectName, "color": "#2563eb", "space": "personal"]) as! [String: Any]
+        let projectID = try XCTUnwrap(project["id"] as? String)
+        addTeardownBlock { _ = try? await self.request("/api/v1/projects/\(projectID)", method: "DELETE") }
+        _ = try await request("/api/v1/tasks", method: "POST", body: ["title": "\(taskTitle) find last year's return", "project_id": projectID])
+        // Pushed back three times: each move of the due date to a later day counts.
+        var stuck = try await request("/api/v1/tasks", method: "POST", body: ["title": "\(taskTitle) call the accountant", "project_id": projectID, "due_date": day(0)]) as! [String: Any]
+        for offset in 1...3 {
+            stuck = try await request("/api/v1/tasks/\(stuck["id"] as! String)", method: "PATCH", body: ["due_date": day(offset), "version": stuck["version"] as! Int]) as! [String: Any]
+        }
+        _ = try await request("/auth/logout", method: "POST")
+        let appearance = ProcessInfo.processInfo.environment["TASKS_TEST_APPEARANCE"] ?? "light"
+        let app = try await signedInApp(arguments: ["-deep-think-stub", "-appearance", appearance])
+        func shot(_ name: String) {
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = "\(name) (\(appearance))"; attachment.lifetime = .keepAlways; add(attachment)
+        }
+        if app.buttons["Personal"].exists { app.buttons["Personal"].tap() }
+        if app.tabBars.buttons["Browse"].exists { app.tabBars.buttons["Browse"].tap() }
+        let row = app.staticTexts[projectName]
+        XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
+        row.tap()
+        XCTAssertTrue(app.staticTexts["Pushed 3 times"].waitForExistence(timeout: 10), app.debugDescription)
+        shot("Project with a stuck task")
+
+        // Plan conversation from the project toolbar.
+        let open = app.buttons["project-deep-think"]
+        XCTAssertTrue(open.waitForExistence(timeout: 5), app.debugDescription)
+        open.tap()
+        XCTAssertTrue(app.staticTexts["What will be true when this is finished?"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["The plan appears here as you talk."].exists || app.buttons["Plan"].exists, app.debugDescription)
+        let input = app.textFields["deep-think-input"].exists ? app.textFields["deep-think-input"] : app.textViews["deep-think-input"]
+        input.tap(); input.typeText("The return is filed")
+        app.buttons["Send"].tap()
+        XCTAssertTrue(app.otherElements["typing-indicator"].waitForExistence(timeout: 3) || app.staticTexts["typing-indicator"].exists || app.buttons["Want to"].exists)
+        XCTAssertTrue(app.buttons["Want to"].waitForExistence(timeout: 10), app.debugDescription)
+        shot("Deep think quick replies")
+        app.buttons["Want to"].tap()
+        XCTAssertTrue(app.buttons["7 of 10"].waitForExistence(timeout: 10), app.debugDescription)
+        shot("Deep think confidence")
+        app.buttons["7 of 10"].tap()
+        XCTAssertTrue(app.buttons["Not enough time"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["Not enough time"].tap()
+        XCTAssertTrue(app.buttons["Looks right"].waitForExistence(timeout: 10), app.debugDescription)
+        shot("Deep think plan proposed")
+
+        // The Plan: final task, three steps, two milestones; four tasks to add.
+        let planTab = app.buttons["Plan (4)"]
+        if planTab.exists { planTab.tap() }
+        XCTAssertTrue(app.staticTexts["Next"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["about 20 min (guess)"].exists, app.debugDescription)
+        XCTAssertTrue(app.staticTexts["New goal in Personal"].exists || app.staticTexts["Adds to \(projectName)"].exists, app.debugDescription)
+        shot("Deep think plan")
+        app.buttons["Leave out Download the bank statements"].tap()
+        XCTAssertTrue(app.buttons["Add 3 tasks"].waitForExistence(timeout: 3), app.debugDescription)
+        app.buttons["Add 3 tasks"].tap()
+        XCTAssertTrue(app.staticTexts["\(projectName): goal set"].waitForExistence(timeout: 10), app.debugDescription)
+        shot("Deep think plan added")
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.buttons["Resume deep think"].waitForExistence(timeout: 10), app.debugDescription)
+
+        // Unstick from the chip on the stuck task's row.
+        let chip = app.staticTexts["Pushed 3 times"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 5), app.debugDescription)
+        chip.tap()
+        XCTAssertTrue(app.staticTexts["This has moved 3 times. What's the hard part?"].waitForExistence(timeout: 10), app.debugDescription)
+        shot("Unstick")
+        app.buttons["Not sure what to say"].tap()
+        XCTAssertTrue(app.buttons["copy-draft"].waitForExistence(timeout: 10), app.debugDescription)
+        shot("Unstick drafted message")
+        app.buttons["Close"].tap()
+
+        // The task detail's Stuck line resumes the same conversation.
+        let task = app.buttons.containing(.staticText, identifier: "\(taskTitle) call the accountant").firstMatch
+        XCTAssertTrue(task.waitForExistence(timeout: 5), app.debugDescription)
+        task.tap()
+        let talk = app.buttons["talk-it-through"]
+        XCTAssertTrue(talk.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.switches["waitingToggle"].exists, app.debugDescription)
+        shot("Task detail stuck line")
+        talk.tap()
+        XCTAssertTrue(app.buttons["copy-draft"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["Close"].tap()
+    }
 }

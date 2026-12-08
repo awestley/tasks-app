@@ -19,7 +19,7 @@ enum NotificationAction {
     static let tomorrow = "TOMORROW"
     /// A start check about a goal's next step, which can be answered from the notification.
     static let followUpStartCategory = "FOLLOWUP_START"
-    /// Stuck, almost done and check-in follow-ups, which open the task or the app when tapped.
+    /// Stuck, almost done and check-in follow-ups: a tap opens the unstick conversation, the goal, or the check-in conversation.
     static let followUpOpenCategory = "FOLLOWUP_OPEN"
     static let followUpDone = "FOLLOWUP_DONE"
     static let followUpStarted = "FOLLOWUP_STARTED"
@@ -52,6 +52,10 @@ enum NotificationAction {
     weak var store: Store?
     @Published var status = ""
     @Published var selectedTaskID: String?
+    /// A deep think conversation a notification asked to open: the check-in, or the unstick conversation for a task.
+    @Published var conversationRequest: DeepThinkTarget?
+    /// A goal an almost done notification asked to open.
+    @Published var selectedProjectID: String?
     /// Set when the system's notification settings ask to open this app's own settings.
     @Published var settingsRequested = false
     private var deviceToken: String?
@@ -138,8 +142,8 @@ enum NotificationAction {
     }
 
     /// Keeps the badge and delivered notifications in step with the task list after each refresh.
-    /// Once the plan shows, waiting tasks leave the badge as they leave Today.
-    func didRefresh(_ tasks: [TodoTask], hidesWaiting: Bool = false) async {
+    /// Waiting tasks leave the badge as they leave Today.
+    func didRefresh(_ tasks: [TodoTask]) async {
         #if os(iOS)
         await Alarms.shared.sync(tasks)
         #endif
@@ -147,7 +151,7 @@ enum NotificationAction {
         guard await center.notificationSettings().authorizationStatus == .authorized else { return }
         let today = DateOnly.string(Date())
         let open = tasks.filter { !$0.completed }
-        try? await center.setBadgeCount(open.filter { ($0.due_date ?? "9999") <= today && !(hidesWaiting && $0.isWaiting) }.count)
+        try? await center.setBadgeCount(open.filter { ($0.due_date ?? "9999") <= today && !$0.isWaiting }.count)
         let current = Set(open.map { NotificationAction.identifier(task: $0.id) })
         let stale = await center.deliveredNotifications().map(\.request.identifier).filter { $0.hasPrefix("task-") && !current.contains($0) }
         if !stale.isEmpty { center.removeDeliveredNotifications(withIdentifiers: stale) }
@@ -174,11 +178,16 @@ enum NotificationAction {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
         let id = info["task_id"] as? String
+        let kind = info["kind"] as? String
         if let followUp = info["followup_id"] as? String {
-            await answer(followUp, task: id, action: response.actionIdentifier)
+            await answer(followUp, task: id, kind: kind, action: response.actionIdentifier)
             return
         }
-        // The summary has no task and opens the app on its task list.
+        // The daily check-in (the morning summary on older servers) opens the check-in conversation.
+        if kind == "summary" || kind == "checkin" || response.notification.request.content.categoryIdentifier == NotificationAction.summaryCategory {
+            if response.actionIdentifier != UNNotificationDismissActionIdentifier { await openConversation(.checkin) }
+            return
+        }
         guard let id else { return }
         do {
             switch response.actionIdentifier {
@@ -193,9 +202,9 @@ enum NotificationAction {
             await report(error)
         }
     }
-    /// Answers a follow-up from its notification. A tap records that it was opened and opens its task;
-    /// a check-in has no task and only brings the app forward.
-    private func answer(_ followUp: String, task id: String?, action: String) async {
+    /// Answers a follow-up from its notification. A tap records that it was opened, then opens what it is about:
+    /// the check-in conversation, the unstick conversation for a stuck task, the goal that is almost done, or the task.
+    private func answer(_ followUp: String, task id: String?, kind: String?, action: String) async {
         do {
             switch action {
             case NotificationAction.followUpDone: try await TaskActions.answerFollowUp(followUp, answer: "done")
@@ -205,10 +214,25 @@ enum NotificationAction {
             default:
                 // Failing to record the tap should not keep the task from opening.
                 try? await TaskActions.answerFollowUp(followUp, answer: "opened", refresh: false)
-                if let id { open(id) }
+                switch kind {
+                case "checkin": await openConversation(.checkin)
+                case "stuck": if let id { await openConversation(DeepThinkTarget(kind: .unstick, taskID: id)) }
+                case "almost": if let id { openGoal(of: id) }
+                default: if let id { open(id) }
+                }
             }
         } catch {
             await report(error)
+        }
+    }
+    private func openConversation(_ target: DeepThinkTarget) async {
+        conversationRequest = target
+    }
+    /// Opens the goal the task belongs to once the list is fresh, or the task when it has no project.
+    private func openGoal(of id: String) {
+        Task {
+            if let store { await store.perform { try await store.refresh() } }
+            if let project = store?.allTasks.first(where: { $0.id == id })?.project_id { selectedProjectID = project } else { selectedTaskID = id }
         }
     }
     /// Opens the task once the list is fresh, without holding up the system's tap handling.
