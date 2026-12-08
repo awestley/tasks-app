@@ -93,7 +93,8 @@ struct PlanDraft: Codable, Identifiable, Hashable {
 }
 struct PlanApplied: Decodable {
     let draft: PlanDraft
-    let project: Project
+    /// nil only for a split of an Inbox task.
+    let project: Project?
     let next_task_id: String?
 }
 
@@ -197,10 +198,17 @@ extension Store {
     @Published var planChanged = false
     /// The line after adding a plan, like the completion line.
     @Published var toast: String?
-    // Edits to the plan, by item id. Items start included.
-    @Published var excluded: Set<String> = []
-    @Published var removed: Set<String> = []
-    @Published var titles: [String: String] = [:]
+    // Edits to the plan, by item id. Items start included. Kept per draft while the app runs, so closing and
+    // reopening the sheet keeps them.
+    @Published var excluded: Set<String> = [] { didSet { keepEdits() } }
+    @Published var removed: Set<String> = [] { didSet { keepEdits() } }
+    @Published var titles: [String: String] = [:] { didSet { keepEdits() } }
+    struct Edits { var excluded: Set<String> = []; var removed: Set<String> = []; var titles: [String: String] = [:] }
+    static var kept: [String: Edits] = [:]
+    func keepEdits() {
+        guard let id = draft?.id else { return }
+        Self.kept[id] = Edits(excluded: excluded, removed: removed, titles: titles)
+    }
     /// Set by the view while the plan is visible, so changes there need no dot.
     var planVisible = false
     /// False once the sheet closes, so polling started by a reply stops with it.
@@ -225,6 +233,9 @@ extension Store {
             await loadDraft(client, initial: true)
             await store.reloadOpenConversations()
             await follow(client, store: store)
+        } catch let error as APIError where error.status == 503 {
+            // The server has no assistant: the same line as when /agent says so.
+            available = false
         } catch {
             failure = store.message(for: error)
         }
@@ -241,6 +252,7 @@ extension Store {
             await accept(try await client.send(current.id, text: words), client: client, store: store)
             await follow(client, store: store)
         } catch {
+            if let error = error as? APIError, error.status == 503 { available = false; return }
             failure = store.message(for: error)
             conversation = (try? await client.get(current.id)) ?? current
         }
@@ -277,7 +289,18 @@ extension Store {
         let stamp = next.hashValue
         if !initial, stamp != draftStamp, !planVisible { planChanged = true }
         draftStamp = stamp
+        let fresh = draft?.id != next.id
         draft = next
+        guard fresh else { return }
+        if let edits = Self.kept[next.id] {
+            excluded = edits.excluded; removed = edits.removed; titles = edits.titles
+        } else {
+            excluded = []; removed = []; titles = [:]
+            // A goal with an open final task refuses a second one, so the draft's final item starts unchecked.
+            let project = next.project_id.flatMap { id in client.store.allProjects.first { $0.id == id } }
+            let openFinal = project?.final_task_id.flatMap { id in client.store.allTasks.first { $0.id == id && !$0.completed } }
+            if openFinal != nil, let final = next.items.first(where: { $0.kind == "final" && $0.task_id == nil }) { excluded.insert(final.id) }
+        }
     }
     func undo(_ change: ConversationChange, store: Store) async {
         guard let id = conversation?.id else { return }
@@ -292,8 +315,22 @@ extension Store {
     /// Items not removed or turned down. Items already in the list stay, marked Added, so the column never empties.
     var items: [PlanItem] { draft?.items.filter { $0.status != "rejected" && !removed.contains($0.id) } ?? [] }
     var finalItem: PlanItem? { items.first { $0.kind == "final" } }
-    var steps: [PlanItem] { items.filter { $0.kind == "step" } }
-    var later: [PlanItem] { items.filter { $0.kind == "milestone" } }
+    /// The milestone the next apply writes from: steps without one first, then the earliest that still has steps
+    /// waiting. Unchecked steps stay in place, so the section does not jump while you choose.
+    var currentMilestone: String? {
+        let waiting = items.filter { $0.kind == "step" && pending($0) }
+        let order = [""] + waiting.compactMap(\.milestone)
+        return order.first { name in waiting.contains { ($0.milestone ?? "") == name } }
+    }
+    /// Next steps: steps already added, and the waiting steps of the current milestone.
+    var steps: [PlanItem] {
+        items.filter { $0.kind == "step" && (!pending($0) || ($0.milestone ?? "") == currentMilestone) }
+    }
+    /// Later: milestones, then steps of later milestones.
+    var later: [PlanItem] {
+        let shown = Set(steps.map(\.id))
+        return items.filter { $0.kind == "milestone" } + items.filter { $0.kind == "step" && !shown.contains($0.id) }
+    }
     /// Not yet in the list.
     func pending(_ item: PlanItem) -> Bool { item.task_id == nil }
     func included(_ item: PlanItem) -> Bool { pending(item) && !excluded.contains(item.id) }
@@ -304,10 +341,7 @@ extension Store {
     /// What adding writes now, as the server's apply does: the included steps of the earliest milestone that has any
     /// (steps without one belong to the first), at most 10, and the final task. Milestone items stay in the draft.
     var batch: [PlanItem] {
-        let chosen = steps.filter(included)
-        let order = [""] + chosen.compactMap(\.milestone)
-        let first = order.first { name in chosen.contains { ($0.milestone ?? "") == name } }
-        var result = Array(chosen.filter { ($0.milestone ?? "") == first }.prefix(10))
+        var result = Array(steps.filter(included).prefix(10))
         if let final = finalItem, included(final) { result.append(final) }
         return result
     }
@@ -337,19 +371,26 @@ extension Store {
                 decisions.append(["item_id": item.id, "decision": "accept"])
             }
         }
+        let batchSize = addCount
         do {
             let result = try await client.apply(draft.id, decisions: decisions, next: nextItemID)
             self.draft = result.draft
             draftStamp = result.draft.hashValue
             excluded = []; removed = []; titles = [:]
+            Self.kept[draft.id] = nil
             await store.perform { try await store.refresh() }
             let next = result.next_task_id.flatMap { id in store.allTasks.first { $0.id == id } }
-            toast = "\(result.project.name): goal set" + (next.map { ". Next: \($0.title)" } ?? "")
-            // The plan is done, so the conversation closes: it stays on screen, and entry points read Deep think again.
-            if let id = conversation?.id {
-                if let latest = try? await client.get(id) { await accept(latest, client: client, store: store) }
-                if let closed = try? await client.close(id) { conversation = closed }
-                await store.reloadOpenConversations()
+            let added = batchSize
+            let nextLine = next.map { ". Next: \($0.title)" } ?? ""
+            if target.kind == .plan, let project = result.project {
+                toast = "\(project.name): goal set" + nextLine
+            } else {
+                toast = (added == 1 ? "Added 1 task" : "Added \(added) tasks") + nextLine
+            }
+            // The conversation stays open; the server adds a short closing message.
+            if let id = conversation?.id, let latest = try? await client.get(id) {
+                await accept(latest, client: client, store: store)
+                await follow(client, store: store)
             }
         } catch {
             failure = store.message(for: error)

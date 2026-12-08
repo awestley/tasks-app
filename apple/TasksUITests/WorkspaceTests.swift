@@ -583,13 +583,13 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(app.buttons["Add 3 tasks"].waitForExistence(timeout: 3), app.debugDescription)
         app.buttons["Add 3 tasks"].tap()
         XCTAssertTrue(app.staticTexts["\(projectName): goal set"].waitForExistence(timeout: 10), app.debugDescription)
-        // Added items stay in the Plan, and the conversation closes.
+        // Added items stay in the Plan, and the conversation stays open with a closing message.
         XCTAssertTrue(app.staticTexts["Added"].waitForExistence(timeout: 5), app.debugDescription)
         if app.buttons["Conversation"].exists { app.buttons["Conversation"].tap() }
-        XCTAssertTrue(app.staticTexts["This conversation is closed."].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "The tasks are in")).firstMatch.waitForExistence(timeout: 5), app.debugDescription)
         shot("Deep think plan added")
         app.buttons["Close"].tap()
-        XCTAssertTrue(app.buttons["project-deep-think"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.buttons["Resume deep think"].waitForExistence(timeout: 10), app.debugDescription)
 
         // Unstick from the chip on the stuck task's row.
         let chip = app.staticTexts["Pushed 3 times"]
