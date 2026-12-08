@@ -372,3 +372,13 @@ The released Mac app is signed with Developer ID and cannot use native Sign in w
 - 4 new tests in `api/tests/test_apple_simulation.py` against the simulated Apple provider: the full Mac flow (no session cookie, the code refused with a wrong secret and after one use), a missing app cookie, a refused account reaching the app as `error=denied`, and a malformed hash. The full API suite passed on SQLite.
 
 Not verified: the Swift change was not compiled here (CI builds both apps), and the sheet, the `com.westley.tasks` callback and Keychain storage were not tried on a Mac against the hosted server.
+
+## Deep think on Mac and iPhone, one approach, December 8, 2026
+
+The Apple apps follow the single deep think design (`/mnt/project-files/deep-think/ui-spec.md`, to land in `docs/deep-think-ui.md`): the Planning setting and every planning phase check are gone, goals, chips, waiting and the completion line are always on, and one conversation sheet (`apple/Tasks/DeepThink.swift`) opens from the project toolbar, the task context menu and swipe, the "Pushed N times" chip, the task detail's Stuck line ("Talk it through", replacing the three Stuck buttons), and the check-in and stuck notifications. Settings renames Morning summary to Daily check-in with Start checks, Stuck and Almost done below it; task detail gains a Waiting on someone toggle.
+
+- macOS (`CODE_SIGNING_ALLOWED=NO`) and iOS Simulator (`CODE_SIGN_IDENTITY=-`) Debug builds succeeded on a Mac with Xcode 27, with no new warnings.
+- On a dedicated simulator, `testDeepThinkPlanFromProjectAndUnstickFromTask` passed in light and dark: a plan conversation from the project toolbar through quick replies, the 0 to 10 row and the Plan (4) segment with its dot, leaving one step out and adding 3 tasks, the goal-set line, Added items, Resume deep think; then unstick from the row's chip with a Copy block, and the task detail's Stuck line resuming it. `testGoalNextStepLeadsTodayAndCompletionSaysWhatIsNext` passed.
+- These ran against the in-app stub (`-deep-think-stub YES`, scripted replies), because the conversation server (PR #55) had not merged. Mac sheets were captured with `-deep-think-open`, `-deep-think-replies` and `-snapshot-dir`. Screenshots in light and dark: `docs/screenshots/deep-think-*.png`.
+
+Not verified: any conversation against the real server or a real model; the 503 not-set-up path; notification taps routing to the check-in and unstick conversations (no push was sent); the Settings section and task detail on the Mac (no screen capture permission); dictation in the conversation; iPad's two-column sheet; and `testQuickEntryAndPersistence` with its Daily check-in change.
