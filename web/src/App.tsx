@@ -62,7 +62,7 @@ import {
   subscribeOpen,
   type OpenConversation,
   type ThinkTarget,
-} from "./deepthink";
+} from "./deepThinkApi";
 import { GoalHeader } from "./GoalHeader";
 import { completionLine, isActiveGoal, isWaiting } from "./goals";
 import { AddHeading, HeadingRow } from "./HeadingRow";
