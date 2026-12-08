@@ -1,6 +1,7 @@
 """Sign in with Apple over real HTTP. Set APPLE_SIMULATION_URL to use the Postman simulation instead of the fake."""
 
 import base64
+import hashlib
 import json
 import os
 from urllib.parse import parse_qs, urlparse
@@ -176,3 +177,60 @@ def test_production_without_an_allowlist_refuses_everyone(monkeypatch):
     assert account_allowed({"sub": "anyone"})
     monkeypatch.setattr(settings, "environment", "production")
     assert not account_allowed({"sub": "anyone"})
+
+
+def mac_app_start(client, verifier="v" * 43):
+    app = hashlib.sha256(verifier.encode()).hexdigest()
+    response = client.get("/auth/apple/start", params={"app": app}, follow_redirects=False)
+    assert response.status_code == 307
+    for name in ("__Host-apple_binding", "__Host-apple_app"):
+        client.cookies.set(name, response.cookies.get(name), domain="testserver.local", path="/")
+    return parse_qs(urlparse(response.headers["location"]).query)
+
+
+def test_mac_app_signs_in_through_the_web_with_a_one_time_code(client):
+    query = mac_app_start(client)
+    response = client.post(
+        "/auth/apple/callback",
+        data={"state": query["state"][0], "code": code(query["nonce"][0])},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    location = urlparse(response.headers["location"])
+    assert (location.scheme, location.netloc) == ("com.westley.tasks", "signed-in")
+    # No session cookie: the app gets its session only by redeeming the code with its secret.
+    assert "tasks_session" not in response.headers.get("set-cookie", "")
+    handoff = parse_qs(location.query)["code"][0]
+    assert client.post("/auth/apple/handoff", json={"code": handoff, "verifier": "w" * 43}).status_code == 400
+    # A wrong secret does not use up the code, but each code works once.
+    redeemed = client.post("/auth/apple/handoff", json={"code": handoff, "verifier": "v" * 43})
+    assert redeemed.status_code == 200, redeemed.text
+    client.headers["Authorization"] = "Bearer " + redeemed.json()["access_token"]
+    assert client.get("/api/v1/me").json()["email"] == "apple@example.test"
+    assert client.post("/auth/apple/handoff", json={"code": handoff, "verifier": "v" * 43}).status_code == 400
+
+
+def test_mac_app_sign_in_needs_the_app_cookie_it_started_with(client):
+    query = mac_app_start(client)
+    client.cookies.delete("__Host-apple_app", domain="testserver.local", path="/")
+    response = client.post(
+        "/auth/apple/callback",
+        data={"state": query["state"][0], "code": code(query["nonce"][0])},
+        follow_redirects=False,
+    )
+    assert "auth_error=1" in response.headers["location"]
+
+
+def test_mac_app_hears_about_a_refused_account(client, monkeypatch):
+    monkeypatch.setattr(settings, "allowed_apple_accounts", "someone-else")
+    query = mac_app_start(client)
+    response = client.post(
+        "/auth/apple/callback",
+        data={"state": query["state"][0], "code": code(query["nonce"][0], sub="stranger")},
+        follow_redirects=False,
+    )
+    assert response.headers["location"] == "com.westley.tasks://signed-in?error=denied"
+
+
+def test_mac_app_start_rejects_a_malformed_hash(client):
+    assert client.get("/auth/apple/start", params={"app": "not-a-hash"}, follow_redirects=False).status_code == 422

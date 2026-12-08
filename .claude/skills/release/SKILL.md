@@ -15,4 +15,4 @@ Confirm with the owner before pushing, merging, tagging or deleting anything.
 6. **Deploy locally** with the `local-deploy` skill.
 7. **Clean up** only with the owner's yes: merged remote branches, merged local branches and their worktrees, old build folders. GitHub keeps `dev` and `main`. Once the upload is done, run `scripts/clean-builds.sh` so only the newest archives and builds remain.
 
-Past releases: v0.1.0 (2026-11-07), v0.2.0 (2026-11-18), v0.3.0 (2026-12-07), v0.4.0 (2026-12-08), v0.5.0 (2026-12-08).
+Past releases: v0.1.0 (2026-11-07), v0.2.0 (2026-11-18), v0.3.0 (2026-12-07), v0.4.0 (2026-12-08), v0.5.0 (2026-12-08), v0.5.1 (2026-12-08).

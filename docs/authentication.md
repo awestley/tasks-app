@@ -14,7 +14,8 @@ How people sign in to the web, Mac and iPhone apps, and why. [Apple setup](apple
 | Method | Clients | Available | Credential issued |
 | --- | --- | --- | --- |
 | Sign in with Apple, web flow | Browser | When Apple is configured | `web` session in an HttpOnly cookie |
-| Sign in with Apple, native flow | Mac, iPhone | When Apple's key is configured and the app's bundle ID is listed; a Services ID is not needed | `native` session, bearer token in Keychain |
+| Sign in with Apple, web flow for the Mac app | Mac | When Apple is configured for the web | `native` session, handed over with a one-time code |
+| Sign in with Apple, native flow | iPhone | When Apple's key is configured and the app's bundle ID is listed; a Services ID is not needed | `native` session, bearer token in Keychain |
 | Local workspace | Browser, Debug builds of the apps | `DEV_LOGIN=true`, outside production, from this computer only | `web` or `native` session for one shared local account |
 | Personal access token | MCP, scripts, Debug builds | Created in Settings by a signed-in session | `api` token: tasks and projects only |
 
@@ -59,6 +60,22 @@ App                         Server                             Apple
 ```
 
 The web flow is the same, except that the server redirects to Apple, the challenge is also bound to a `__Host-apple_binding` cookie so that nobody can complete a sign-in started in another browser, and the session arrives as a cookie.
+
+Mac app. Apple allows native Sign in with Apple in a Mac app only when it comes from the Mac App Store, and the Mac app is distributed with Developer ID, so it uses the web flow in a browser sheet (`ASWebAuthenticationSession`):
+
+```
+Mac app                                Server
+ │ secret S (32 random bytes)
+ │ open {server}/auth/apple/start?app=SHA256(S) in a browser sheet
+ │                                     │ web flow as above; the hash rides in a __Host-apple_app cookie
+ │                                     │ and is part of the challenge's binding
+ │ ◄── com.westley.tasks://signed-in?code=C (one-time, 2 minutes, no session in the address)
+ │ POST /auth/apple/handoff {code: C, verifier: S}
+ │────────────────────────────────────►│ SHA256(S) must match; code deleted on use
+ │◄──────────── bearer token ──────────│ Keychain, scoped to the server origin
+```
+
+Something that sees the callback address, such as another app registered for the same scheme, gets only the code, which is useless without the secret that never leaves the app. A wrong secret does not use up the code.
 
 Local workspace:
 
