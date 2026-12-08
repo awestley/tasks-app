@@ -188,14 +188,14 @@ struct TaskComposerView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// The web's token colors: dates in the date chip's color, priority red, labels purple, reminders orange.
+    /// Token colors: dates in the date chip's color, priority in its flag's color, labels purple, projects blue, reminders orange.
     func tint(_ kind: NameToken.Kind) -> Color {
         switch kind {
-        case .date: Self.dueTone(due.date) ?? Clean.success
+        case .date: Self.dueTone(due.date) ?? Clean.green
         case .priority: Clean.priority(priority)
         case .label: Clean.purple
-        case .project: Clean.accent
-        case .reminder: Clean.warning
+        case .project: Clean.blue
+        case .reminder: Clean.orange
         }
     }
 
@@ -503,18 +503,12 @@ struct TaskComposerView: View {
         if let time = due.time { text += " " + DueEditor.clock(time).formatted(date: .omitted, time: .shortened) }
         return text
     }
-    /// The web's date colors: overdue red, today green, tomorrow orange, this week purple.
+    /// The list's date colors: overdue red, today green, tomorrow orange, this week purple; later dates stay plain.
     static func dueTone(_ date: String?) -> Color? {
         guard let date else { return nil }
         let today = DateOnly.string(Date())
-        let offset = Calendar.current.dateComponents([.day], from: DateOnly.date(today), to: DateOnly.date(date)).day ?? 0
-        switch offset {
-        case ..<0: return Clean.danger
-        case 0: return Clean.success
-        case 1: return Clean.warning
-        case 2...6: return Clean.purple
-        default: return nil
-        }
+        let color = DueText.color(date, today: today, completed: false)
+        return color == Clean.textMuted ? nil : color
     }
 }
 

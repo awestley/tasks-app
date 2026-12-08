@@ -34,7 +34,6 @@ enum Clean {
     static let success = Color(light: "157a3b", dark: "4ade80")        // success: done, live, on
     static let warning = Color(light: "c2410c", dark: "fb923c")        // warning: in progress, new
     static let danger = Color(light: "d32222", dark: "f87171")         // danger: declined, failed
-    static let purple = Color(light: "7852ee", dark: "a882ff")         // color-purple: due this week
     static let sky = Color(light: "0369a1", dark: "7dd3fc")            // sky: keyboard focus
     static let skySoft = Color(light: "e0f2fe", dark: "0c2a3d")        // sky-soft
 
