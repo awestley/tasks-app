@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Full-face task planner app icon</title>
+  <defs>
+    <linearGradient id="cover" gradientUnits="userSpaceOnUse" x1="0" y1="212" x2="1024" y2="780">
+      <stop offset="0" stop-color="#30272d"/>
+      <stop offset="0.46" stop-color="#221c22"/>
+      <stop offset="1" stop-color="#131216"/>
+    </linearGradient>
+    <linearGradient id="spine" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0" stop-color="#0b090c" stop-opacity="0.25"/>
+      <stop offset="0.78" stop-color="#0b090c" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#0b090c" stop-opacity="0.26"/>
+    </linearGradient>
+    <linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="236" y1="400" x2="810" y2="710">
+      <stop offset="0" stop-color="#db2842"/>
+      <stop offset="1" stop-color="#ef6248"/>
+    </linearGradient>
+  </defs>
+  <g id="front-cover">
+    <rect width="1024" height="1024" fill="url(#cover)"/>
+    <rect width="110" height="1024" fill="url(#spine)"/>
+    <rect x="110" width="4" height="1024" fill="#f25351" opacity="0.25"/>
+  </g>
+  <g id="checklist" fill="url(#ink)" transform="translate(0,-46)">
+    <g id="completed-task-1">
+      <path d="M 224,442 L 268,486 L 350,404" fill="none" stroke="#e83b46" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="420" y="413" width="400" height="64" rx="32"/>
+    </g>
+    <g id="completed-task-2">
+      <path d="M 224,667 L 268,711 L 350,629" fill="none" stroke="#e83b46" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="420" y="638" width="322" height="64" rx="32"/>
+    </g>
+  </g>
+</svg>
