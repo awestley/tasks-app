@@ -14,7 +14,7 @@ from uuid import UUID, uuid4, uuid5
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import Field, ValidationError, model_validator
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
@@ -486,11 +486,23 @@ def apply_split(db, user, draft, data, source):
     items = copy.deepcopy(draft.items)
     decide(items, data.decisions)
     steps = [item for item in waiting(items) if item["kind"] == "step"][:MAX_APPLY_STEPS]
+    project = db.scalar(select(Project).where(Project.id == task.project_id)) if task.project_id else None
     if not steps:
-        raise HTTPException(422, "Include at least one step")
+        done = [db.get(Task, item["task_id"]) for item in items if item["task_id"]]
+        if not done:
+            raise HTTPException(422, "Include at least one step")
+        # Applied already, as a retry after a lost response: report what is there.
+        return {
+            "draft": draft_out(draft),
+            "project": project,
+            "created": [step for step in done if step is not None],
+            "deferred": [],
+            "next_task_id": project.next_task_id if project else None,
+        }
     if task.completed and not any(item["task_id"] == task.id for item in items):
         raise HTTPException(409, "The task is already done")
-    project = db.scalar(select(Project).where(Project.id == task.project_id)) if task.project_id else None
+    # A goal's final task is its done, so it keeps its title: every step becomes a new task instead.
+    keep = project is not None and project.final_task_id == task.id
     chosen = None
     if data.next_item_id:
         chosen = next((item for item in steps if item["id"] == data.next_item_id), None)
@@ -500,7 +512,7 @@ def apply_split(db, user, draft, data, source):
     db.commit()
     written = []
     for index, item in enumerate(steps):
-        if index == 0 and not any(other["task_id"] == task.id for other in items):
+        if index == 0 and not keep and not any(other["task_id"] == task.id for other in items):
             changes = {"title": item["title"]}
             for name in ("cue", "effort_minutes"):
                 if item.get(name) is not None:
@@ -509,9 +521,17 @@ def apply_split(db, user, draft, data, source):
                 changes["description"] = item["description"]
             task_fields({**item, "due_date": task.due_date, "due_time": task.due_time})
             task = mutate(db, user, task.id, TaskPatch(version=task.version, **changes), source)
-            task.push_count = 0
-            db.commit()
-            events.publish(user.id, task_ref(task.id), "updated", task.version)
+            if task.push_count:
+                # A new step, so it has not been pushed back yet.
+                db.execute(
+                    update(Task)
+                    .where(Task.id == task.id, Task.version == task.version)
+                    .values(push_count=0, version=Task.version + 1, updated_at=now())
+                    .execution_options(synchronize_session=False)
+                )
+                db.commit()
+                db.refresh(task)
+                events.publish(user.id, task_ref(task.id), "updated", task.version)
             item["task_id"] = task.id
             written.append(task)
         else:
@@ -541,6 +561,8 @@ def apply_split(db, user, draft, data, source):
         db.commit()
     if project is not None and chosen is not None:
         project.next_task_id = chosen["task_id"]
+    elif keep and project.next_task_id in (None, task.id):
+        project.next_task_id = written[0].id
     if not waiting(items) and all(item["status"] != "proposed" for item in items):
         draft.status = "applied"
     draft.applied_at = now()

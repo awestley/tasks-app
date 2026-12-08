@@ -43,7 +43,7 @@ from .db import (
     get_db,
     now,
 )
-from .planning import MAX_ITEMS, SOURCE_ITEM, PlanDraftIn, PlanItemIn, fill_draft
+from .planning import MAX_ITEMS, SOURCE_ITEM, PlanDraftIn, PlanItemIn, fill_draft, save_items
 from .progress import event_source
 from .schemas import Model, Space, TaskCreate, TaskIn, TaskPatch
 
@@ -463,14 +463,18 @@ def undo(db, user, change, source):
     names = [name for name in TASK_FIELDS if before[name] != after[name]]
     if before["completed"] != after["completed"]:
         names.append("completed")
+    if before["snoozed_until"] != after["snoozed_until"]:
+        names.append("snoozed_until")
     if any(current[name] != after[name] for name in names):
         raise HTTPException(409, "This task changed after that. Edit it directly.")
+    snooze = "snoozed_until" in names
+    names = [name for name in names if name != "snoozed_until"]
     if names:
         values = {name: before[name] for name in names}
         if values.get("completed") is False:
             values["undo"] = True
         mutate(db, user, change.task_id, TaskPatch(version=current["version"], **values), source)
-    if before["snoozed_until"] != after["snoozed_until"] and current["snoozed_until"] == after["snoozed_until"]:
+    if snooze and snapshot(db, user.id, change.task_id)["snoozed_until"] == after["snoozed_until"]:
         restored = datetime.fromisoformat(before["snoozed_until"]) if before["snoozed_until"] else None
         db.execute(
             update(Task)
@@ -485,6 +489,13 @@ def undo(db, user, change, source):
 
 
 # A turn
+
+
+def task_key(value) -> str:
+    """A task id as the tools take it: this app's ref (pc://tasks/task/<id>) works wherever an id goes."""
+    value = str(value or "").strip()
+    prefix = "pc://tasks/task/"
+    return (value[len(prefix) :] if value.startswith(prefix) else value).lower()
 
 
 class ReplyIn(BaseModel):
@@ -559,14 +570,16 @@ class Turn:
         if name not in WRITE_TOOLS:
             return await call()
         if name == "update_tasks":
-            ids = [str(item.get("task_id")) for item in arguments.get("tasks") or [] if isinstance(item, dict)]
+            ids = [task_key(item.get("task_id")) for item in arguments.get("tasks") or [] if isinstance(item, dict)]
         else:
-            ids = [str(arguments.get("task_id"))]
+            ids = [task_key(arguments.get("task_id"))]
         with SessionLocal() as db:
             before = {task_id: snapshot(db, self.user_id, task_id) for task_id in ids}
         if name == "delete_task":
             found = before.get(ids[0])
-            if found and not self.confirmed_delete(found["title"]):
+            if found is None:
+                raise ToolError("No such task. Read it with get_task and use its id.")
+            if not self.confirmed_delete(found["title"]):
                 raise ToolError(
                     f"Not deleted. Ask the user to confirm deleting '{found['title']}' with one word, then try "
                     "again after they answer."
@@ -655,13 +668,25 @@ class Turn:
                 fields.update(kind="deep_think", project_id=None, space=task.space)
                 fields["name"] = fields["name"] or task.title[:100]
                 if not any(item.kind == "final" for item in items):
+                    if any(item.id == SOURCE_ITEM for item in items):
+                        raise ToolError("A new goal needs a final task (kind 'final').")
                     items.insert(0, PlanItemIn(id=SOURCE_ITEM, kind="final", title=task.title))
+            # One draft per conversation. Items already added to the list stay as they are; the rest are replaced.
+            draft = db.get(PlanDraft, conversation.draft_id) if conversation.draft_id else None
+            if draft is not None and (draft.user_id != user.id or draft.status == "discarded"):
+                draft = None
+            written = [item for item in draft.items if item.get("task_id")] if draft is not None else []
+            done = {item["id"] for item in written}
+            items = [item for item in items if item.id not in done]
+            if not items:
+                return "Every item is already in the list. Nothing changed."
+            if written and draft.project_id:
+                fields["project_id"] = draft.project_id
             try:
                 data = PlanDraftIn.model_validate({**fields, "items": [item.model_dump() for item in items]})
             except ValidationError as error:
                 raise ToolError("Invalid plan: " + "; ".join(e["msg"] for e in error.errors()[:3])) from None
-            draft = db.get(PlanDraft, conversation.draft_id) if conversation.draft_id else None
-            if draft is None or draft.status != "open" or any(item.get("task_id") for item in draft.items):
+            if draft is None:
                 draft = PlanDraft(user_id=user.id, status="open")
                 db.add(draft)
             try:
@@ -669,10 +694,16 @@ class Turn:
             except HTTPException as error:
                 db.rollback()
                 raise ToolError(str(error.detail)) from None
+            if written:
+                save_items(draft, written + list(draft.items))
+                draft.status = "open"
             db.flush()
             conversation.draft_id = draft.id
             touch(db, conversation)
-            shown = [f"{item['id']}: {item['kind']} {item['title']}" for item in draft.items]
+            shown = [
+                f"{item['id']}: {item['kind']} {item['title']}" + (" (already added)" if item.get("task_id") else "")
+                for item in draft.items
+            ]
             return "The Plan column shows:\n" + "\n".join(shown)
 
     async def set_goal_state(self, **arguments):
@@ -752,7 +783,10 @@ def state_note(db, conversation) -> str:
     if draft is not None:
         status = {"open": "not added yet", "applied": "added to the list", "discarded": "set aside"}[draft.status]
         lines.append(f"The Plan column ({status}):")
-        lines += [f"- {item['id']}: {item['kind']} '{item['title']}'" for item in draft.items]
+        lines += [
+            f"- {item['id']}: {item['kind']} '{item['title']}'" + (" (added)" if item.get("task_id") else "")
+            for item in draft.items
+        ]
     return ("\n\n(App: " + "\n".join(lines) + ")") if lines else ""
 
 
@@ -817,6 +851,9 @@ async def think(conversation_id: str):
                 )
                 tools += turn.tools(conversation)
                 from_task = conversation.kind == "plan" and not conversation.project_id
+                request = history(db, conversation, messages, zone)
+                # Nothing stays open on this session while the model works.
+                db.commit()
                 runner = agent.client().beta.messages.tool_runner(
                     model=settings.agent_model,
                     max_tokens=16000,
@@ -827,7 +864,7 @@ async def think(conversation_id: str):
                     fallbacks="default",
                     max_iterations=settings.agent_max_iterations,
                     tools=tools,
-                    messages=history(db, conversation, messages, zone),
+                    messages=request,
                 )
                 turn.runner = runner
                 final = await asyncio.wait_for(runner.until_done(), settings.agent_timeout_seconds)
@@ -877,9 +914,7 @@ def finish(db, conversation_id, reply: ReplyIn):
     claim_changes(db, conversation_id, message.id)
     if conversation.kind == "plan" and reply.stage:
         conversation.stage = reply.stage
-    if conversation.status == "thinking":
-        conversation.status, conversation.error = "your_turn", None
-    touch(db, conversation)
+    end_turn(db, conversation, "your_turn", None)
 
 
 def fail(db, conversation_id, error: str):
@@ -894,20 +929,29 @@ def fail(db, conversation_id, error: str):
         # Changes already made stay visible, so they can be undone.
         message = add_message(db, conversation, "assistant", error)
         claim_changes(db, conversation_id, message.id)
-    if conversation.status == "thinking":
-        conversation.status, conversation.error = "failed", error[:500]
-    touch(db, conversation)
+    end_turn(db, conversation, "failed", error[:500])
+
+
+def end_turn(db, conversation, status, error):
+    """Leave thinking, unless the conversation was closed meanwhile: a close always stands."""
+    conversation.updated_at = now()
+    db.flush()
+    db.execute(
+        update(Conversation)
+        .where(Conversation.id == conversation.id, Conversation.status == "thinking")
+        .values(status=status, error=error, updated_at=now())
+        .execution_options(synchronize_session=False)
+    )
+    db.commit()
 
 
 def interrupted_turns():
-    """A restart ends the turns that were thinking. Called at startup."""
+    """A restart ends the turns that were thinking. Changes they already made get a message, so they can be
+    undone. Called at startup."""
     with SessionLocal() as db:
-        db.execute(
-            update(Conversation)
-            .where(Conversation.status == "thinking")
-            .values(status="failed", error="Interrupted by a server restart.", updated_at=now())
-        )
-        db.commit()
+        stopped = db.scalars(select(Conversation).where(Conversation.status == "thinking")).all()
+        for conversation in stopped:
+            fail(db, conversation.id, "Interrupted by a server restart.")
 
 
 # Routes
@@ -969,10 +1013,17 @@ async def start_conversation(
             )
         )
         if found.status == "failed" and not has_reply:
-            # The opening turn failed: opening it again tries again.
-            found.status, found.error = "thinking", None
-            touch(db, found)
-            launch(found.id)
+            # The opening turn failed: opening it again tries again, once even when two devices open it.
+            retried = db.execute(
+                update(Conversation)
+                .where(Conversation.id == found.id, Conversation.status == "failed")
+                .values(status="thinking", error=None, updated_at=now())
+                .execution_options(synchronize_session=False)
+            )
+            db.commit()
+            if retried.rowcount == 1:
+                launch(found.id)
+            db.refresh(found)
         return conversation_out(db, found)
     conversation = Conversation(
         user_id=user.id,

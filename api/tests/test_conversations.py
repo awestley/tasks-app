@@ -3,6 +3,7 @@ own credential, so changes, events and undo run through the same code as in use.
 
 import asyncio
 import json
+import os
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -12,12 +13,14 @@ from types import SimpleNamespace
 import httpx
 import pytest
 from mcp.types import CallToolResult, ListToolsResult, TextContent, Tool, ToolAnnotations
-from sqlalchemy import select, update
+from sqlalchemy import create_engine, event, select, update
+from sqlalchemy.orm import sessionmaker
 
 from tasks import agent, conversations
+from tasks.auth import issue
 from tasks.config import settings
-from tasks.db import Conversation, Credential, Task, now
-from tasks.main import app
+from tasks.db import Base, Conversation, Credential, Task, User, get_db, now
+from tasks.main import app, rate_windows
 
 
 def tool(name, destructive=False, read_only=False):
@@ -57,7 +60,7 @@ class ApiSession:
 
     async def call_tool(self, name, arguments):
         self.calls.append((name, arguments))
-        task = arguments.get("task_id")
+        task = str(arguments.get("task_id")).removeprefix("pc://tasks/task/")
         routes = {
             "get_task": ("GET", f"/api/v1/tasks/{task}", None),
             "update_task": (
@@ -113,6 +116,51 @@ class FakeRunner:
                 self.results.append((name, error))
         content = [SimpleNamespace(type="text", text=self.text)] if self.text else []
         return SimpleNamespace(content=content, stop_reason="tool_use" if self.closed else self.stop_reason)
+
+
+@pytest.fixture
+def workspace(application_client, tmp_path):
+    """A workspace in a database file, so the turn running in the background and the test's own requests use
+    separate connections, as they do in use. The shared in-memory database has one connection for every thread."""
+    test_url = os.getenv("TEST_DATABASE_URL")
+    if test_url:
+        engine = create_engine(test_url)
+        Base.metadata.drop_all(engine)
+    else:
+        engine = create_engine(f"sqlite:///{tmp_path / 'conversations.db'}", connect_args={"check_same_thread": False})
+
+        @event.listens_for(engine, "connect")
+        def setup(connection, _):
+            connection.execute("PRAGMA foreign_keys=ON")
+            connection.execute("PRAGMA busy_timeout=5000")
+
+    Base.metadata.create_all(engine)
+    session = sessionmaker(engine, expire_on_commit=False)
+    with session() as db:
+        first = User(apple_sub="owner", name="Owner", email="owner@example.test")
+        second = User(apple_sub="other", name="Other", email="other@example.test")
+        db.add_all([first, second])
+        db.commit()
+        owner_token, _ = issue(db, first, "native")
+        other_token, _ = issue(db, second, "native")
+
+    def override():
+        with session() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = override
+    rate_windows.clear()
+    client = application_client
+    client.cookies.clear()
+    client.headers["Authorization"] = "Bearer " + owner_token
+    yield client, {"Authorization": "Bearer " + other_token}, session
+    app.dependency_overrides.clear()
+    engine.dispose()
+
+
+@pytest.fixture
+def client(workspace):
+    return workspace[0]
 
 
 @pytest.fixture
@@ -687,3 +735,70 @@ def test_summaries_name_days_and_times():
     assert conversations.clock("15:30") == "3:30 PM" and conversations.clock("09:00") == "9 AM"
     assert zone.key == "America/New_York"
     assert json.dumps(conversations.plain([date(2026, 1, 2)])) == '["2026-01-02"]'
+
+
+def test_ids_given_as_refs_are_recorded_and_still_need_a_confirm(harness):
+    client = harness.client
+    item = task(client)
+    ref = "pc://tasks/task/" + item["id"]
+    found = client.post("/api/v1/conversations", json={"kind": "unstick", "task_id": item["id"]}).json()
+    found = send(
+        harness,
+        found["id"],
+        "Move it",
+        [
+            ("delete_task", lambda: {"task_id": ref, "version": version_of(harness, item["id"])}),
+            ("snooze_task", {"task_id": ref, "minutes": 60}),
+            reply("Snoozed."),
+        ],
+    )
+    assert isinstance(harness.state.runners[-1].results[0][1], Exception)
+    assert client.get(f"/api/v1/tasks/{item['id']}").status_code == 200
+    change = found["messages"][-1]["changes"][0]
+    assert change["summary"].startswith("snoozed Email the landlord until ")
+    client.post(f"/api/v1/conversations/{found['id']}/changes/{change['id']}/undo")
+    assert current(client, item["id"])["snoozed_until"] is None
+
+
+def test_proposing_again_after_adding_keeps_what_was_added(harness):
+    client = harness.client
+    project = client.post("/api/v1/projects", json={"name": "Taxes 2026"}).json()
+    harness.state.turns.append(([reply("Done when?")], ""))
+    found = wait(
+        client, client.post("/api/v1/conversations", json={"kind": "plan", "project_id": project["id"]}).json()["id"]
+    )
+    items = [
+        {"id": "final", "kind": "final", "title": "Submit the return"},
+        {"id": "s1", "kind": "step", "title": "List the documents"},
+    ]
+    found = send(harness, found["id"], "x", [("propose_plan", {"items": items}), reply("Ready.")])
+    accept = lambda ids: {"decisions": [{"item_id": i, "decision": "accept"} for i in ids]}  # noqa: E731
+    assert client.post(f"/api/v1/plans/{found['draft_id']}/apply", json=accept(["final", "s1"])).status_code == 200
+    items.append({"id": "s2", "kind": "step", "title": "Book the accountant"})
+    found = send(harness, found["id"], "one more", [("propose_plan", {"items": items}), reply("Added a step.")])
+    assert "already added" in str(harness.state.runners[-1].results[0][1])
+    draft = client.get(f"/api/v1/plans/{found['draft_id']}").json()
+    assert draft["status"] == "open" and [i["id"] for i in draft["items"]] == ["final", "s1", "s2"]
+    assert client.post(f"/api/v1/plans/{draft['id']}/apply", json=accept(["s2"])).status_code == 200
+    titles = sorted(t["title"] for t in client.get("/api/v1/tasks", params={"project_id": project["id"]}).json())
+    assert titles == ["Book the accountant", "List the documents", "Submit the return"]
+
+
+def test_splitting_a_final_task_keeps_it_and_a_retry_is_safe(harness):
+    client = harness.client
+    project = client.post("/api/v1/projects", json={"name": "Taxes"}).json()
+    final = task(client, title="Submit the return", project_id=project["id"])
+    client.patch(f"/api/v1/projects/{project['id']}", json={"final_task_id": final["id"]})
+    found = client.post("/api/v1/conversations", json={"kind": "unstick", "task_id": final["id"]}).json()
+    steps = [{"id": "1", "title": "Open the form"}, {"id": "2", "title": "Fill in page one"}]
+    found = send(harness, found["id"], "big", [("propose_plan", {"items": steps}), reply("Plan ready.")])
+    body = {"decisions": [{"item_id": "1", "decision": "accept"}, {"item_id": "2", "decision": "accept"}]}
+    first = client.post(f"/api/v1/plans/{found['draft_id']}/apply", json=body).json()
+    assert current(client, final["id"])["title"] == "Submit the return"
+    assert [t["title"] for t in first["created"]] == ["Open the form", "Fill in page one"]
+    goal = client.get(f"/api/v1/projects/{project['id']}").json()
+    assert goal["final_task_id"] == final["id"] and goal["next_task_id"] == first["created"][0]["id"]
+    again = client.post(f"/api/v1/plans/{found['draft_id']}/apply", json={"decisions": []})
+    assert again.status_code == 200 and [t["id"] for t in again.json()["created"]] == [
+        t["id"] for t in first["created"]
+    ]
