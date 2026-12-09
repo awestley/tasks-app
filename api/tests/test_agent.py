@@ -277,11 +277,16 @@ def test_an_unreachable_optional_server_is_skipped(monkeypatch):
         async def initialize(self):
             await anyio.sleep(60 if "down" in self.url or "hangs" in self.url else 0)
 
+        async def list_tools(self):
+            await anyio.sleep(60 if "lists-slowly" in self.url else 0)
+            return ListToolsResult(tools=[])
+
     monkeypatch.setattr(agent, "streamablehttp_client", client)
     monkeypatch.setattr(agent, "ClientSession", Session)
     servers = [
         {"name": "notebook", "url": "https://down.test/mcp"},
         {"name": "slow", "url": "https://hangs.test/mcp"},
+        {"name": "lists", "url": "https://lists-slowly.test/mcp"},
         {"name": "other", "url": "https://up.test/mcp"},
     ]
     monkeypatch.setattr(settings, "agent_mcp_servers", json.dumps(servers))

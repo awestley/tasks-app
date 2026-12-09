@@ -264,9 +264,11 @@ async def connect(stack: AsyncExitStack, url: str, headers: dict) -> ClientSessi
     try:
         read, write, _ = await own.enter_async_context(streamablehttp_client(url, headers=headers))
         session = await own.enter_async_context(ClientSession(read, write))
-        # A server that accepts the connection and never answers must not hold up the run.
+        # A server that accepts the connection and never answers must not hold up the run. Its tools are listed
+        # here too, so a server that fails at that step is skipped the same way.
         with anyio.fail_after(settings.agent_connect_timeout_seconds):
             await session.initialize()
+            session.listing = await session.list_tools()
     except BaseException:
         # Raises the task group's real error, if it has one; otherwise the original error, a cancellation from
         # outside included, goes on as it was.
@@ -285,7 +287,7 @@ async def collect_tools(sessions, record, read_only=False, allowed=None, wrap=No
     tools, seen = [], set()
     blocked = blocked_tools()
     for server, session in sessions:
-        listing = await session.list_tools()
+        listing = getattr(session, "listing", None) or await session.list_tools()
         for tool in listing.tools:
             hints = tool.annotations
             if tool.name in seen:
