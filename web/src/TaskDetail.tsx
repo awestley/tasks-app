@@ -28,7 +28,7 @@ import { ChecklistEditor } from "./ChecklistEditor";
 import type { MenuEntry } from "./ContextMenu";
 import { autoReminder } from "./reminders";
 import { LinksEditor } from "./LinksEditor";
-import type { ThinkTarget } from "./deepthink";
+import type { ThinkTarget } from "./deepThinkApi";
 import { isStuck, isWaiting } from "./goals";
 import { getState, refresh, type TaskChanges } from "./store";
 import {

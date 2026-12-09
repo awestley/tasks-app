@@ -302,14 +302,19 @@ final class WorkspaceTests: XCTestCase {
         let name = app.textFields["List name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5), app.debugDescription)
         name.tap(); name.typeText(listName)
+        // An icon in place of the pie. The pie stays beside the item count on the list's page.
+        let suitcase = app.buttons["project-icon-suitcase"]
+        XCTAssertTrue(suitcase.waitForExistence(timeout: 5), app.debugDescription)
+        suitcase.tap()
         app.buttons["Save list"].tap()
         XCTAssertTrue(name.waitForNonExistence(timeout: 10), app.debugDescription)
         let projects = try await request("/api/v1/projects") as! [[String: Any]]
         let list = try XCTUnwrap(projects.first { $0["name"] as? String == listName }, "The list was not created")
         let listID = try XCTUnwrap(list["id"] as? String)
         XCTAssertEqual(list["kind"] as? String, "list")
+        XCTAssertEqual(list["icon"] as? String, "suitcase")
 
-        // Open it from the Lists section. The row's pie adds its progress to the label.
+        // Open it from the Lists section.
         let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", listName)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
         row.tap()

@@ -424,3 +424,31 @@ The add task sheet on Mac and iPhone was a stock settings form. It is now a comp
 - iPhone UI tests on a dedicated simulator: `testQuickEntryAndPersistence` (light and dark) and `testListKeepsCheckedItemsUntilUncheckAll` passed. The quick entry test attaches a screenshot of the composer; a run with a name long enough to wrap showed the tints in place.
 
 Not verified: iPad, and Dynamic Type sizes other than the default.
+
+## Project and list icons, December 9, 2026
+
+A project or list can show an icon from a fixed set of 59 (`Icon` in `api/tasks/schemas.py`) in its color, in place of its # or progress pie. The icon is a nullable `icon` on projects (migration 0015); `PATCH` with `icon: null` puts the default mark back. `create_project` and `update_project` take `icon` (an empty string clears it). Each app draws the names with its own icons: Lucide on web (`web/src/projectIcons.ts`), SF Symbols on Apple (`ProjectIcon` in `Models.swift`). The project editor on web, Mac and iPhone has an Icon grid under Color: Default first, then every icon in the chosen color. A list with an icon still shows its pie in its page header, beside the item count.
+
+- API tests: icons on create and edit, other edits keep the icon, null clears it, unknown names are refused; MCP set and clear; the migration test reaches 0015. Full suite passed.
+- Web build and unit tests, including a test that the web catalog matches the API's names in order.
+- The web app against a temporary backend, in light, dark and at phone width: picking an icon and Default in the editor saves and clears it on the server, arrow keys move the choice, lists with an icon keep the pie in the header.
+- macOS and iOS Simulator Debug builds. Against a temporary backend with four projects (three with icons) and two lists (one with an icon), the Mac app was shot in light and dark with `-open-list` and the new `-edit-project`: the sidebar, the Groceries header with its pie beside the count, and the editors for Home renovation and Groceries. All 59 SF Symbols draw. On iPhone the Browse list, a list page, and the editor with an icon and with Default were checked in light and dark, and choosing an icon and then Default in the editor saved and cleared it on the server. A project without an icon now draws # as the `number` symbol, so it sizes like the icons in iPhone list rows, and the list page's icon and pie sit inside the toolbar capsule with room at its edge.
+
+Not verified: the Apple UI tests, saving from the Mac editor (the same view as on iPhone), iPad, and the icons in web menus, quick add and task detail by eye (same component as the sidebar); the browser test suite.
+## Note links in task descriptions on Mac and iPhone, December 9, 2026
+
+Task descriptions on Mac and iPhone now show a Linked section under the description, like the web's (`Linked` in `web/src/pieces.tsx`). It finds `[[note:id|Title]]`, `[[task:id]]` and `[[project:id]]` links and `![[note:id]]` embeds with the same pattern and type owners as `findShortRefs`; other `[[wikilinks]]` stay plain text. Links show as accent-colored rows and embeds as cards. A note opens in Notebook in the browser at `NOTEBOOK_WEB_URL/#note/<id>`; the apps get that address from the new `GET /api/v1/open?ref=<pc:// ref>`, which returns `{ref, url}` from the same `url_for` that fills link addresses, and 404 with "No app is set up to open this link" when `NOTEBOOK_WEB_URL` is not set. A task link shows that task in the same view after saving the current one; a project link closes the task and shows the project, changing space first when the project is in the other one. Leaving a field now saves to the task the fields were loaded from, so switching tasks (Previous, Next or a link) never writes one task's text into another. A link without a label shows the task or project name, or `type/id` for a note.
+
+- API tests on SQLite (`tests/test_links.py`: open for a note, own task, unknown app, not a ref, and a note with no Notebook address); `ruff check` and `ruff format --check`; `docs/openapi.json` regenerated.
+- macOS and iOS Simulator builds in CI (`apple` job).
+
+Not verified: tapping a link in a running Mac or iPhone app, how the section looks in light and dark, embeds showing a live preview of the note (the web's `PcEmbed` card; the apps show the title and "Note" instead), and VoiceOver reading of the section.
+## Flesh out kept to its own task, December 9, 2026
+
+A first attempt to run Flesh out against the real model on the owner's Mac (current `dev`, temporary database, port 8011) stopped before any run: the Mac's `api/.env` has no `ANTHROPIC_API_KEY`, so `GET /api/v1/agent` reported it unavailable. Reading the code for that run found two problems, fixed here:
+
+- Flesh out was offered `create_tasks`, `reopen_task` and `propose_plan`, which `AGENT_BLOCKED_TOOLS` missed, and `update_task`, `link_item` and `unlink_item` accepted any task. Only the prompt kept it on its task. Now, of this app's own tools that change something, it gets only those three, whatever `AGENT_BLOCKED_TOOLS` says, and a call naming another task or a project is refused and recorded on the run. The three missed tools are also in the default block list. `update_task` is also refused when it would complete, reopen (`undo`) or move the task to another project, heading or space, because those change other records: a repeating task's next occurrence, or a project's next step and final task.
+- A server token named by `AGENT_MCP_SERVERS` (such as `NOTEBOOK_TOKEN`) was read only from the process environment, so one kept in `api/.env` beside the API key was ignored and Notebook was called without a token. It is now read from the environment or else from `api/.env`.
+- API: 2 new tests in `api/tests/test_agent.py` (the offered tools and the refusals, tokens from the environment and the file).
+
+Not verified: a real model run of Flesh out or the Stuck modes, which still waits for an API key on the Mac; Notebook through the agent.

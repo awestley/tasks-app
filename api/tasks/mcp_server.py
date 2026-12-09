@@ -2,6 +2,7 @@
 
 import os
 import re
+from typing import Literal
 from urllib.parse import urlparse
 from uuid import UUID
 
@@ -12,7 +13,7 @@ from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from . import coaching
-from .schemas import ChecklistItem
+from .schemas import ChecklistItem, Icon
 
 
 class NewTask(BaseModel):
@@ -344,16 +345,17 @@ async def update_project(
     color: str | None = None,
     space: str | None = None,
     kind: str | None = None,
+    icon: Icon | Literal[""] | None = None,
     outcome: str | None = None,
     why: str | None = None,
     state: str | None = None,
 ) -> dict:
-    """Rename a project or list, change its color (six-digit hexadecimal including #), move it and its tasks to the 'work' or 'personal' space, or turn it into a list or a project (kind 'list' or 'project'). For a goal: outcome (what is true when it is done), why (one line) and state (active, someday or dropped); giving an outcome makes a project a goal. Pass an empty string to clear outcome or why."""
+    """Rename a project or list, change its color (six-digit hexadecimal including #) or icon (an empty string clears it, so a project shows # and a list its progress pie), move it and its tasks to the 'work' or 'personal' space, or turn it into a list or a project (kind 'list' or 'project'). For a goal: outcome (what is true when it is done), why (one line) and state (active, someday or dropped); giving an outcome makes a project a goal. Pass an empty string to clear outcome or why."""
     fields = {"name": name, "color": color, "space": space, "kind": kind, "state": state}
     changes = {k: v for k, v in fields.items() if v is not None}
-    changes.update({k: v or None for k, v in {"outcome": outcome, "why": why}.items() if v is not None})
+    changes.update({k: v or None for k, v in {"icon": icon, "outcome": outcome, "why": why}.items() if v is not None})
     if not changes:
-        raise ValueError("Give a name, a color, a space, a kind, an outcome, a why or a state")
+        raise ValueError("Give a name, a color, an icon, a space, a kind, an outcome, a why or a state")
     return await call(ctx, project_path(project_id), "PATCH", changes)
 
 
@@ -578,9 +580,12 @@ async def create_project(
     space: str = "personal",
     id: str | None = None,
     kind: str = "project",
+    icon: Icon | None = None,
 ) -> dict:
-    """Create a project, or a list with kind='list' (packing, meeting prep, gifts: lists have their own section in the apps and keep checked items in view), in the 'work' or 'personal' space. Color must be a six-digit hexadecimal color including #. To make a retry safe, give id, a UUID you choose: repeating the call with the same id returns the project created the first time."""
+    """Create a project, or a list with kind='list' (packing, meeting prep, gifts: lists have their own section in the apps and keep checked items in view), in the 'work' or 'personal' space. Color must be a six-digit hexadecimal color including #. icon is shown in place of the # or the list's progress pie. To make a retry safe, give id, a UUID you choose: repeating the call with the same id returns the project created the first time."""
     body = {**chosen_id(id), "name": name, "color": color, "space": space, "kind": kind}
+    if icon:
+        body["icon"] = icon
     return await call(ctx, "/projects", "POST", body)
 
 

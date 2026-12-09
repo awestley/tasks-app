@@ -191,6 +191,52 @@ def test_server_list_is_validated(monkeypatch):
         agent.configured_servers()
 
 
+def test_flesh_out_changes_only_its_own_task(harness):
+    task, other = make(harness.client), make(harness.client)
+    harness.tasks.tools += [
+        tool("link_item"),
+        tool("create_tasks"),
+        tool("reopen_task"),
+        tool("propose_plan"),
+        tool("list_tasks", read_only=True),
+    ]
+    run = wait(harness.client, harness.client.post(f"/api/v1/tasks/{task['id']}/agent-runs", json={}).json()["id"])
+    assert run["status"] == "done"
+    tools = {t.name: t for t in harness.state.request["tools"]}
+    # Of this app's tools that change something, only those for the task itself are offered, even unblocked.
+    assert sorted(tools) == ["get_task", "link_item", "list_tasks", "search_notes", "update_task"]
+
+    async def attempt(name, arguments):
+        try:
+            await tools[name].call(arguments)
+        except agent.ToolError as error:
+            return str(error)
+
+    assert task["id"] in asyncio.run(attempt("update_task", {"task_id": other["id"], "version": 1, "changes": {}}))
+    assert asyncio.run(attempt("link_item", {"project_id": "p1", "ref": "pc://notes/note/n1"}))
+    assert (
+        asyncio.run(attempt("update_task", {"task_id": "pc://tasks/task/" + task["id"].upper(), "version": 1})) is None
+    )
+    for changes, undo in (({"completed": True}, False), ({"project_id": "p1"}, False), ({}, True)):
+        arguments = {"task_id": task["id"], "version": 1, "changes": changes, "undo": undo}
+        assert "does not complete" in asyncio.run(attempt("update_task", arguments))
+    assert [name for name, _ in harness.tasks.calls] == ["update_task"]
+
+
+def test_server_tokens_come_from_the_environment_or_the_env_file(tmp_path, monkeypatch):
+    env_file = tmp_path / ".env"
+    env_file.write_text("NOTEBOOK_TOKEN=from-file\n")
+    monkeypatch.setitem(settings.model_config, "env_file", str(env_file))
+    monkeypatch.delenv("NOTEBOOK_TOKEN", raising=False)
+    assert agent.server_token("NOTEBOOK_TOKEN") == "from-file"
+    assert agent.server_token("MISSING_TOKEN") == ""
+    monkeypatch.setenv("NOTEBOOK_TOKEN", "from-env")
+    assert agent.server_token("NOTEBOOK_TOKEN") == "from-env"
+    monkeypatch.setitem(settings.model_config, "env_file", None)
+    monkeypatch.delenv("NOTEBOOK_TOKEN")
+    assert agent.server_token("NOTEBOOK_TOKEN") == ""
+
+
 # The Stuck action: read-only runs that end with a proposal the user accepts, edits or rejects.
 
 

@@ -25,6 +25,8 @@ struct Project: Codable, Identifiable, Hashable {
     var final_task_id: String? = nil
     /// The one startable step Today shows.
     var next_task_id: String? = nil
+    /// A key from `ProjectIcon.all`, or nil for the default mark: # for a project, the pie for a list. Older servers leave it out.
+    var icon: String? = nil
     var inSpace: Space { Space(rawValue: space ?? "") ?? .personal }
     /// Lists keep checked items in view and show their progress as a pie.
     var isList: Bool { kind == "list" }
@@ -37,6 +39,77 @@ struct Project: Codable, Identifiable, Hashable {
     var isActiveGoal: Bool { isGoal && state == "active" }
     var outcomeLine: String? { outcome.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } }
     var whyLine: String? { why.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } }
+    /// The SF Symbol of the chosen icon, or nil for the default mark and for keys this version does not know.
+    var symbol: String? { icon.flatMap { ProjectIcon.byKey[$0]?.symbol } }
+}
+/// An icon a project or list can show in place of its default mark. The keys, order and labels match the web app and the API.
+struct ProjectIcon: Identifiable, Hashable {
+    let key: String
+    let symbol: String
+    let label: String
+    var id: String { key }
+    static let all: [ProjectIcon] = [
+        ProjectIcon(key: "home", symbol: "house", label: "Home"),
+        ProjectIcon(key: "briefcase", symbol: "briefcase", label: "Briefcase"),
+        ProjectIcon(key: "building", symbol: "building.2", label: "Building"),
+        ProjectIcon(key: "cart", symbol: "cart", label: "Cart"),
+        ProjectIcon(key: "bag", symbol: "bag", label: "Bag"),
+        ProjectIcon(key: "gift", symbol: "gift", label: "Gift"),
+        ProjectIcon(key: "package", symbol: "shippingbox", label: "Package"),
+        ProjectIcon(key: "plane", symbol: "airplane", label: "Plane"),
+        ProjectIcon(key: "suitcase", symbol: "suitcase", label: "Suitcase"),
+        ProjectIcon(key: "car", symbol: "car", label: "Car"),
+        ProjectIcon(key: "bike", symbol: "bicycle", label: "Bike"),
+        ProjectIcon(key: "map", symbol: "map", label: "Map"),
+        ProjectIcon(key: "globe", symbol: "globe", label: "Globe"),
+        ProjectIcon(key: "tent", symbol: "tent", label: "Tent"),
+        ProjectIcon(key: "book", symbol: "book", label: "Book"),
+        ProjectIcon(key: "graduation", symbol: "graduationcap", label: "Graduation cap"),
+        ProjectIcon(key: "lightbulb", symbol: "lightbulb", label: "Light bulb"),
+        ProjectIcon(key: "brain", symbol: "brain", label: "Brain"),
+        ProjectIcon(key: "heart", symbol: "heart", label: "Heart"),
+        ProjectIcon(key: "health", symbol: "stethoscope", label: "Stethoscope"),
+        ProjectIcon(key: "dumbbell", symbol: "dumbbell", label: "Dumbbell"),
+        ProjectIcon(key: "utensils", symbol: "fork.knife", label: "Fork and knife"),
+        ProjectIcon(key: "coffee", symbol: "cup.and.saucer", label: "Coffee"),
+        ProjectIcon(key: "dollar", symbol: "dollarsign", label: "Dollar"),
+        ProjectIcon(key: "card", symbol: "creditcard", label: "Card"),
+        ProjectIcon(key: "chart", symbol: "chart.line.uptrend.xyaxis", label: "Chart"),
+        ProjectIcon(key: "code", symbol: "chevron.left.forwardslash.chevron.right", label: "Code"),
+        ProjectIcon(key: "laptop", symbol: "laptopcomputer", label: "Laptop"),
+        ProjectIcon(key: "phone", symbol: "phone", label: "Phone"),
+        ProjectIcon(key: "mail", symbol: "envelope", label: "Mail"),
+        ProjectIcon(key: "calendar", symbol: "calendar", label: "Calendar"),
+        ProjectIcon(key: "users", symbol: "person.2", label: "People"),
+        ProjectIcon(key: "user", symbol: "person", label: "Person"),
+        ProjectIcon(key: "paw", symbol: "pawprint", label: "Paw"),
+        ProjectIcon(key: "leaf", symbol: "leaf", label: "Leaf"),
+        ProjectIcon(key: "tree", symbol: "tree", label: "Tree"),
+        ProjectIcon(key: "sun", symbol: "sun.max", label: "Sun"),
+        ProjectIcon(key: "moon", symbol: "moon", label: "Moon"),
+        ProjectIcon(key: "wrench", symbol: "wrench.and.screwdriver", label: "Tools"),
+        ProjectIcon(key: "hammer", symbol: "hammer", label: "Hammer"),
+        ProjectIcon(key: "paint", symbol: "paintbrush", label: "Brush"),
+        ProjectIcon(key: "music", symbol: "music.note", label: "Music"),
+        ProjectIcon(key: "camera", symbol: "camera", label: "Camera"),
+        ProjectIcon(key: "film", symbol: "film", label: "Film"),
+        ProjectIcon(key: "game", symbol: "gamecontroller", label: "Game controller"),
+        ProjectIcon(key: "star", symbol: "star", label: "Star"),
+        ProjectIcon(key: "flag", symbol: "flag", label: "Flag"),
+        ProjectIcon(key: "target", symbol: "target", label: "Target"),
+        ProjectIcon(key: "trophy", symbol: "trophy", label: "Trophy"),
+        ProjectIcon(key: "bell", symbol: "bell", label: "Bell"),
+        ProjectIcon(key: "file", symbol: "doc.text", label: "Document"),
+        ProjectIcon(key: "folder", symbol: "folder", label: "Folder"),
+        ProjectIcon(key: "archive", symbol: "archivebox", label: "Archive"),
+        ProjectIcon(key: "clipboard", symbol: "list.clipboard", label: "Clipboard"),
+        ProjectIcon(key: "checklist", symbol: "checklist", label: "Checklist"),
+        ProjectIcon(key: "sparkles", symbol: "sparkles", label: "Sparkles"),
+        ProjectIcon(key: "bolt", symbol: "bolt", label: "Bolt"),
+        ProjectIcon(key: "shield", symbol: "shield", label: "Shield"),
+        ProjectIcon(key: "key", symbol: "key", label: "Key"),
+    ]
+    static let byKey: [String: ProjectIcon] = Dictionary(all.map { ($0.key, $0) }) { first, _ in first }
 }
 /// Groups the tasks of a project or list, such as Clothes in a packing list.
 struct Heading: Codable, Identifiable, Hashable {
@@ -301,6 +374,11 @@ struct StuckProposal: Codable, Hashable {
     var draft: String?
     var minutes: Int?
     var cue: String?
+}
+/// Where a pc:// reference opens, from GET /api/v1/open.
+struct OpenTarget: Codable {
+    let ref: String
+    let url: String
 }
 /// A task or project points at an item in another app (a pc:// reference) or a web page.
 struct ItemLink: Codable, Identifiable, Hashable {

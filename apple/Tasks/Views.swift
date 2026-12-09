@@ -649,9 +649,9 @@ struct WorkspaceView: View {
     }
     @ViewBuilder var projectOptions: some View {
         Label("Inbox", systemImage: "tray").tag(Optional(""))
-        ForEach(store.plainProjects) { project in Text("# " + project.name).tag(Optional(project.id)) }
+        ForEach(store.plainProjects) { project in ProjectMenuLabel(project: project).tag(Optional(project.id)) }
         if !store.lists.isEmpty {
-            Section("Lists") { ForEach(store.lists) { list in Text(list.name).tag(Optional(list.id)) } }
+            Section("Lists") { ForEach(store.lists) { list in ProjectMenuLabel(project: list).tag(Optional(list.id)) } }
         }
     }
     /// Right-click and long-press actions for several selected tasks.
@@ -741,7 +741,7 @@ struct WorkspaceView: View {
                 }
                 Section("My projects") {
                     ForEach(store.plainProjects) { project in
-                        Label { Text(project.name) } icon: { Image(systemName: "number").foregroundStyle(Color(hex: project.color)) }
+                        Label { Text(project.name) } icon: { ProjectMark(project: project) }
                             .tag(project.id)
                             .badge(openCount(project.id))
                             .contextMenu { projectMenu(project) }
@@ -751,7 +751,7 @@ struct WorkspaceView: View {
                 Section("Lists") {
                     ForEach(store.lists) { list in
                         let progress = store.progress(for: list)
-                        Label { Text(list.name) } icon: { ListProgressIcon(done: progress.done, total: progress.total, color: Color(hex: list.color)) }
+                        Label { Text(list.name) } icon: { ProjectMark(project: list) }
                             .tag(list.id)
                             .badge(progress.total - progress.done)
                             .contextMenu { projectMenu(list) }
@@ -1104,11 +1104,21 @@ struct WorkspaceView: View {
                                 .accessibilityIdentifier("project-deep-think")
                         }
                     }
-                    // A list's page shows its progress beside the title.
-                    if let list = groupedProject, list.isList {
+                    // A list's page shows its progress beside the title, and a chosen icon shows there too.
+                    if let project = groupedProject, project.isList || project.symbol != nil {
                         ToolbarItem(placement: .navigation) {
-                            let progress = store.progress(for: list)
-                            ListProgressIcon(done: progress.done, total: progress.total, color: Color(hex: list.color), size: 18)
+                            HStack(spacing: 8) {
+                                ProjectMark(project: project, size: 18)
+                                // A list with an icon keeps its progress beside it.
+                                if project.isList && project.symbol != nil {
+                                    let progress = store.progress(for: project)
+                                    ListProgressIcon(done: progress.done, total: progress.total, color: Color(hex: project.color), size: 14)
+                                }
+                            }
+                            #if os(iOS)
+                            // Room from the edge of the toolbar's capsule, as its buttons have.
+                            .padding(.horizontal, 6)
+                            #endif
                         }
                     }
                 }
@@ -1201,7 +1211,11 @@ struct WorkspaceView: View {
                 let value = store.progress(for: list)
                 return (value.done, value.total, Color(hex: list.color))
             }
-            ListHeader(title: title, count: headerCount, progress: progress)
+            let icon = groupedProject.flatMap { project -> (symbol: String, color: Color)? in
+                guard let symbol = project.symbol else { return nil }
+                return (symbol, Color(hex: project.color))
+            }
+            ListHeader(title: title, count: headerCount, progress: progress, icon: icon)
         }
     }
     /// The strip above the title: the sidebar button when the sidebar is hidden, and the page's actions.
@@ -1296,7 +1310,7 @@ struct WorkspaceView: View {
                     if projectsExpanded {
                         ForEach(store.plainProjects) { project in
                             SidebarRow(title: project.name, count: openCount(project.id), selected: selection == project.id, icon: {
-                                Text("#").font(.system(size: 16, weight: .medium)).foregroundStyle(Color(hex: project.color))
+                                ProjectMark(project: project, size: 15)
                             }) { select(project.id) }
                                 .contextMenu { projectMenu(project) }
                         }
@@ -1310,7 +1324,7 @@ struct WorkspaceView: View {
                         ForEach(store.lists) { list in
                             let progress = store.progress(for: list)
                             SidebarRow(title: list.name, count: progress.total - progress.done, selected: selection == list.id, icon: {
-                                ListProgressIcon(done: progress.done, total: progress.total, color: Color(hex: list.color), size: 15)
+                                ProjectMark(project: list, size: 15)
                             }) { select(list.id) }
                                 .contextMenu { projectMenu(list) }
                         }
@@ -1403,6 +1417,13 @@ struct WorkspaceView: View {
             guard !store.allTasks.isEmpty else { return }
             if let list = WindowSnapshot.openList { select(list) }
             if WindowSnapshot.hidesSidebar { sidebarShown = false }
+            if let key = WindowSnapshot.editProject {
+                if key == "new" || key == "new-list" {
+                    projectEditor = ProjectEditorSelection(project: nil, kind: key == "new" ? "project" : "list")
+                } else if let project = store.allProjects.first(where: { $0.id == key || $0.name == key }) {
+                    projectEditor = ProjectEditorSelection(project: project)
+                }
+            }
             guard let directory = WindowSnapshot.directory else { return }
             try? await Task.sleep(for: .seconds(2))
             DeepThinkStub.snapshot(to: directory)
@@ -1737,9 +1758,9 @@ struct TaskMenu: View {
             Task { await store.update(task, ["project_id": value.isEmpty ? NSNull() : value]) }
         })) {
             Label("Inbox", systemImage: "tray").tag("")
-            ForEach(store.plainProjects) { project in Text("# " + project.name).tag(project.id) }
+            ForEach(store.plainProjects) { project in ProjectMenuLabel(project: project).tag(project.id) }
             if !store.lists.isEmpty {
-                Section("Lists") { ForEach(store.lists) { list in Text(list.name).tag(list.id) } }
+                Section("Lists") { ForEach(store.lists) { list in ProjectMenuLabel(project: list).tag(list.id) } }
             }
         } label: { Label("Move to", systemImage: "folder") }.pickerStyle(.menu)
         Button { Task { await store.update(task, ["space": store.space.other.rawValue, "project_id": NSNull()]) } } label: {
@@ -1767,6 +1788,8 @@ struct ProjectEditorView: View {
     var newKind = "project"
     @State private var name = ""
     @State private var color = "#2563eb"
+    /// A key from `ProjectIcon.all`, or nil for the default mark.
+    @State private var icon: String?
     @State private var space = Space.personal
     @State private var kind = "project"
     /// Deep think: "" for a plain project, or active, someday or dropped.
@@ -1800,10 +1823,9 @@ struct ProjectEditorView: View {
                     Text("Project").tag("project")
                     Text("List").tag("list")
                 }.pickerStyle(.segmented)
-                Picker("Color", selection: $color) {
-                    ForEach(["#2563eb", "#9eafa0", "#ceae7b", "#c98277", "#7babc1"], id: \.self) { value in
-                        Label(value, systemImage: "circle.fill").foregroundStyle(Color(hex: value)).tag(value)
-                    }
+                LabeledContent("Color") { ProjectColorSwatches(color: $color, original: project?.color) }
+                Section("Icon") {
+                    ProjectIconPicker(icon: $icon, color: Color(hex: color), isList: kind == "list")
                 }
                 if kind == "project" {
                     Section("Goal") {
@@ -1833,15 +1855,19 @@ struct ProjectEditorView: View {
                         Button("Save \(noun)") { Task { await store.perform {
                             var fields: [String: Any] = ["name": name, "color": color, "space": space.rawValue, "kind": kind]
                             fields.merge(goalChanges) { $1 }
+                            // Sent when chosen or changed; null clears it, so the default mark shows again.
+                            if icon != project?.icon { fields["icon"] = icon ?? NSNull() }
                             let _: Project = try await store.api.request(project.map { "/api/v1/projects/\($0.id)" } ?? "/api/v1/projects", method: project == nil ? "POST" : "PATCH", body: API.body(fields))
                             try await store.refresh(); dismiss()
                         } } }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || store.busy)
                     }
                 }
-        }.frame(idealWidth: 450, idealHeight: 340)
+        }.frame(idealWidth: 450, idealHeight: 600)
             .tasksErrorAlert()
             .onAppear {
                 name = project?.name ?? ""; color = project?.color ?? "#2563eb"; space = project?.inSpace ?? store.space
+                // An icon this version does not know marks no cell, and is kept unless another is chosen.
+                icon = project?.icon
                 kind = project.map { $0.isList ? "list" : "project" } ?? newKind
                 goalState = project?.state ?? ""; outcome = project?.outcome ?? ""; why = project?.why ?? ""
             }
@@ -2161,6 +2187,136 @@ struct LinksSection: View {
     }
 }
 
+/// A project's or list's mark: its chosen icon in its color, else # for a project or the progress pie for a list.
+struct ProjectMark: View {
+    @EnvironmentObject var store: Store
+    let project: Project
+    /// The box the mark is drawn in, which is also the pie's diameter. Nil follows the surrounding font, with a 14 point pie.
+    var size: CGFloat? = nil
+    /// Nil keeps the surrounding font's weight.
+    var weight: Font.Weight? = .medium
+    /// False draws a list without an icon as a bullet rather than its pie, for quiet places such as task rows.
+    var pie = true
+    var color: Color { Color(hex: project.color) }
+    var body: some View {
+        if let symbol = project.symbol {
+            if let size {
+                Image(systemName: symbol).font(.system(size: size * 0.9, weight: weight ?? .medium)).foregroundStyle(color)
+                    .frame(width: size, height: size)
+            } else {
+                Image(systemName: symbol).fontWeight(weight).foregroundStyle(color)
+            }
+        } else if project.isList && pie {
+            let progress = store.progress(for: project)
+            ListProgressIcon(done: progress.done, total: progress.total, color: color, size: size ?? 14)
+        } else if project.isList {
+            if let size {
+                Image(systemName: "list.bullet").font(.system(size: size * 0.9, weight: weight ?? .medium)).foregroundStyle(color)
+                    .frame(width: size, height: size)
+            } else {
+                Image(systemName: "list.bullet").fontWeight(weight).foregroundStyle(color)
+            }
+        } else if let size {
+            Text("#").font(.system(size: size + 1, weight: weight ?? .medium)).foregroundStyle(color)
+                .frame(width: size, height: size)
+        } else {
+            // A symbol rather than text, so a list row's icon slot sizes it like the chosen icons beside it.
+            Image(systemName: "number").fontWeight(weight).foregroundStyle(color)
+        }
+    }
+}
+/// A project or list in a menu or picker: its icon when it has one, else "# Name" for a project and the name for a list.
+struct ProjectMenuLabel: View {
+    let project: Project
+    var body: some View {
+        if let symbol = project.symbol {
+            Label(project.name, systemImage: symbol)
+        } else if project.isList {
+            Text(project.name)
+        } else {
+            Text("# " + project.name)
+        }
+    }
+}
+/// The icon choice in the project editor: Default, then every icon, drawn in the chosen color.
+struct ProjectIconPicker: View {
+    @Binding var icon: String?
+    let color: Color
+    let isList: Bool
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 34, maximum: 44), spacing: 6)], spacing: 6) {
+            ProjectIconCell(label: "Default", identifier: "project-icon-default", selected: icon == nil, color: color, mark: {
+                if isList {
+                    Circle().strokeBorder(color, lineWidth: 1.6).frame(width: 16, height: 16)
+                } else {
+                    Image(systemName: "number").font(.system(size: 16, weight: .medium)).foregroundStyle(color)
+                }
+            }) { icon = nil }
+            ForEach(ProjectIcon.all) { option in
+                ProjectIconCell(label: option.label, identifier: "project-icon-" + option.key, selected: icon == option.key, color: color, mark: {
+                    Image(systemName: option.symbol).font(.system(size: 16, weight: .medium)).foregroundStyle(color)
+                }) { icon = option.key }
+            }
+        }
+        .padding(.vertical, 4)
+        .animation(.easeOut(duration: 0.12), value: icon)
+    }
+}
+/// One choice in the icon grid: a soft fill of the color and a ring when chosen, a quiet fill under the pointer.
+struct ProjectIconCell<Mark: View>: View {
+    let label: String
+    let identifier: String
+    let selected: Bool
+    let color: Color
+    @ViewBuilder let mark: () -> Mark
+    let action: () -> Void
+    @State private var hovering = false
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Clean.radiusMD, style: .continuous)
+        Button(action: action) {
+            mark()
+                .frame(maxWidth: .infinity)
+                .frame(height: 34)
+                .background(selected ? color.opacity(0.14) : hovering ? Clean.hover : Color.clear, in: shape)
+                .overlay(shape.strokeBorder(selected ? color : Color.clear, lineWidth: 1.5))
+                .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(label)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier(identifier)
+    }
+}
+/// The color choice in the project editor: a row of swatches, the chosen one ringed.
+struct ProjectColorSwatches: View {
+    @Binding var color: String
+    /// The saved color. One set elsewhere, such as on the web, shows first so it can be kept.
+    var original: String? = nil
+    static let colors = [("#2563eb", "Blue"), ("#9eafa0", "Sage"), ("#ceae7b", "Sand"), ("#c98277", "Clay"), ("#7babc1", "Sky")]
+    var choices: [(String, String)] {
+        guard let saved = original?.lowercased(), !Self.colors.contains(where: { $0.0 == saved }) else { return Self.colors }
+        return [(saved, "Current color")] + Self.colors
+    }
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(choices, id: \.0) { value, name in
+                let selected = color.lowercased() == value
+                Button { color = value } label: {
+                    Circle().fill(Color(hex: value)).frame(width: 18, height: 18)
+                        .padding(3)
+                        .overlay(Circle().strokeBorder(selected ? Color(hex: value) : Color.clear, lineWidth: 1.5))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help(name)
+                .accessibilityLabel(name)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+    }
+}
 /// A list's progress: a circle in the list's color, filled like a pie as its items are checked.
 struct ListProgressIcon: View {
     let done: Int

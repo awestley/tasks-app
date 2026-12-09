@@ -14,7 +14,7 @@ import {
   type Conversation,
   type PlanDraft,
   type PlanItem,
-} from "../../src/deepthink.ts";
+} from "../../src/deepThinkApi.ts";
 
 let n = 0;
 const item = (fields: Partial<PlanItem> = {}): PlanItem => ({

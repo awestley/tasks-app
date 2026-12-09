@@ -464,7 +464,8 @@ private struct DraftRow: View {
         if let recurrence = draft.recurrence, draft.due_date != nil { result.append(("repeat", recurrence.capitalized, Clean.textSecondary)) }
         if draft.reminder_minutes != nil, draft.due_time != nil { result.append(("bell", draft.reminder_minutes == 0 ? "At time" : "\(draft.reminder_minutes ?? 0) min before", Clean.textSecondary)) }
         if draft.priority < 4 { result.append(("flag.fill", "P\(draft.priority)", Clean.priority(draft.priority))) }
-        result.append(("number", projects.first(where: { $0.id == draft.project_id })?.name ?? "Inbox", Clean.textSecondary))
+        let project = projects.first(where: { $0.id == draft.project_id })
+        result.append((project?.symbol ?? "number", project?.name ?? "Inbox", Clean.textSecondary))
         for label in draft.labels { result.append(("tag", label, Clean.textSecondary)) }
         if !draft.checklist.isEmpty { result.append(("checklist", "\(draft.checklist.count)", Clean.textSecondary)) }
         return result

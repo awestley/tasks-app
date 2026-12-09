@@ -45,7 +45,7 @@ import {
   type PlanDraft,
   type PlanItem,
   type ThinkTarget,
-} from "./deepthink";
+} from "./deepThinkApi";
 import * as S from "./store";
 import { recordingName, recordingType, voiceError } from "./voice";
 

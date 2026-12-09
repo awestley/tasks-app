@@ -129,10 +129,17 @@ struct ListHeader: View {
     var detail: String? = nil
     var count: Int? = nil
     var progress: (done: Int, total: Int, color: Color)? = nil
+    /// A chosen icon, shown by the title. A list with one shows its pie on the line under it instead.
+    var icon: (symbol: String, color: Color)? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                if let progress { ListProgressIcon(done: progress.done, total: progress.total, color: progress.color, size: 22) }
+                if let icon {
+                    Image(systemName: icon.symbol).font(.system(size: 20, weight: .medium)).foregroundStyle(icon.color)
+                        .frame(width: 26, height: 26)
+                } else if let progress {
+                    ListProgressIcon(done: progress.done, total: progress.total, color: progress.color, size: 22)
+                }
                 Text(title).font(.system(size: 26, weight: .bold)).foregroundStyle(Clean.text)
                     .lineLimit(2)
                     .accessibilityAddTraits(.isHeader)
@@ -140,7 +147,15 @@ struct ListHeader: View {
             if count != nil || detail != nil {
                 HStack(spacing: 6) {
                     if let count {
-                        Label(count == 1 ? "1 task" : "\(count) tasks", systemImage: "checkmark.circle")
+                        if icon != nil, let progress {
+                            Label {
+                                Text(count == 1 ? "1 task" : "\(count) tasks")
+                            } icon: {
+                                ListProgressIcon(done: progress.done, total: progress.total, color: progress.color, size: 12)
+                            }
+                        } else {
+                            Label(count == 1 ? "1 task" : "\(count) tasks", systemImage: "checkmark.circle")
+                        }
                     }
                     if count != nil && detail != nil { Text("·").accessibilityHidden(true) }
                     if let detail { Text(detail) }
@@ -224,11 +239,7 @@ struct ProjectTag: View {
         HStack(spacing: 4) {
             Text(project?.name ?? "Inbox").lineLimit(1)
             if let project {
-                if project.isList {
-                    Image(systemName: "list.bullet").foregroundStyle(Color(hex: project.color))
-                } else {
-                    Text("#").fontWeight(.semibold).foregroundStyle(Color(hex: project.color))
-                }
+                ProjectMark(project: project, weight: .semibold, pie: false)
             } else {
                 Image(systemName: "tray").foregroundStyle(Clean.blue)
             }
@@ -416,7 +427,8 @@ struct MacTaskRowChrome<Actions: View>: ViewModifier {
     }
 }
 
-/// Launch arguments for screenshots of the main window: -open-list today, -sidebar hidden, -snapshot-dir <dir>, -snapshot-quit.
+/// Launch arguments for screenshots of the main window: -open-list today, -sidebar hidden, -edit-project <id or name>,
+/// -snapshot-dir <dir>, -snapshot-quit.
 enum WindowSnapshot {
     static func argument(_ name: String) -> String? {
         let arguments = ProcessInfo.processInfo.arguments
@@ -426,6 +438,8 @@ enum WindowSnapshot {
     static var openList: String? { argument("-open-list") }
     /// -sidebar hidden starts with the sidebar closed, to check the top bar on its own.
     static var hidesSidebar: Bool { argument("-sidebar") == "hidden" }
+    /// -edit-project opens the editor of a project or list, by id or name, or of a new one with "new" or "new-list".
+    static var editProject: String? { argument("-edit-project") }
     /// Snapshots run here only when no deep think conversation is opened at launch, which takes its own.
     static var directory: String? { argument("-deep-think-open") == nil ? argument("-snapshot-dir") : nil }
     static var quits: Bool { ProcessInfo.processInfo.arguments.contains("-snapshot-quit") }

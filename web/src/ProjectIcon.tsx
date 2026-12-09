@@ -1,8 +1,10 @@
-// A project's mark: # in its color, or for a list a pie that fills as its items are checked.
+// A project's mark: its chosen icon, else # in its color, or for a list a pie that fills as its
+// items are checked.
 import { useMemo } from "react";
 import { kindOf, type Project } from "./api";
 import type { MenuEntry, MenuItem } from "./ContextMenu";
 import { progressOf, wedgePath } from "./headings";
+import { projectIconFor } from "./projectIcons";
 import { useStore } from "./store";
 
 /** Circle outline in the list's color with a filled wedge for done of total. */
@@ -56,13 +58,28 @@ export function ListPie({
   return <Pie color={project.color} done={done} total={total} size={size} />;
 }
 
+/** True when a list shows a chosen icon, so its pie has to appear somewhere else. */
+export const listHidesPie = (project: Project) =>
+  kindOf(project) === "list" && !!projectIconFor(project.icon);
+
 export function ProjectIcon({
   project,
-  size,
+  size = 14,
 }: {
   project: Project;
   size?: number;
 }) {
+  const choice = projectIconFor(project.icon);
+  if (choice)
+    return (
+      <span className="project-hash is-icon" style={{ color: project.color }}>
+        <choice.Icon
+          size={size}
+          strokeWidth={size <= 16 ? 2 : 1.9}
+          aria-hidden
+        />
+      </span>
+    );
   return kindOf(project) === "list" ? (
     <span className="project-hash is-pie">
       <ListPie project={project} size={size} />

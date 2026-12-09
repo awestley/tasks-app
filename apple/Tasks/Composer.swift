@@ -350,9 +350,9 @@ struct TaskComposerView: View {
             Menu {
                 Picker("Project", selection: Binding(get: { projectID ?? "" }, set: { projectOverride = .some($0.isEmpty ? nil : $0) })) {
                     Label("Inbox", systemImage: "tray").tag("")
-                    ForEach(store.plainProjects) { project in Text("# " + project.name).tag(project.id) }
+                    ForEach(store.plainProjects) { project in ProjectMenuLabel(project: project).tag(project.id) }
                     if !store.lists.isEmpty {
-                        Section("Lists") { ForEach(store.lists) { list in Text(list.name).tag(list.id) } }
+                        Section("Lists") { ForEach(store.lists) { list in ProjectMenuLabel(project: list).tag(list.id) } }
                     }
                 }.pickerStyle(.inline)
             } label: {
