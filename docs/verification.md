@@ -488,3 +488,13 @@ The Mac and iPhone project editor offered 5 muted colors while the web offered 1
 - macOS and iOS Simulator Debug builds. Against a temporary backend, the Mac editor was shot in light and dark for an orange project with the hammer icon and for a project with a custom color (#8b5a2b), which shows "Current color" first and ringed.
 
 Not verified here: the iPhone editor, which waits for simulator access.
+
+## Ad Hoc install from Safari, December 9, 2026
+
+`scripts/apple-release.sh adhoc` exports the iPhone app Ad Hoc and `scripts/publish_adhoc.py` uploads it with an `itms-services` install page to the app's Space, so a registered iPhone installs from Safari without TestFlight. The page sits under a folder nobody can guess, because the build lists device UDIDs, and always offers the newest build.
+
+- Built v0.6.1 (259) from the tag. The app and its notification extension carry "iOS Team Ad Hoc Provisioning Profile" profiles that list the registered iPhone and Mac. The app keeps Sign in with Apple and `aps-environment` production.
+- The ipa, both manifests and both pages answer 200 over HTTPS with the right content types. The stable page and manifest are `no-cache`. Listing the bucket anonymously answers 403.
+- Ruff check and format on the new script.
+
+Not verified: installing from the page on the iPhone, or push on the installed build.
