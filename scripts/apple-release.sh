@@ -5,6 +5,8 @@
 #   scripts/apple-release.sh ios   # archive the iPhone app and upload it to TestFlight
 #   scripts/apple-release.sh mac   # a Developer ID signed Tasks.app and zip in apple/build.noindex/release
 #   scripts/apple-release.sh all   # both
+#   scripts/apple-release.sh adhoc # an Ad Hoc iPhone build, uploaded to the Space
+#                                  # with a Safari install page (no TestFlight)
 #
 # Signing is automatic (-allowProvisioningUpdates): Xcode registers the bundle
 # ids and makes the certificates and profiles it needs. It signs in with an
@@ -22,6 +24,8 @@
 #   NOTARY_PROFILE     a notarytool keychain profile, used when there is no API
 #                      key. With either, the Mac app is notarized and stapled,
 #                      so it opens on other Macs without a Gatekeeper warning.
+#   SPACES_*           the Space adhoc uploads to; scripts/publish_adhoc.py reads
+#                      them from ~/.config/tasks/do-app.yaml unless set.
 # The version is MARKETING_VERSION in apple/project.yml. The build number is
 # the commit count of HEAD, so a later commit always uploads a higher one.
 set -euo pipefail
@@ -29,8 +33,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 what=${1:-}
 case "$what" in
-    ios | mac | all) ;;
-    *) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    ios | mac | all | adhoc) ;;
+    *) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
 
 if [[ -f $HOME/.appstoreconnect/tasks.env ]]; then
@@ -78,9 +82,10 @@ export_options() { # method, destination
 <key>destination</key><string>$2</string>
 <key>teamID</key><string>$team</string>
 <key>signingStyle</key><string>automatic</string>
-<key>manageAppVersionAndBuildNumber</key><false/>
-<key>testFlightInternalTestingOnly</key><false/>
-<key>uploadSymbols</key><true/>
+$(if [[ $1 == app-store-connect ]]; then
+        printf '%s\n' '<key>manageAppVersionAndBuildNumber</key><false/>' \
+            '<key>testFlightInternalTestingOnly</key><false/>' '<key>uploadSymbols</key><true/>'
+    fi)
 </dict></plist>
 PLIST
 }
@@ -93,6 +98,20 @@ if [[ $what == ios || $what == all ]]; then
         -exportPath "$out/ios" -allowProvisioningUpdates ${auth[@]+"${auth[@]}"} >"$out/upload-ios.log" 2>&1 \
         || { tail -40 "$out/upload-ios.log" >&2; exit 1; }
     echo "Uploaded $version ($build). It shows in TestFlight once App Store Connect has processed it."
+fi
+
+if [[ $what == adhoc ]]; then
+    # Ad Hoc ("release-testing"): installs from Safari on the team's registered
+    # devices, with no review. Register a new device on the developer site first.
+    archive Tasks-iOS 'generic/platform=iOS' "$out/Tasks-iOS.xcarchive"
+    export_options release-testing export >"$out/ExportOptions-adhoc.plist"
+    rm -rf "$out/adhoc"
+    xcodebuild -exportArchive -archivePath "$out/Tasks-iOS.xcarchive" -exportOptionsPlist "$out/ExportOptions-adhoc.plist" \
+        -exportPath "$out/adhoc" -allowProvisioningUpdates ${auth[@]+"${auth[@]}"} >"$out/export-adhoc.log" 2>&1 \
+        || { tail -40 "$out/export-adhoc.log" >&2; exit 1; }
+    ipa=$(find "$out/adhoc" -maxdepth 1 -name '*.ipa' | head -1)
+    [[ -n $ipa ]] || { echo "The export made no .ipa; see $out/export-adhoc.log" >&2; exit 1; }
+    api/.venv/bin/python scripts/publish_adhoc.py --ipa "$ipa" --version "$version" --build "$build" --bundle-id "$bundle.ios"
 fi
 
 if [[ $what == mac || $what == all ]]; then
