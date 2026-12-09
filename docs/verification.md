@@ -425,6 +425,14 @@ The add task sheet on Mac and iPhone was a stock settings form. It is now a comp
 
 Not verified: iPad, and Dynamic Type sizes other than the default.
 
+## Note links in task descriptions on Mac and iPhone, December 9, 2026
+
+Task descriptions on Mac and iPhone now show a Linked section under the description, like the web's (`Linked` in `web/src/pieces.tsx`). It finds `[[note:id|Title]]`, `[[task:id]]` and `[[project:id]]` links and `![[note:id]]` embeds with the same pattern and type owners as `findShortRefs`; other `[[wikilinks]]` stay plain text. Links show as accent-colored rows and embeds as cards. A note opens in Notebook in the browser at `NOTEBOOK_WEB_URL/#note/<id>`; the apps get that address from the new `GET /api/v1/open?ref=<pc:// ref>`, which returns `{ref, url}` from the same `url_for` that fills link addresses, and 404 with "No app is set up to open this link" when `NOTEBOOK_WEB_URL` is not set. A task link shows that task in the same view after saving the current one; a project link closes the task and shows the project, changing space first when the project is in the other one. Leaving a field now saves to the task the fields were loaded from, so switching tasks (Previous, Next or a link) never writes one task's text into another. A link without a label shows the task or project name, or `type/id` for a note.
+
+- API tests on SQLite (`tests/test_links.py`: open for a note, own task, unknown app, not a ref, and a note with no Notebook address); `ruff check` and `ruff format --check`; `docs/openapi.json` regenerated.
+- macOS and iOS Simulator builds in CI (`apple` job).
+
+Not verified: tapping a link in a running Mac or iPhone app, how the section looks in light and dark, embeds showing a live preview of the note (the web's `PcEmbed` card; the apps show the title and "Note" instead), and VoiceOver reading of the section.
 ## Flesh out kept to its own task, December 9, 2026
 
 A first attempt to run Flesh out against the real model on the owner's Mac (current `dev`, temporary database, port 8011) stopped before any run: the Mac's `api/.env` has no `ANTHROPIC_API_KEY`, so `GET /api/v1/agent` reported it unavailable. Reading the code for that run found two problems, fixed here:

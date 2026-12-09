@@ -127,6 +127,13 @@ class LinkOut(Model):
     created_at: datetime
 
 
+class OpenOut(Model):
+    """The web address that opens a reference, for apps that cannot open pc:// themselves."""
+
+    ref: str
+    url: str
+
+
 class ReferenceOut(Model):
     """A task or project that links to a given reference, in the shared resolve shape."""
 
