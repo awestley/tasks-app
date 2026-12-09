@@ -246,7 +246,7 @@ async def open_sessions(tasks_token: str):
                 session = await connect(stack, url, headers)
             except Exception as error:
                 if name == "tasks":
-                    raise
+                    raise OwnServerUnavailable from error
                 # An unreachable optional server should not stop the agent from working on the task.
                 log.warning("Agent could not reach MCP server %s: %s", name, type(root_cause(error)).__name__)
                 continue
@@ -261,6 +261,9 @@ async def connect(stack: AsyncExitStack, url: str, headers: dict) -> ClientSessi
     on initialize, and the real error comes out only when its task group closes. Closing it here turns that
     cancellation back into the error, so one unreachable server cannot cancel the whole run."""
     own = AsyncExitStack()
+    # Around everything else, so a failed connection is torn down at once: without it, closing waits on the
+    # client's goodbye request and on a hung read, each with a 5 minute timeout.
+    scope = own.enter_context(anyio.CancelScope())
     try:
         read, write, _ = await own.enter_async_context(streamablehttp_client(url, headers=headers))
         session = await own.enter_async_context(ClientSession(read, write))
@@ -270,9 +273,16 @@ async def connect(stack: AsyncExitStack, url: str, headers: dict) -> ClientSessi
             await session.initialize()
             session.listing = await session.list_tools()
     except BaseException:
-        # Raises the task group's real error, if it has one; otherwise the original error, a cancellation from
-        # outside included, goes on as it was.
-        await own.aclose()
+        scope.cancel()
+        try:
+            # Raises the task group's real error, if it has one; otherwise the original error goes on as it was.
+            await own.aclose()
+        except Exception:
+            task = asyncio.current_task()
+            if task is not None and task.cancelling():
+                # The run itself is being cancelled; that must not read as one server being skipped.
+                raise asyncio.CancelledError() from None
+            raise
         raise
     stack.push_async_exit(own)
     return session
@@ -442,7 +452,8 @@ async def execute(run_id: str):
             summary = "\n".join(block.text for block in final.content if getattr(block, "type", "") == "text").strip()
             if missing:
                 # Say so, or "no related notes" reads as if the notes were searched.
-                summary = (summary + "\n" if summary else "") + f"Could not reach {', '.join(missing)}."
+                lead = summary or (proposals[0]["hard_part"] if proposals else "")
+                summary = "\n".join(filter(None, [lead, f"Could not reach {', '.join(missing)}."]))
             if final.stop_reason == "refusal":
                 finish(db, run, "failed", actions, error="The model declined this request.")
             elif final.stop_reason == "tool_use" and not proposals:
@@ -471,7 +482,13 @@ def root_cause(error: BaseException) -> BaseException:
     return error
 
 
+class OwnServerUnavailable(Exception):
+    """This app's own MCP endpoint, which every run needs, could not be opened."""
+
+
 def explain(error: BaseException) -> str:
+    if isinstance(error, OwnServerUnavailable):
+        return "Could not open the connection to this app's own tools. Try again later."
     if isinstance(error, TimeoutError):
         return "Stopped after the time limit."
     if isinstance(error, anthropic.AuthenticationError):

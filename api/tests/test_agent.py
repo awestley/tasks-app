@@ -299,9 +299,10 @@ def test_an_unreachable_optional_server_is_skipped(monkeypatch):
     assert asyncio.run(opened()) == [("tasks", settings.agent_tasks_url + "/mcp/"), ("other", "https://up.test/mcp")]
     # This app's own server is required.
     monkeypatch.setattr(settings, "agent_tasks_url", "https://down.test")
-    with pytest.raises(Exception) as failure:
+    with pytest.raises(agent.OwnServerUnavailable) as failure:
         asyncio.run(opened())
-    assert isinstance(agent.root_cause(failure.value), ConnectionError)
+    assert isinstance(agent.root_cause(failure.value.__cause__), ConnectionError)
+    assert agent.explain(failure.value).startswith("Could not open the connection to this app's own tools.")
 
 
 # The Stuck action: read-only runs that end with a proposal the user accepts, edits or rejects.
