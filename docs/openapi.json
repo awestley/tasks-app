@@ -1132,7 +1132,7 @@
           "Agent"
         ],
         "summary": "Accept Proposal",
-        "description": "Apply a Stuck run's proposal, with any fields the user edited. split creates one task per step in the\ntask's project, heading and space; the first step takes the task's date, time, reminder and priority, and the\ntask gives up its date (unless it repeats) so the step takes its place in Today. draft adds the message to the\ndescription under \"Draft:\" and sets the cue. time_limit sets effort_minutes and the cue.",
+        "description": "Apply a Stuck run's proposal, with any fields the user edited. split creates one task per step in the\ntask's project, heading and space; the first step takes the task's date (today if that has passed), time, reminder and priority, and the\ntask gives up its date (unless it repeats) so the step takes its place in Today. draft adds the message to the\ndescription under \"Draft:\" and sets the cue. time_limit sets effort_minutes and the cue.",
         "operationId": "accept_proposal_api_v1_agent_runs__run_id__accept_post",
         "security": [
           {

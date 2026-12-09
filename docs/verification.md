@@ -453,6 +453,33 @@ A first attempt to run Flesh out against the real model on the owner's Mac (curr
 
 Not verified: a real model run of Flesh out or the Stuck modes, which still waits for an API key on the Mac; Notebook through the agent.
 
+## Flesh out and Stuck against the real model, December 9, 2026
+
+First runs with the real model (`claude-opus-5-5`) on the owner's Mac, on `dev` at `bd1cb47` (with PR #68), against a temporary database on port 8011:
+
+- Flesh out on a vague task: done in 16 s with a description, 7 checklist steps and an effort guess. Its first `update_task` failed with a 422 (`checklist.0.title: Field required`, a guessed item shape) and the retry worked.
+- Flesh out with an instruction on a task with one checked checklist item: done in 14 s with 9 steps; the existing item kept its id and checked state.
+- Split, Draft and Time limit on a task due 4 days earlier: done in 11 s, 11 s and 6 s. Split and Draft were accepted; a second accept gave 409.
+- No invented deadlines, refusals, step-limit stops or version conflicts, and the own-task guard never had to refuse a call. 20 model calls in all.
+- With Notebook in `AGENT_MCP_SERVERS` and Notebook answering 401, the run failed in 1 s (`The agent stopped: HTTPStatusError.`) instead of going on without Notebook.
+
+Fixed here:
+- An optional MCP server that refuses the connection, answers 401 or has a bad address is now skipped with a warning. The MCP HTTP client reports those from a background task by cancelling the task waiting on `initialize`, so the old `except Exception` never saw them and the whole run, and Deep think, ended. Each session now opens on its own exit stack, and a failure closes it and raises the real error. Checked against a live server: a refused port, a 401 and a working second server, with only the working ones offered and a clean close.
+- A server that accepts the connection and never answers held the run before the model was called, past the 10 minute limit, which covers only the model loop (found on a second Mac run that stopped it at 100 s). Opening a session and listing its tools now has its own limit, `AGENT_CONNECT_TIMEOUT_SECONDS` (10 s), after which the server is skipped. Checked against a live server that never answers: skipped after 10 s, the other servers worked.
+- A run that went on without a server said nothing about it, so "no related notes" read as if the notes had been searched. The request now tells the model which servers could not be reached, and the run's summary ends with "Could not reach notebook."
+- Accepting a split on an overdue task gave the first step the old, past date. It now gets today in the task's time zone.
+- `update_task`'s description now gives the checklist item shape (`{id, title, completed}`, id left out for a new item).
+- Prompts: no em dashes (one appeared in a description), one short line after `propose` (Split's summary ran to several paragraphs), and one pair of brackets per gap in drafts (a draft nested them).
+- API: 3 new tests in `api/tests/test_agent.py` (a server failing from a background task or never answering is skipped, the summary names unreached servers, this app's own server is still required; an overdue task's first step starts today). The split tests now use a date ahead of the run instead of a fixed one. Full API suite: 414 passed, 1 skipped. OpenAPI snapshot regenerated.
+
+A second real-model run on the Mac at `695889f`, with Notebook configured and answering 401: Flesh out, Split (accepted) and Draft all finished in 8 to 12 s, Notebook was skipped with a warning, the overdue split's first step was due today, the checklist save worked first time, summaries were one sentence, and there were no em dashes or nested brackets.
+
+A third real-model run at `8e246fb`: with Notebook answering 401, Flesh out was done in 12 s; with a local server that never answers, in 27 s including the wait. Both summaries end with "Could not reach notebook." (the model also says so in its own words), and both changed only their own task. Listing tools was then moved inside the same limit.
+
+A separate review of the branch then found and fixed: closing a server that answered initialize and then hung took about 5 minutes (the client's goodbye request and a hung read each wait up to 300 s), so the 10 s limit did not hold; a failed connection is now torn down at once inside its own cancel scope (checked against a local server doing exactly that: skipped in 2 s with a 2 s limit). A cancellation of the run itself that arrived while a connection was failing could be logged as a skipped server and lost; it now propagates (checked). A failure to open this app's own MCP endpoint read as "Stopped after the time limit." with nothing logged; it now says "Could not open the connection to this app's own tools." and is logged. A run with an unreached server and no text from the model now keeps the hard part as its summary.
+
+Not verified: listing tools inside the limit against the real model, and Notebook through the agent, which needs a valid `NOTEBOOK_TOKEN` in `api/.env` on the Mac (Notebook answered 401). Python 3.14 on the Mac and 3.13 here; the hosted image's 3.12 was not tried.
+
 ## Same 11 project colors on every platform, December 9, 2026
 
 The Mac and iPhone project editor offered 5 muted colors while the web offered 11. Both now offer the web's 11 (red, orange, yellow, lime, green, teal, sky, blue, purple, magenta, gray), in the same order. On Apple the colors have their own section above Icon and use the icon grid's columns, so each swatch sits over an icon and the colors wrap the way the icons do. A custom color picked on the web still shows first as "Current color". The web swatches are now named for screen readers and on hover.
