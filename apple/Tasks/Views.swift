@@ -1115,6 +1115,10 @@ struct WorkspaceView: View {
                                     ListProgressIcon(done: progress.done, total: progress.total, color: Color(hex: project.color), size: 14)
                                 }
                             }
+                            #if os(iOS)
+                            // Room from the edge of the toolbar's capsule, as its buttons have.
+                            .padding(.horizontal, 6)
+                            #endif
                         }
                     }
                 }
@@ -2216,7 +2220,8 @@ struct ProjectMark: View {
             Text("#").font(.system(size: size + 1, weight: weight ?? .medium)).foregroundStyle(color)
                 .frame(width: size, height: size)
         } else {
-            Text("#").fontWeight(weight).foregroundStyle(color)
+            // A symbol rather than text, so a list row's icon slot sizes it like the chosen icons beside it.
+            Image(systemName: "number").fontWeight(weight).foregroundStyle(color)
         }
     }
 }
@@ -2244,7 +2249,7 @@ struct ProjectIconPicker: View {
                 if isList {
                     Circle().strokeBorder(color, lineWidth: 1.6).frame(width: 16, height: 16)
                 } else {
-                    Text("#").font(.system(size: 18, weight: .medium)).foregroundStyle(color)
+                    Image(systemName: "number").font(.system(size: 16, weight: .medium)).foregroundStyle(color)
                 }
             }) { icon = nil }
             ForEach(ProjectIcon.all) { option in
