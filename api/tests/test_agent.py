@@ -184,6 +184,16 @@ def test_agent_credentials_cannot_manage_credentials(workspace):
     assert all(item["kind"] != "agent" for item in client.get("/api/v1/sessions").json())
 
 
+def test_the_summary_names_servers_that_could_not_be_reached(harness, monkeypatch):
+    servers = [{"name": "notebook", "url": "https://n.test/mcp"}, {"name": "calendar", "url": "https://c.test/mcp"}]
+    monkeypatch.setattr(settings, "agent_mcp_servers", json.dumps(servers))
+    task = make(harness.client)
+    run = wait(harness.client, harness.client.post(f"/api/v1/tasks/{task['id']}/agent-runs", json={}).json()["id"])
+    assert run["status"] == "done"
+    assert run["summary"].endswith("\nCould not reach calendar.")
+    assert "Could not be reached: calendar." in harness.state.request["messages"][0]["content"]
+
+
 def test_server_list_is_validated(monkeypatch):
     monkeypatch.setattr(settings, "agent_mcp_servers", '[{"name": "notebook", "url": "https://n.test/mcp"}]')
     assert [s.name for s in agent.configured_servers()] == ["notebook"]
@@ -265,12 +275,17 @@ def test_an_unreachable_optional_server_is_skipped(monkeypatch):
             return False
 
         async def initialize(self):
-            await anyio.sleep(1 if "down" in self.url else 0)
+            await anyio.sleep(60 if "down" in self.url or "hangs" in self.url else 0)
 
     monkeypatch.setattr(agent, "streamablehttp_client", client)
     monkeypatch.setattr(agent, "ClientSession", Session)
-    servers = [{"name": "notebook", "url": "https://down.test/mcp"}, {"name": "other", "url": "https://up.test/mcp"}]
+    servers = [
+        {"name": "notebook", "url": "https://down.test/mcp"},
+        {"name": "slow", "url": "https://hangs.test/mcp"},
+        {"name": "other", "url": "https://up.test/mcp"},
+    ]
     monkeypatch.setattr(settings, "agent_mcp_servers", json.dumps(servers))
+    monkeypatch.setattr(settings, "agent_connect_timeout_seconds", 0.05)
 
     async def opened():
         async with agent.open_sessions("token") as sessions:

@@ -20,6 +20,7 @@ from uuid import NAMESPACE_URL, uuid5
 from zoneinfo import ZoneInfo
 
 import anthropic
+import anyio
 from anthropic import AsyncAnthropic
 from anthropic.lib.tools import ToolError
 from anthropic.lib.tools.mcp import _convert_tool_result, beta_async_tool
@@ -263,7 +264,9 @@ async def connect(stack: AsyncExitStack, url: str, headers: dict) -> ClientSessi
     try:
         read, write, _ = await own.enter_async_context(streamablehttp_client(url, headers=headers))
         session = await own.enter_async_context(ClientSession(read, write))
-        await session.initialize()
+        # A server that accepts the connection and never answers must not hold up the run.
+        with anyio.fail_after(settings.agent_connect_timeout_seconds):
+            await session.initialize()
     except BaseException:
         # Raises the task group's real error, if it has one; otherwise the original error, a cancellation from
         # outside included, goes on as it was.
@@ -400,6 +403,9 @@ async def execute(run_id: str):
                     tools = await collect_tools(sessions, record, read_only=True)
                 else:
                     tools = await collect_tools(sessions, record, wrap=own_task_only, writes=OWN_TASK_WRITES)
+                connected = {name for name, _ in sessions}
+                missing = [server.name for server in configured_servers() if server.name not in connected]
+                unreached = f"Could not be reached: {', '.join(missing)}.\n" if missing else ""
                 try:
                     today = datetime.now(ZoneInfo(task.time_zone)).date().isoformat()
                 except (ValueError, KeyError):
@@ -408,14 +414,14 @@ async def execute(run_id: str):
                     tools.append(proposal_tool(run.mode, proposals))
                     request = (
                         f"Task id: {task.id}\nToday is {today} in {task.time_zone}.\n{stuck_history(task)}"
-                        f"Connected servers: {', '.join(name for name, _ in sessions)}.\n\n"
+                        f"Connected servers: {', '.join(name for name, _ in sessions)}.\n{unreached}\n"
                         f"The user chose: {run.mode}.\n"
                         + (f"The user adds: {run.instruction}" if run.instruction else "")
                     )
                 else:
                     request = (
                         f"Task id: {task.id}\nToday is {today} in {task.time_zone}.\n"
-                        f"Connected servers: {', '.join(name for name, _ in sessions)}.\n\n"
+                        f"Connected servers: {', '.join(name for name, _ in sessions)}.\n{unreached}\n"
                         f"Instruction: {run.instruction or 'Flesh out this task.'}"
                     )
                 runner = client().beta.messages.tool_runner(
@@ -432,6 +438,9 @@ async def execute(run_id: str):
                 )
                 final = await asyncio.wait_for(runner.until_done(), settings.agent_timeout_seconds)
             summary = "\n".join(block.text for block in final.content if getattr(block, "type", "") == "text").strip()
+            if missing:
+                # Say so, or "no related notes" reads as if the notes were searched.
+                summary = (summary + "\n" if summary else "") + f"Could not reach {', '.join(missing)}."
             if final.stop_reason == "refusal":
                 finish(db, run, "failed", actions, error="The model declined this request.")
             elif final.stop_reason == "tool_use" and not proposals:
