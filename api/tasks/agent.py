@@ -91,6 +91,8 @@ STUCK_MODES = ("split", "draft", "time_limit")
 # Flesh out works on one task. Of this app's own tools that change something it gets only these, and only for
 # that task, whatever AGENT_BLOCKED_TOOLS says.
 OWN_TASK_WRITES = frozenset({"update_task", "link_item", "unlink_item"})
+# Fields of update_task that Flesh out leaves alone.
+FLESH_OUT_KEEPS = frozenset({"completed", "project_id", "heading_id", "space"})
 
 
 class AgentRunIn(Model):
@@ -254,8 +256,8 @@ async def collect_tools(sessions, record, read_only=False, allowed=None, wrap=No
     """Wrap every allowed MCP tool so its calls are recorded on the run. With read_only, only tools marked
     read-only are offered. allowed, a set of tool names, replaces the usual rules: exactly those tools of this
     app's own server are offered, destructive ones included. writes, a set of tool names, limits this app's own
-    server to its read-only tools and those. wrap(name, arguments, call) runs around each call, so a caller can
-    check or record it."""
+    server to its read-only tools and those. wrap(name, arguments, call) runs around each call of this app's own
+    tools, so a caller can check or record it."""
     tools, seen = [], set()
     blocked = blocked_tools()
     for server, session in sessions:
@@ -288,7 +290,7 @@ async def collect_tools(sessions, record, read_only=False, allowed=None, wrap=No
                     return _convert_tool_result(result)
 
                 async def call(**arguments):
-                    if wrap is None:
+                    if wrap is None or server != "tasks":
                         return await invoke(arguments)
                     return await wrap(name, arguments, lambda: invoke(arguments))
 
@@ -358,10 +360,17 @@ async def execute(run_id: str):
         own = task_key(task.id)
 
         async def own_task_only(name, arguments, call):
-            # Tools are offered once per name, this app's first, so these names are always this app's tools.
             if name in OWN_TASK_WRITES and (arguments.get("project_id") or task_key(arguments.get("task_id")) != own):
                 record("tasks", name, arguments, False, "Refused: only this task may be changed.")
                 raise ToolError(f"Only task {task.id} may be changed in this run. Pass task_id {task.id}.")
+            changes = arguments.get("changes")
+            if name == "update_task" and (
+                arguments.get("undo") or (isinstance(changes, dict) and FLESH_OUT_KEEPS & changes.keys())
+            ):
+                # Completing, reopening or moving a task changes other records too: the next occurrence of a
+                # repeating task, or a project's next step and final task.
+                record("tasks", name, arguments, False, "Refused: completion, project and space stay as they are.")
+                raise ToolError("Flesh out does not complete, reopen or move the task. Leave those out and retry.")
             return await call()
 
         try:

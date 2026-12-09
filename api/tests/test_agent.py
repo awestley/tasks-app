@@ -217,6 +217,9 @@ def test_flesh_out_changes_only_its_own_task(harness):
     assert (
         asyncio.run(attempt("update_task", {"task_id": "pc://tasks/task/" + task["id"].upper(), "version": 1})) is None
     )
+    for changes, undo in (({"completed": True}, False), ({"project_id": "p1"}, False), ({}, True)):
+        arguments = {"task_id": task["id"], "version": 1, "changes": changes, "undo": undo}
+        assert "does not complete" in asyncio.run(attempt("update_task", arguments))
     assert [name for name, _ in harness.tasks.calls] == ["update_task"]
 
 
