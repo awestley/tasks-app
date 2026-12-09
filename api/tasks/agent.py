@@ -23,6 +23,7 @@ import anthropic
 from anthropic import AsyncAnthropic
 from anthropic.lib.tools import ToolError
 from anthropic.lib.tools.mcp import _convert_tool_result, beta_async_tool
+from dotenv import dotenv_values
 from fastapi import APIRouter, Depends, HTTPException
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
@@ -87,6 +88,9 @@ starting, not finishing. Put the first concrete move in the cue."""
 
 Mode = Literal["flesh_out", "split", "draft", "time_limit"]
 STUCK_MODES = ("split", "draft", "time_limit")
+# Flesh out works on one task. Of this app's own tools that change something it gets only these, and only for
+# that task, whatever AGENT_BLOCKED_TOOLS says.
+OWN_TASK_WRITES = frozenset({"update_task", "link_item", "unlink_item"})
 
 
 class AgentRunIn(Model):
@@ -195,6 +199,23 @@ def blocked_tools() -> set[str]:
     return {name.strip() for name in settings.agent_blocked_tools.split(",") if name.strip()}
 
 
+def server_token(name: str) -> str:
+    """A token named by AGENT_MCP_SERVERS: from the environment, or else from the .env file settings are read from,
+    so a token kept next to ANTHROPIC_API_KEY works too."""
+    value = os.environ.get(name)
+    if value is None:
+        env_file = settings.model_config.get("env_file")
+        value = dotenv_values(env_file).get(name) if env_file else None
+    return value or ""
+
+
+def task_key(value) -> str:
+    """A task id as the tools take it: this app's ref (pc://tasks/task/<id>) works wherever an id goes."""
+    value = str(value or "").strip()
+    prefix = "pc://tasks/task/"
+    return (value[len(prefix) :] if value.startswith(prefix) else value).lower()
+
+
 def ready() -> bool:
     return bool(settings.anthropic_api_key)
 
@@ -211,7 +232,7 @@ async def open_sessions(tasks_token: str):
         sessions = []
         endpoints = [("tasks", settings.agent_tasks_url.rstrip("/") + "/mcp/", tasks_token)]
         for server in configured_servers():
-            token = os.environ.get(server.token_env, "") if server.token_env else ""
+            token = server_token(server.token_env) if server.token_env else ""
             endpoints.append((server.name, server.url, token))
         for name, url, token in endpoints:
             headers = {"Authorization": "Bearer " + token} if token else {}
@@ -229,11 +250,12 @@ async def open_sessions(tasks_token: str):
         yield sessions
 
 
-async def collect_tools(sessions, record, read_only=False, allowed=None, wrap=None):
+async def collect_tools(sessions, record, read_only=False, allowed=None, wrap=None, writes=None):
     """Wrap every allowed MCP tool so its calls are recorded on the run. With read_only, only tools marked
     read-only are offered. allowed, a set of tool names, replaces the usual rules: exactly those tools of this
-    app's own server are offered, destructive ones included. wrap(name, arguments, call) runs around each call,
-    so a caller can check or record it."""
+    app's own server are offered, destructive ones included. writes, a set of tool names, limits this app's own
+    server to its read-only tools and those. wrap(name, arguments, call) runs around each call, so a caller can
+    check or record it."""
     tools, seen = [], set()
     blocked = blocked_tools()
     for server, session in sessions:
@@ -247,7 +269,10 @@ async def collect_tools(sessions, record, read_only=False, allowed=None, wrap=No
                     continue
             elif tool.name in blocked or (hints and hints.destructiveHint):
                 continue
-            if read_only and not (hints and hints.readOnlyHint):
+            reads = bool(hints and hints.readOnlyHint)
+            if read_only and not reads:
+                continue
+            if writes is not None and server == "tasks" and not reads and tool.name not in writes:
                 continue
             seen.add(tool.name)
 
@@ -330,9 +355,21 @@ async def execute(run_id: str):
 
         stuck = run.mode in STUCK_MODES
         proposals: list[dict] = []
+        own = task_key(task.id)
+
+        async def own_task_only(name, arguments, call):
+            # Tools are offered once per name, this app's first, so these names are always this app's tools.
+            if name in OWN_TASK_WRITES and (arguments.get("project_id") or task_key(arguments.get("task_id")) != own):
+                record("tasks", name, arguments, False, "Refused: only this task may be changed.")
+                raise ToolError(f"Only task {task.id} may be changed in this run. Pass task_id {task.id}.")
+            return await call()
+
         try:
             async with open_sessions(token) as sessions:
-                tools = await collect_tools(sessions, record, read_only=stuck)
+                if stuck:
+                    tools = await collect_tools(sessions, record, read_only=True)
+                else:
+                    tools = await collect_tools(sessions, record, wrap=own_task_only, writes=OWN_TASK_WRITES)
                 try:
                     today = datetime.now(ZoneInfo(task.time_zone)).date().isoformat()
                 except (ValueError, KeyError):

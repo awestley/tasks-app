@@ -424,3 +424,13 @@ The add task sheet on Mac and iPhone was a stock settings form. It is now a comp
 - iPhone UI tests on a dedicated simulator: `testQuickEntryAndPersistence` (light and dark) and `testListKeepsCheckedItemsUntilUncheckAll` passed. The quick entry test attaches a screenshot of the composer; a run with a name long enough to wrap showed the tints in place.
 
 Not verified: iPad, and Dynamic Type sizes other than the default.
+
+## Flesh out kept to its own task, December 9, 2026
+
+A first attempt to run Flesh out against the real model on the owner's Mac (current `dev`, temporary database, port 8011) stopped before any run: the Mac's `api/.env` has no `ANTHROPIC_API_KEY`, so `GET /api/v1/agent` reported it unavailable. Reading the code for that run found two problems, fixed here:
+
+- Flesh out was offered `create_tasks`, `reopen_task` and `propose_plan`, which `AGENT_BLOCKED_TOOLS` missed, and `update_task`, `link_item` and `unlink_item` accepted any task. Only the prompt kept it on its task. Now, of this app's own tools that change something, it gets only those three, whatever `AGENT_BLOCKED_TOOLS` says, and a call naming another task or a project is refused and recorded on the run. The three missed tools are also in the default block list.
+- A server token named by `AGENT_MCP_SERVERS` (such as `NOTEBOOK_TOKEN`) was read only from the process environment, so one kept in `api/.env` beside the API key was ignored and Notebook was called without a token. It is now read from the environment or else from `api/.env`.
+- API: 2 new tests in `api/tests/test_agent.py` (the offered tools and the refusals, tokens from the environment and the file).
+
+Not verified: a real model run of Flesh out or the Stuck modes, which still waits for an API key on the Mac; Notebook through the agent.
