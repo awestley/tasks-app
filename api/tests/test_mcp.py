@@ -306,3 +306,10 @@ def test_get_progress_and_mcp_changes_are_recorded_as_mcp(mcp):
     assert {e["source"] for e in events} == {"mcp"}
     figures = mcp.tool("get_progress", {"space": "personal"})
     assert figures["spaces"][0]["most_pushed"][0]["push_count"] == 1
+
+
+def test_project_tools_set_and_clear_an_icon(mcp):
+    project = mcp.tool("create_project", {"name": "Garden", "icon": "leaf"})
+    assert project["icon"] == "leaf"
+    assert mcp.tool("update_project", {"project_id": project["id"], "icon": "tree"})["icon"] == "tree"
+    assert mcp.tool("update_project", {"project_id": project["id"], "icon": ""})["icon"] is None

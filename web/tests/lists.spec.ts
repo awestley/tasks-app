@@ -28,10 +28,10 @@ test.describe("wide", () => {
     await expect(
       editor.getByRole("heading", { name: "New list" }),
     ).toBeVisible();
-    await expect(editor.getByRole("radio", { name: "List" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    // Exact, so the Checklist icon in the icon picker does not match too.
+    await expect(
+      editor.getByRole("radio", { name: "List", exact: true }),
+    ).toHaveAttribute("aria-checked", "true");
     await editor.getByLabel("List name").fill(name);
     await editor.getByRole("button", { name: "Save list" }).click();
     await expect(page.locator(".page-title h1")).toContainText(name);

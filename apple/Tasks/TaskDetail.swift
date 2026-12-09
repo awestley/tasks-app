@@ -561,9 +561,9 @@ struct TaskDetailView: View {
     @ViewBuilder func projectChoices(_ task: TodoTask) -> some View {
         Picker("Project", selection: Binding(get: { task.project_id ?? "" }, set: { patch(["project_id": $0.isEmpty ? NSNull() : $0]) })) {
             Label("Inbox", systemImage: "tray").tag("")
-            ForEach(store.plainProjects) { project in Text("# " + project.name).tag(project.id) }
+            ForEach(store.plainProjects) { project in ProjectMenuLabel(project: project).tag(project.id) }
             if !store.lists.isEmpty {
-                Section("Lists") { ForEach(store.lists) { list in Text(list.name).tag(list.id) } }
+                Section("Lists") { ForEach(store.lists) { list in ProjectMenuLabel(project: list).tag(list.id) } }
             }
         }.pickerStyle(.inline)
         // Into the other space's Inbox. The task leaves this space's lists.
@@ -633,16 +633,11 @@ struct DetailRow<Content: View>: View {
 }
 
 struct ProjectName: View {
-    @EnvironmentObject var store: Store
     let project: Project?
     var body: some View {
         HStack(spacing: 6) {
-            if let project, project.isList {
-                let progress = store.progress(for: project)
-                ListProgressIcon(done: progress.done, total: progress.total, color: Color(hex: project.color))
-                Text(project.name).foregroundStyle(Clean.text)
-            } else if let project {
-                Text("#").foregroundStyle(Color(hex: project.color))
+            if let project {
+                ProjectMark(project: project, weight: nil)
                 Text(project.name).foregroundStyle(Clean.text)
             } else {
                 Image(systemName: "tray")

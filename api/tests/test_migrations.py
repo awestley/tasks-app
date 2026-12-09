@@ -14,7 +14,7 @@ def test_upgrade_fresh_database_and_repeated_start(tmp_path):
     assert "ref" in {c["name"] for c in inspect(engine).get_columns("links")}
     assert "actions" in {c["name"] for c in inspect(engine).get_columns("agent_runs")}
     assert "space" in {c["name"] for c in inspect(engine).get_columns("projects")}
-    assert "kind" in {c["name"] for c in inspect(engine).get_columns("projects")}
+    assert {"kind", "icon"} <= {c["name"] for c in inspect(engine).get_columns("projects")}
     assert "heading_id" in {c["name"] for c in inspect(engine).get_columns("tasks")}
     assert "push_count" in {c["name"] for c in inspect(engine).get_columns("tasks")}
     assert {"task_events", "planning_settings", "plan_drafts", "followups"} <= set(inspect(engine).get_table_names())
@@ -24,7 +24,7 @@ def test_upgrade_fresh_database_and_repeated_start(tmp_path):
     assert {"conversations", "conversation_messages", "conversation_changes"} <= set(inspect(engine).get_table_names())
     assert "task_id" in {c["name"] for c in inspect(engine).get_columns("plan_drafts")}
     with engine.connect() as connection:
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0014"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0015"
     engine.dispose()
 
 

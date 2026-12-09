@@ -1518,9 +1518,9 @@ function Workspace({
           kind={projectEditor === "new-list" ? "list" : "project"}
           close={() => setProjectEditor(null)}
           space={space}
-          save={(name, color, projectSpace, kind, goal) => {
+          save={(name, color, projectSpace, kind, icon, goal) => {
             if (typeof projectEditor === "string") {
-              const p = S.createProject(name, color, projectSpace, kind);
+              const p = S.createProject(name, color, projectSpace, kind, icon);
               if (Object.keys(goal).length) S.patchProject(p.id, goal);
               if (projectSpace !== space) S.setSpace(projectSpace);
               navigate(`project:${p.id}`);
@@ -1530,6 +1530,7 @@ function Workspace({
                 color,
                 space: projectSpace,
                 kind,
+                icon,
                 ...goal,
               });
               // The project and its tasks left this space.
@@ -1736,7 +1737,7 @@ function Workspace({
         : view === "completed"
           ? `${shown.length} completed`
           : open
-            ? `${open} ${open === 1 ? "task" : "tasks"}`
+            ? `${open} ${selectedProject && kindOf(selectedProject) === "list" ? "item" : "task"}${open === 1 ? "" : "s"}`
             : null;
     const viewButton = (
       <button
