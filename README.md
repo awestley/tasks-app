@@ -165,7 +165,7 @@ Over HTTP the tools call the API inside the same server, so `TASKS_API_URL` only
 
 ### Working with other apps
 
-Tasks and projects can link to items in other apps by reference (`pc://notes/note/<id>` for a Notebook note) or to web pages. Connect a client such as Claude Code to both the Tasks and the Notebook MCP servers and use the prompts above: the client reads the task, reads and writes notes, and keeps links in both directions (`[[task:<id>|Title]]` in a note, a link on the task). `GET /api/v1/references?target=<ref>` lists the tasks and projects that link to an item, and `GET /api/v1/resolve?ref=<ref>` summarizes one of this app's items. The web addresses `#task/<id>` and `#project/<id>` open an item. Set `NOTEBOOK_WEB_URL` so note links open in Notebook.
+Tasks and projects can link to items in other apps by reference (`pc://notes/note/<id>` for a Notebook note) or to web pages. Connect a client such as Claude Code to both the Tasks and the Notebook MCP servers and use the prompts above: the client reads the task, reads and writes notes, and keeps links in both directions (`[[task:<id>|Title]]` in a note, a link on the task). `GET /api/v1/references?target=<ref>` lists the tasks and projects that link to an item, and `GET /api/v1/resolve?ref=<ref>` summarizes one of this app's items. The web addresses `#task/<id>` and `#project/<id>` open an item. Set `NOTEBOOK_WEB_URL` so note links open in Notebook. A task description can also link to a note with `[[note:<id>|Title]]` or embed it with `![[note:<id>]]`; the web, Mac and iPhone apps list these under Linked, and `GET /api/v1/open?ref=<ref>` gives the web address that opens a reference.
 
 ### Flesh out
 

@@ -424,3 +424,12 @@ The add task sheet on Mac and iPhone was a stock settings form. It is now a comp
 - iPhone UI tests on a dedicated simulator: `testQuickEntryAndPersistence` (light and dark) and `testListKeepsCheckedItemsUntilUncheckAll` passed. The quick entry test attaches a screenshot of the composer; a run with a name long enough to wrap showed the tints in place.
 
 Not verified: iPad, and Dynamic Type sizes other than the default.
+
+## Note links in task descriptions on Mac and iPhone, December 9, 2026
+
+Task descriptions on Mac and iPhone now show a Linked section under the description, like the web's (`Linked` in `web/src/pieces.tsx`). It finds `[[note:id|Title]]`, `[[task:id]]` and `[[project:id]]` links and `![[note:id]]` embeds with the same pattern and type owners as `findShortRefs`; other `[[wikilinks]]` stay plain text. Links show as accent-colored rows and embeds as cards. A note opens in Notebook in the browser at `NOTEBOOK_WEB_URL/#note/<id>`; the apps get that address from the new `GET /api/v1/open?ref=<pc:// ref>`, which returns `{ref, url}` from the same `url_for` that fills link addresses, and 404 with "No app is set up to open this link" when `NOTEBOOK_WEB_URL` is not set. A task link shows that task in the same view after saving the current one; a project link closes the task and shows the project. A link without a label shows the task or project name, or `type/id` for a note.
+
+- API tests on SQLite (`tests/test_links.py`: open for a note, own task, unknown app, not a ref, and a note with no Notebook address); `ruff check` and `ruff format --check`; `docs/openapi.json` regenerated.
+- macOS and iOS Simulator builds in CI (`apple` job).
+
+Not verified: tapping a link in a running Mac or iPhone app, how the section looks in light and dark, embeds showing a live preview of the note (the web's `PcEmbed` card; the apps show the title and "Note" instead), and VoiceOver reading of the section.
