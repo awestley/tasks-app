@@ -452,3 +452,11 @@ A first attempt to run Flesh out against the real model on the owner's Mac (curr
 - API: 2 new tests in `api/tests/test_agent.py` (the offered tools and the refusals, tokens from the environment and the file).
 
 Not verified: a real model run of Flesh out or the Stuck modes, which still waits for an API key on the Mac; Notebook through the agent.
+
+## Same 11 project colors on every platform, December 9, 2026
+
+The Mac and iPhone project editor offered 5 muted colors while the web offered 11. Both now offer the web's 11 (red, orange, yellow, lime, green, teal, sky, blue, purple, magenta, gray), in the same order, in a grid that wraps on narrow screens. A custom color picked on the web still shows first as "Current color". The web swatches are now named for screen readers and on hover.
+
+- Web build and unit tests.
+
+Not verified here: see the Mac and iPhone checks in the PR.

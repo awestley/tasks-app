@@ -96,18 +96,19 @@ export function Modal({
   );
 }
 
-const SWATCHES = [
-  "#db4035",
-  "#ff9933",
-  "#fad000",
-  "#7ecc49",
-  "#299438",
-  "#6accbc",
-  "#14aaf5",
-  "#2563eb",
-  "#884dff",
-  "#e05194",
-  "#808080",
+/** The same colors, in the same order, as the Apple editor (`ProjectColorSwatches`). */
+const SWATCHES: [string, string][] = [
+  ["#db4035", "Red"],
+  ["#ff9933", "Orange"],
+  ["#fad000", "Yellow"],
+  ["#7ecc49", "Lime"],
+  ["#299438", "Green"],
+  ["#6accbc", "Teal"],
+  ["#14aaf5", "Sky"],
+  ["#2563eb", "Blue"],
+  ["#884dff", "Purple"],
+  ["#e05194", "Magenta"],
+  ["#808080", "Gray"],
 ];
 /** Project or List: either can become the other. */
 function KindSwitch({
@@ -337,13 +338,14 @@ export function ProjectEditor({
         <div className="field-label">
           {Noun} color
           <div className="swatches">
-            {SWATCHES.map((c) => (
+            {SWATCHES.map(([c, label]) => (
               <button
                 key={c}
                 type="button"
                 className={`swatch${c.toLowerCase() === color.toLowerCase() ? " is-selected" : ""}`}
                 style={{ background: c }}
-                aria-label={`Color ${c}`}
+                aria-label={label}
+                title={label}
                 onClick={() => setColor(c)}
               />
             ))}

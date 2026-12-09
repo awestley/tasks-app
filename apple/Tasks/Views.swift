@@ -2289,18 +2289,23 @@ struct ProjectIconCell<Mark: View>: View {
         .accessibilityIdentifier(identifier)
     }
 }
-/// The color choice in the project editor: a row of swatches, the chosen one ringed.
+/// The color choice in the project editor: the web's 11 swatches, the chosen one ringed, wrapping on narrow screens.
 struct ProjectColorSwatches: View {
     @Binding var color: String
-    /// The saved color. One set elsewhere, such as on the web, shows first so it can be kept.
+    /// The saved color. A custom one picked on the web shows first so it can be kept.
     var original: String? = nil
-    static let colors = [("#2563eb", "Blue"), ("#9eafa0", "Sage"), ("#ceae7b", "Sand"), ("#c98277", "Clay"), ("#7babc1", "Sky")]
+    /// The same colors, in the same order, as the web editor (`SWATCHES` in web/src/dialogs.tsx).
+    static let colors = [
+        ("#db4035", "Red"), ("#ff9933", "Orange"), ("#fad000", "Yellow"), ("#7ecc49", "Lime"), ("#299438", "Green"),
+        ("#6accbc", "Teal"), ("#14aaf5", "Sky"), ("#2563eb", "Blue"), ("#884dff", "Purple"), ("#e05194", "Magenta"),
+        ("#808080", "Gray"),
+    ]
     var choices: [(String, String)] {
         guard let saved = original?.lowercased(), !Self.colors.contains(where: { $0.0 == saved }) else { return Self.colors }
         return [(saved, "Current color")] + Self.colors
     }
     var body: some View {
-        HStack(spacing: 8) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 24, maximum: 24), spacing: 6)], alignment: .leading, spacing: 6) {
             ForEach(choices, id: \.0) { value, name in
                 let selected = color.lowercased() == value
                 Button { color = value } label: {
