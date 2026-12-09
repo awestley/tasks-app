@@ -452,3 +452,22 @@ A first attempt to run Flesh out against the real model on the owner's Mac (curr
 - API: 2 new tests in `api/tests/test_agent.py` (the offered tools and the refusals, tokens from the environment and the file).
 
 Not verified: a real model run of Flesh out or the Stuck modes, which still waits for an API key on the Mac; Notebook through the agent.
+
+## Flesh out and Stuck against the real model, December 9, 2026
+
+First runs with the real model (`claude-opus-5-5`) on the owner's Mac, on `dev` at `bd1cb47` (with PR #68), against a temporary database on port 8011:
+
+- Flesh out on a vague task: done in 16 s with a description, 7 checklist steps and an effort guess. Its first `update_task` failed with a 422 (`checklist.0.title: Field required`, a guessed item shape) and the retry worked.
+- Flesh out with an instruction on a task with one checked checklist item: done in 14 s with 9 steps; the existing item kept its id and checked state.
+- Split, Draft and Time limit on a task due 4 days earlier: done in 11 s, 11 s and 6 s. Split and Draft were accepted; a second accept gave 409.
+- No invented deadlines, refusals, step-limit stops or version conflicts, and the own-task guard never had to refuse a call. 20 model calls in all.
+- With Notebook in `AGENT_MCP_SERVERS` and Notebook answering 401, the run failed in 1 s (`The agent stopped: HTTPStatusError.`) instead of going on without Notebook.
+
+Fixed here:
+- An optional MCP server that refuses the connection, answers 401 or has a bad address is now skipped with a warning. The MCP HTTP client reports those from a background task by cancelling the task waiting on `initialize`, so the old `except Exception` never saw them and the whole run, and Deep think, ended. Each session now opens on its own exit stack, and a failure closes it and raises the real error. Checked against a live server: a refused port, a 401 and a working second server, with only the working ones offered and a clean close.
+- Accepting a split on an overdue task gave the first step the old, past date. It now gets today in the task's time zone.
+- `update_task`'s description now gives the checklist item shape (`{id, title, completed}`, id left out for a new item).
+- Prompts: no em dashes (one appeared in a description), one short line after `propose` (Split's summary ran to several paragraphs), and one pair of brackets per gap in drafts (a draft nested them).
+- API: 2 new tests in `api/tests/test_agent.py` (a server failing from a background task is skipped, this app's own server is still required; an overdue task's first step starts today). The split tests now use a date ahead of the run instead of a fixed one. Full API suite: 414 passed, 1 skipped. OpenAPI snapshot regenerated.
+
+Not verified: the prompt changes against the real model, and Notebook through the agent, which needs a valid `NOTEBOOK_TOKEN` in `api/.env` on the Mac (Notebook answered 401). Python 3.14 on the Mac and 3.13 here; the hosted image's 3.12 was not tried.
