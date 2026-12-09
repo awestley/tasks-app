@@ -455,8 +455,9 @@ Not verified: a real model run of Flesh out or the Stuck modes, which still wait
 
 ## Same 11 project colors on every platform, December 9, 2026
 
-The Mac and iPhone project editor offered 5 muted colors while the web offered 11. Both now offer the web's 11 (red, orange, yellow, lime, green, teal, sky, blue, purple, magenta, gray), in the same order, in a grid that wraps on narrow screens. A custom color picked on the web still shows first as "Current color". The web swatches are now named for screen readers and on hover.
+The Mac and iPhone project editor offered 5 muted colors while the web offered 11. Both now offer the web's 11 (red, orange, yellow, lime, green, teal, sky, blue, purple, magenta, gray), in the same order. On Apple the colors have their own section above Icon and use the icon grid's columns, so each swatch sits over an icon and the colors wrap the way the icons do. A custom color picked on the web still shows first as "Current color". The web swatches are now named for screen readers and on hover.
 
 - Web build and unit tests.
+- macOS and iOS Simulator Debug builds. Against a temporary backend, the Mac editor was shot in light and dark for an orange project with the hammer icon and for a project with a custom color (#8b5a2b), which shows "Current color" first and ringed.
 
-Not verified here: see the Mac and iPhone checks in the PR.
+Not verified here: the iPhone editor, which waits for simulator access.
