@@ -375,6 +375,11 @@ struct StuckProposal: Codable, Hashable {
     var minutes: Int?
     var cue: String?
 }
+/// Where a pc:// reference opens, from GET /api/v1/open.
+struct OpenTarget: Codable {
+    let ref: String
+    let url: String
+}
 /// A task or project points at an item in another app (a pc:// reference) or a web page.
 struct ItemLink: Codable, Identifiable, Hashable {
     let id: String

@@ -1,7 +1,7 @@
 """Links from tasks and projects to items in other apps. Finding what links to an item, and resolving one of
 this app's refs, are part of the app contract (contract.py)."""
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from .auth import authenticate
 from .db import Link, Project, Task, get_db
 from .refs import parse_ref, ref_from_url, url_for
-from .schemas import LinkIn, LinkOut
+from .schemas import LinkIn, LinkOut, OpenOut
 
 router = APIRouter(prefix="/api/v1", tags=["Links"])
 MAX_LINKS = 50
@@ -77,6 +77,16 @@ def drop_link(db, kind, owner_id, link_id, user):
     if result.rowcount != 1:
         raise HTTPException(404, "Resource not found")
     db.commit()
+
+
+@router.get("/open", response_model=OpenOut)
+def open_ref(ref: str = Query(max_length=500), user=Depends(authenticate)):
+    """The web address that opens a pc:// reference: a Notebook note (pc://notes/note/<id>, needs NOTEBOOK_WEB_URL)
+    or one of this app's tasks and projects. The Mac and iPhone apps use it for [[note:id]] links in descriptions."""
+    url = url_for(ref)
+    if not url:
+        raise HTTPException(404, "No app is set up to open this link")
+    return {"ref": ref, "url": url}
 
 
 @router.get("/tasks/{task_id}/links", response_model=list[LinkOut])

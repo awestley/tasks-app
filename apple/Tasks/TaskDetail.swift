@@ -27,6 +27,9 @@ struct TaskDetailView: View {
     @State private var showDate = false
     @State private var confirmDelete = false
     @State private var pendingSave: Task<Void, Never>?
+    /// The task whose title and notes the fields hold. Leaving a field saves to it, so a switch to another task
+    /// (Previous, Next, a link in the description) never writes this task's text into that one.
+    @State private var loadedID: String?
     /// The unstick conversation, over the task.
     @State private var deepThink: DeepThinkTarget?
     @FocusState private var focus: Field?
@@ -88,7 +91,7 @@ struct TaskDetailView: View {
             .onChange(of: focus) { (old: Field?, _: Field?) in
                 // A task keeps its name: clearing it and leaving the field restores it.
                 if old == .title, title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let task { title = task.title }
-                if old != nil { flush(currentID) }
+                if old != nil { flush(loadedID ?? currentID) }
             }
             .onChange(of: task?.title) { (_: String?, value: String?) in
                 if focus != .title, let value { title = value }
@@ -235,6 +238,8 @@ struct TaskDetailView: View {
                         .accessibilityLabel("Description")
                 }
             }
+            DescriptionLinked(text: notes, openTask: openLinkedTask, openProject: openLinkedProject)
+                .padding(.leading, Self.gutter + 12)
             checklistSection(task).padding(.leading, Self.gutter + 12)
             DetailLinks(owner: "/api/v1/tasks/\(task.id)").padding(.leading, Self.gutter + 12)
             if task.isStuck {
@@ -447,6 +452,7 @@ struct TaskDetailView: View {
 
     func load() {
         guard let task else { return }
+        loadedID = task.id
         title = task.title
         notes = task.description
         cue = task.cue ?? ""
@@ -524,6 +530,32 @@ struct TaskDetailView: View {
         guard let index = list.firstIndex(of: currentID), list.indices.contains(index + by) else { return }
         focus = nil
         currentID = list[index + by]
+    }
+    /// A [[task:id]] link in the description: shows that task here, after saving this one.
+    func openLinkedTask(_ id: String) {
+        guard id != currentID else { return }
+        guard store.allTasks.contains(where: { $0.id == id }) else {
+            store.error = "That task is not in this workspace."
+            return
+        }
+        focus = nil
+        currentID = id
+    }
+    /// A [[project:id]] link in the description: closes the task and shows the project's list.
+    func openLinkedProject(_ id: String) {
+        guard let project = store.allProjects.first(where: { $0.id == id }) else {
+            store.error = "That project is not in this workspace."
+            return
+        }
+        close()
+        guard project.inSpace != store.space else { goToProject(id); return }
+        // A project in the other space: change space first. Changing space resets the list to Today,
+        // so the project is picked once that has run.
+        store.space = project.inSpace
+        Task {
+            try? await Task.sleep(for: .milliseconds(100))
+            goToProject(id)
+        }
     }
     func project(_ task: TodoTask) -> Project? { store.allProjects.first { $0.id == task.project_id } }
     @ViewBuilder func projectChoices(_ task: TodoTask) -> some View {
@@ -678,6 +710,150 @@ struct DueEditor: View {
     static func clock(_ value: String) -> Date {
         let parts = value.split(separator: ":").compactMap { Int($0) }
         return Calendar.current.date(bySettingHour: parts.first ?? 9, minute: parts.last ?? 0, second: 0, of: Date()) ?? Date()
+    }
+}
+
+/// A [[type:id|Label]] link or ![[type:id]] embed written in a description, found the way the web's
+/// findShortRefs finds them. Only the types below are links; other [[wikilinks]] stay plain text.
+struct ShortRef: Hashable {
+    /// Which app owns each type, as TYPE_OWNERS in web/src/pieces.tsx.
+    static let owners = ["task": "tasks", "project": "tasks", "note": "notes"]
+    private static let pattern = try! NSRegularExpression(
+        pattern: #"(!?)\[\[([a-z][a-z0-9-]{0,31}):([A-Za-z0-9._~-]{1,128})(?:\|([^\]\n]{1,200}))?\]\]"#)
+
+    let embed: Bool
+    let app: String
+    let type: String
+    let id: String
+    let label: String?
+    /// pc://<app>/<type>/<id>. Ids only hold unreserved characters, so they need no escaping.
+    var ref: String { "pc://\(app)/\(type)/\(id)" }
+
+    static func find(in text: String) -> [ShortRef] {
+        let range = NSRange(text.startIndex..., in: text)
+        return pattern.matches(in: text, range: range).compactMap { match in
+            func group(_ index: Int) -> String? {
+                Range(match.range(at: index), in: text).map { String(text[$0]) }
+            }
+            guard let type = group(2), let app = owners[type], let id = group(3) else { return nil }
+            let label = group(4)?.trimmingCharacters(in: .whitespaces)
+            return ShortRef(embed: group(1) == "!", app: app, type: type, id: id, label: label?.isEmpty == false ? label : nil)
+        }
+    }
+}
+
+/// Notes, tasks and projects the description links to ([[note:id]]) or embeds (![[note:id]]), like the web's
+/// Linked section. Notes open in Notebook in the browser; tasks and projects open here.
+struct DescriptionLinked: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.openURL) private var openURL
+    let text: String
+    let openTask: (String) -> Void
+    let openProject: (String) -> Void
+    @State private var opening: String?
+
+    var body: some View {
+        let refs = ShortRef.find(in: text)
+        if !refs.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Linked").font(.subheadline.weight(.semibold)).foregroundStyle(Clean.textMuted)
+                ForEach(Array(refs.enumerated()), id: \.offset) { _, item in
+                    if item.embed { card(item) } else { link(item) }
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Linked items")
+        }
+    }
+
+    func link(_ item: ShortRef) -> some View {
+        Button { open(item) } label: {
+            Label(title(item), systemImage: symbol(item))
+                .foregroundStyle(Clean.accent)
+                .multilineTextAlignment(.leading)
+        }
+        .buttonStyle(.plain)
+        .disabled(opening == item.ref)
+        .help(help(item))
+        .accessibilityHint(help(item))
+    }
+
+    /// An embed: the item as a card, opened with a tap.
+    func card(_ item: ShortRef) -> some View {
+        Button { open(item) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: symbol(item)).font(.title3).foregroundStyle(Clean.textMuted).frame(width: 24)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title(item)).font(.body.weight(.medium)).foregroundStyle(Clean.text)
+                        .multilineTextAlignment(.leading)
+                    Text(subtitle(item)).font(.caption).foregroundStyle(Clean.textMuted)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: item.app == "notes" ? "arrow.up.right" : "chevron.right")
+                    .font(.caption.weight(.semibold)).foregroundStyle(Clean.textMuted)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .frame(maxWidth: 480, alignment: .leading)
+            .background(Clean.subtle, in: RoundedRectangle(cornerRadius: Clean.radiusLG))
+            .overlay(RoundedRectangle(cornerRadius: Clean.radiusLG).strokeBorder(Clean.border))
+            .contentShape(RoundedRectangle(cornerRadius: Clean.radiusLG))
+        }
+        .buttonStyle(.plain)
+        .disabled(opening == item.ref)
+        .help(help(item))
+        .accessibilityHint(help(item))
+    }
+
+    /// The label written in the link, else the task or project's name, else the reference without its app.
+    func title(_ item: ShortRef) -> String {
+        if let label = item.label { return label }
+        switch item.type {
+        case "task": if let task = store.allTasks.first(where: { $0.id == item.id }) { return task.title }
+        case "project": if let project = store.allProjects.first(where: { $0.id == item.id }) { return project.name }
+        default: break
+        }
+        return "\(item.type)/\(item.id)"
+    }
+    func subtitle(_ item: ShortRef) -> String {
+        switch item.type {
+        case "note": "Note"
+        case "project": "Project"
+        default: "Task"
+        }
+    }
+    func symbol(_ item: ShortRef) -> String {
+        switch item.type {
+        case "note": "doc.text"
+        case "project": "number"
+        default: "checkmark.circle"
+        }
+    }
+    func help(_ item: ShortRef) -> String {
+        item.app == "notes" ? "Opens the note in Notebook" : "Opens the \(item.type)"
+    }
+
+    func open(_ item: ShortRef) {
+        switch item.type {
+        case "task": openTask(item.id)
+        case "project": openProject(item.id)
+        default:
+            // The server knows where Notebook runs (NOTEBOOK_WEB_URL), so it gives the note's address.
+            opening = item.ref
+            Task {
+                defer { opening = nil }
+                do {
+                    let query = item.ref.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? item.ref
+                    let target: OpenTarget = try await store.api.request("/api/v1/open?ref=\(query)")
+                    guard let url = URL(string: target.url), ["https", "http"].contains(url.scheme ?? "") else {
+                        store.error = "The note's address is not a web address."
+                        return
+                    }
+                    openURL(url)
+                } catch {
+                    store.report(error)
+                }
+            }
+        }
     }
 }
 

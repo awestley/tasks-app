@@ -122,3 +122,20 @@ def test_link_limit(client):
     for index in range(50):
         assert client.post(path, json={"ref": f"pc://notes/note/n{index}"}).status_code == 201
     assert client.post(path, json={"ref": "pc://notes/note/one-more"}).status_code == 422
+
+
+def test_open_gives_the_web_address_of_a_reference(client, notebook):
+    opened = client.get("/api/v1/open", params={"ref": NOTE})
+    assert opened.status_code == 200, opened.text
+    assert opened.json() == {"ref": NOTE, "url": "https://notes.example.test/#note/lx3k2abc123def456"}
+    task = make(client)
+    own = client.get("/api/v1/open", params={"ref": task["ref"]}).json()
+    assert own["url"].endswith(f"/#/task/{task['id']}")
+    assert client.get("/api/v1/open", params={"ref": "pc://other/thing/1"}).status_code == 404
+    assert client.get("/api/v1/open", params={"ref": "not a ref"}).status_code == 404
+
+
+def test_open_needs_notebook_address_for_notes(client, monkeypatch):
+    monkeypatch.setattr(settings, "notebook_web_url", "")
+    missing = client.get("/api/v1/open", params={"ref": NOTE})
+    assert missing.status_code == 404 and "set up" in missing.json()["detail"]

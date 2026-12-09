@@ -553,6 +553,58 @@
         ]
       }
     },
+    "/api/v1/open": {
+      "get": {
+        "tags": [
+          "Links"
+        ],
+        "summary": "Open Ref",
+        "description": "The web address that opens a pc:// reference: a Notebook note (pc://notes/note/<id>, needs NOTEBOOK_WEB_URL)\nor one of this app's tasks and projects. The Mac and iPhone apps use it for [[note:id]] links in descriptions.",
+        "operationId": "open_ref_api_v1_open_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ref",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 500,
+              "title": "Ref"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tasks/{task_id}/links": {
       "get": {
         "tags": [
@@ -6354,6 +6406,26 @@
           "time_sensitive_priority"
         ],
         "title": "NotificationSettingsOut"
+      },
+      "OpenOut": {
+        "properties": {
+          "ref": {
+            "type": "string",
+            "title": "Ref"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ref",
+          "url"
+        ],
+        "title": "OpenOut",
+        "description": "The web address that opens a reference, for apps that cannot open pc:// themselves."
       },
       "ParseInput": {
         "properties": {
