@@ -27,6 +27,9 @@ struct TaskDetailView: View {
     @State private var showDate = false
     @State private var confirmDelete = false
     @State private var pendingSave: Task<Void, Never>?
+    /// The task whose title and notes the fields hold. Leaving a field saves to it, so a switch to another task
+    /// (Previous, Next, a link in the description) never writes this task's text into that one.
+    @State private var loadedID: String?
     /// The unstick conversation, over the task.
     @State private var deepThink: DeepThinkTarget?
     @FocusState private var focus: Field?
@@ -88,7 +91,7 @@ struct TaskDetailView: View {
             .onChange(of: focus) { (old: Field?, _: Field?) in
                 // A task keeps its name: clearing it and leaving the field restores it.
                 if old == .title, title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let task { title = task.title }
-                if old != nil { flush(currentID) }
+                if old != nil { flush(loadedID ?? currentID) }
             }
             .onChange(of: task?.title) { (_: String?, value: String?) in
                 if focus != .title, let value { title = value }
@@ -449,6 +452,7 @@ struct TaskDetailView: View {
 
     func load() {
         guard let task else { return }
+        loadedID = task.id
         title = task.title
         notes = task.description
         cue = task.cue ?? ""
@@ -535,17 +539,23 @@ struct TaskDetailView: View {
             return
         }
         focus = nil
-        flush(currentID)
         currentID = id
     }
     /// A [[project:id]] link in the description: closes the task and shows the project's list.
     func openLinkedProject(_ id: String) {
-        guard store.allProjects.contains(where: { $0.id == id }) else {
+        guard let project = store.allProjects.first(where: { $0.id == id }) else {
             store.error = "That project is not in this workspace."
             return
         }
         close()
-        goToProject(id)
+        guard project.inSpace != store.space else { goToProject(id); return }
+        // A project in the other space: change space first. Changing space resets the list to Today,
+        // so the project is picked once that has run.
+        store.space = project.inSpace
+        Task {
+            try? await Task.sleep(for: .milliseconds(100))
+            goToProject(id)
+        }
     }
     func project(_ task: TodoTask) -> Project? { store.allProjects.first { $0.id == task.project_id } }
     @ViewBuilder func projectChoices(_ task: TodoTask) -> some View {
