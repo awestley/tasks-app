@@ -16,7 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { kindOf, spaceNames } from "./api";
-import { ProjectIcon } from "./ProjectIcon";
+import { ListPie, ProjectIcon, listHidesPie } from "./ProjectIcon";
 import { BrowseScreen, type PhoneTab } from "./phone";
 import { SelectionBar } from "./SelectionBar";
 import { WeekStrip } from "./pieces";
@@ -195,7 +195,15 @@ export function PhonePage({
           )}
           {title}
         </h1>
-        {subtitle && <p className="phone-sub">{subtitle}</p>}
+        {selectedProject && listHidesPie(selectedProject) ? (
+          // The icon took the pie's place by the title, so the progress sits here.
+          <p className="phone-sub has-pie">
+            <ListPie project={selectedProject} size={14} />
+            {subtitle}
+          </p>
+        ) : (
+          subtitle && <p className="phone-sub">{subtitle}</p>
+        )}
       </header>
       {expiredBanner}
       {view === "upcoming" && (
@@ -361,7 +369,11 @@ export function MainColumn({ w, parts }: { w: W; parts: LayoutParts }) {
           ) : (
             <div className="list-toolbar">
               <span>
-                <Layers size={15} />
+                {selectedProject && listHidesPie(selectedProject) ? (
+                  <ListPie project={selectedProject} size={15} />
+                ) : (
+                  <Layers size={15} />
+                )}
                 {view === "completed"
                   ? `${shown.length} completed`
                   : (() => {

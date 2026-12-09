@@ -109,6 +109,8 @@ class Project(Base):
     # "project" or "list". Lists (packing, meeting prep, gifts) are shown in their own section, keep checked
     # items in view and show progress.
     kind: Mapped[str] = mapped_column(String(10), default="project", server_default="project", index=True)
+    # A name from schemas.Icon, shown in place of the # or the list's pie. Null shows that default mark.
+    icon: Mapped[str | None] = mapped_column(String(20))
     # Deep think goals. A project is a goal when state is set: active, someday or dropped. Plain projects leave
     # all five empty and behave as before.
     outcome: Mapped[str | None] = mapped_column(Text)  # The definition of done.

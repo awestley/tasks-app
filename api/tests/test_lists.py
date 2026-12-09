@@ -180,3 +180,20 @@ def test_flesh_out_never_gets_list_wide_tools():
 
     blocked = set(Settings.model_fields["agent_blocked_tools"].default.split(","))
     assert {"add_heading", "update_heading", "uncheck_list"} <= blocked
+
+
+def test_projects_and_lists_keep_a_chosen_icon_until_it_is_cleared(client):
+    def edit(project, **changes):
+        response = client.patch(f"/api/v1/projects/{project['id']}", json=changes)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    project = create(client, "projects", name="Home")
+    assert project["icon"] is None
+    packing = create(client, "projects", name="Packing", kind="list", icon="suitcase")
+    assert packing["icon"] == "suitcase"
+    assert edit(project, icon="home")["icon"] == "home"
+    # Other edits leave the icon alone, and null puts the default mark back.
+    assert edit(project, name="House")["icon"] == "home"
+    assert edit(project, icon=None)["icon"] is None
+    assert client.post("/api/v1/projects", json={"name": "X", "icon": "rocketship"}).status_code == 422

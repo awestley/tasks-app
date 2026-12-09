@@ -80,6 +80,7 @@ export type ProjectChanges = Partial<
     | "color"
     | "space"
     | "kind"
+    | "icon"
     | "outcome"
     | "why"
     | "state"
@@ -913,6 +914,7 @@ export function createProject(
   color: string,
   space: Space = state.space,
   kind: ProjectKind = "project",
+  icon: string | null = null,
 ): Project {
   const project: Project = {
     id: crypto.randomUUID(),
@@ -920,6 +922,7 @@ export function createProject(
     color,
     space,
     kind,
+    icon,
     headings: [],
   };
   enqueue({ op: opId(), at: Date.now(), kind: "project-create", project });

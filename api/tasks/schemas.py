@@ -15,6 +15,17 @@ Space = Literal["personal", "work"]
 Kind = Literal["project", "list"]
 # A deep think goal is a project with a state. Plain projects have none.
 GoalState = Literal["active", "someday", "dropped"]
+# The icons a project or list can show in place of its # or progress pie. The apps draw each name with their own
+# icon set (Lucide on web, SF Symbols on Apple), so a new name needs all three.
+# fmt: off
+Icon = Literal[
+    "home", "briefcase", "building", "cart", "bag", "gift", "package", "plane", "suitcase", "car", "bike", "map",
+    "globe", "tent", "book", "graduation", "lightbulb", "brain", "heart", "health", "dumbbell", "utensils", "coffee",
+    "dollar", "card", "chart", "code", "laptop", "phone", "mail", "calendar", "users", "user", "paw", "leaf", "tree",
+    "sun", "moon", "wrench", "hammer", "paint", "music", "camera", "film", "game", "star", "flag", "target",
+    "trophy", "bell", "file", "folder", "archive", "clipboard", "checklist", "sparkles", "bolt", "shield", "key",
+]
+# fmt: on
 
 
 class Model(BaseModel):
@@ -31,6 +42,8 @@ class ProjectIn(Model):
     color: str = Field(default="#2563eb", pattern=r"^#[0-9a-fA-F]{6}$")
     space: Space = "personal"
     kind: Kind = "project"
+    # Shown in place of the # (projects) or progress pie (lists). Null keeps that default mark.
+    icon: Icon | None = None
     # Deep think goal fields, all optional. Setting outcome or final_task_id on a plain project makes it an
     # active goal. final_task_id and next_task_id must be tasks of this project.
     outcome: str | None = Field(default=None, max_length=2000)
@@ -54,6 +67,8 @@ class ProjectPatch(Model):
     space: Space = None
     # Turns a project into a list or back. Its tasks and headings stay.
     kind: Kind = None
+    # Null clears the icon, so the project shows its # or the list its pie again.
+    icon: Icon | None = None
     # Goal fields. Null clears one; a null state turns the goal back into a plain project.
     outcome: str | None = Field(default=None, max_length=2000)
     why: str | None = Field(default=None, max_length=300)
@@ -89,6 +104,7 @@ class ProjectOut(ProjectIn):
     id: str
     space: str = "personal"
     kind: str = "project"
+    icon: str | None = None
     outcome: str | None = None
     why: str | None = None
     state: str | None = None

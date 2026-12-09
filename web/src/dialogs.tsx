@@ -27,6 +27,8 @@ import {
   type Token,
 } from "./api";
 import { LinksEditor } from "./LinksEditor";
+import { Pie } from "./ProjectIcon";
+import { PROJECT_ICONS } from "./projectIcons";
 import { SpaceSwitch } from "./SpaceSwitch";
 import { PushSettings } from "./PushSettings";
 import { autoReminder, setAutoReminder } from "./reminders";
@@ -139,6 +141,100 @@ function KindSwitch({
   );
 }
 
+/** Default, then every icon, drawn in the chosen color. Arrow keys move the choice. */
+function IconPicker({
+  icon,
+  color,
+  kind,
+  change,
+}: {
+  icon: string | null;
+  color: string;
+  kind: ProjectKind;
+  change: (icon: string | null) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const choices: {
+    key: string | null;
+    label: string;
+    mark: React.ReactNode;
+  }[] = [
+    {
+      key: null,
+      label: "Default",
+      mark:
+        kind === "list" ? (
+          <Pie color={color} done={1} total={3} size={17} />
+        ) : (
+          <span className="icon-choice-hash">#</span>
+        ),
+    },
+    ...PROJECT_ICONS.map(({ key, label, Icon }) => ({
+      key,
+      label,
+      mark: <Icon size={18} strokeWidth={2} aria-hidden />,
+    })),
+  ];
+  const current = Math.max(
+    0,
+    choices.findIndex((c) => c.key === icon),
+  );
+  const move = (e: React.KeyboardEvent) => {
+    const buttons = Array.from(
+      ref.current?.querySelectorAll<HTMLButtonElement>("button") ?? [],
+    );
+    // Columns follow the width the grid wrapped to.
+    const columns =
+      buttons.filter((b) => b.offsetTop === buttons[0]?.offsetTop).length || 1;
+    const step = {
+      ArrowLeft: -1,
+      ArrowRight: 1,
+      ArrowUp: -columns,
+      ArrowDown: columns,
+    }[e.key];
+    let next =
+      step === undefined
+        ? e.key === "Home"
+          ? 0
+          : e.key === "End"
+            ? choices.length - 1
+            : -1
+        : current + step;
+    if (next < 0 && step === undefined) return;
+    e.preventDefault();
+    next = Math.min(choices.length - 1, Math.max(0, next));
+    change(choices[next].key);
+    buttons[next]?.focus();
+    buttons[next]?.scrollIntoView({ block: "nearest" });
+  };
+  return (
+    <div
+      className="icon-choices"
+      role="radiogroup"
+      aria-label="Icon"
+      ref={ref}
+      onKeyDown={move}
+      style={{ "--choice-color": color } as React.CSSProperties}
+    >
+      {choices.map((c, i) => (
+        <button
+          key={c.key ?? "default"}
+          type="button"
+          role="radio"
+          aria-checked={i === current}
+          aria-label={c.label}
+          title={c.label}
+          tabIndex={i === current ? 0 : -1}
+          className={`icon-choice${i === current ? " is-selected" : ""}`}
+          onClick={() => change(c.key)}
+        >
+          {c.mark}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function ProjectEditor({
   project,
   kind: newKind = "project",
@@ -150,7 +246,13 @@ export function ProjectEditor({
   project:
     | (Pick<
         Project,
-        "name" | "color" | "outcome" | "why" | "state" | "final_task_id"
+        | "name"
+        | "color"
+        | "icon"
+        | "outcome"
+        | "why"
+        | "state"
+        | "final_task_id"
       > & {
         id?: string;
         space?: Space;
@@ -167,6 +269,8 @@ export function ProjectEditor({
     color: string,
     space: Space,
     kind: ProjectKind,
+    /** A key from projectIcons.ts, or null for the default # or pie. */
+    icon: string | null,
     /** Only the goal fields that changed. */
     goal: Partial<Pick<Project, "outcome" | "why" | "state">>,
   ) => void;
@@ -180,6 +284,7 @@ export function ProjectEditor({
     [kind, setKind] = useState<ProjectKind>(
       project ? kindOf(project) : newKind,
     ),
+    [icon, setIcon] = useState<string | null>(project?.icon ?? null),
     [confirm, setConfirm] = useState(false),
     [state, setState] = useState<GoalState | null>(project?.state ?? null),
     [outcome, setOutcome] = useState(project?.outcome ?? ""),
@@ -204,7 +309,8 @@ export function ProjectEditor({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (name.trim()) save(name.trim(), color, space, kind, goalChanges());
+          if (name.trim())
+            save(name.trim(), color, space, kind, icon, goalChanges());
         }}
       >
         <div className="modal-heading">
@@ -248,6 +354,10 @@ export function ProjectEditor({
               onChange={(e) => setColor(e.target.value)}
             />
           </div>
+        </div>
+        <div className="field-label">
+          Icon
+          <IconPicker icon={icon} color={color} kind={kind} change={setIcon} />
         </div>
         <div className="field-label">
           Type

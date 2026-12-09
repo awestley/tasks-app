@@ -7330,6 +7330,78 @@
             "title": "Kind",
             "default": "project"
           },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "home",
+                  "briefcase",
+                  "building",
+                  "cart",
+                  "bag",
+                  "gift",
+                  "package",
+                  "plane",
+                  "suitcase",
+                  "car",
+                  "bike",
+                  "map",
+                  "globe",
+                  "tent",
+                  "book",
+                  "graduation",
+                  "lightbulb",
+                  "brain",
+                  "heart",
+                  "health",
+                  "dumbbell",
+                  "utensils",
+                  "coffee",
+                  "dollar",
+                  "card",
+                  "chart",
+                  "code",
+                  "laptop",
+                  "phone",
+                  "mail",
+                  "calendar",
+                  "users",
+                  "user",
+                  "paw",
+                  "leaf",
+                  "tree",
+                  "sun",
+                  "moon",
+                  "wrench",
+                  "hammer",
+                  "paint",
+                  "music",
+                  "camera",
+                  "film",
+                  "game",
+                  "star",
+                  "flag",
+                  "target",
+                  "trophy",
+                  "bell",
+                  "file",
+                  "folder",
+                  "archive",
+                  "clipboard",
+                  "checklist",
+                  "sparkles",
+                  "bolt",
+                  "shield",
+                  "key"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
           "outcome": {
             "anyOf": [
               {
@@ -7435,6 +7507,17 @@
             "type": "string",
             "title": "Kind",
             "default": "project"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
           },
           "outcome": {
             "anyOf": [
@@ -7546,6 +7629,78 @@
               "list"
             ],
             "title": "Kind"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "home",
+                  "briefcase",
+                  "building",
+                  "cart",
+                  "bag",
+                  "gift",
+                  "package",
+                  "plane",
+                  "suitcase",
+                  "car",
+                  "bike",
+                  "map",
+                  "globe",
+                  "tent",
+                  "book",
+                  "graduation",
+                  "lightbulb",
+                  "brain",
+                  "heart",
+                  "health",
+                  "dumbbell",
+                  "utensils",
+                  "coffee",
+                  "dollar",
+                  "card",
+                  "chart",
+                  "code",
+                  "laptop",
+                  "phone",
+                  "mail",
+                  "calendar",
+                  "users",
+                  "user",
+                  "paw",
+                  "leaf",
+                  "tree",
+                  "sun",
+                  "moon",
+                  "wrench",
+                  "hammer",
+                  "paint",
+                  "music",
+                  "camera",
+                  "film",
+                  "game",
+                  "star",
+                  "flag",
+                  "target",
+                  "trophy",
+                  "bell",
+                  "file",
+                  "folder",
+                  "archive",
+                  "clipboard",
+                  "checklist",
+                  "sparkles",
+                  "bolt",
+                  "shield",
+                  "key"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
           },
           "outcome": {
             "anyOf": [

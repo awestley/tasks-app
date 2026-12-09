@@ -424,3 +424,13 @@ The add task sheet on Mac and iPhone was a stock settings form. It is now a comp
 - iPhone UI tests on a dedicated simulator: `testQuickEntryAndPersistence` (light and dark) and `testListKeepsCheckedItemsUntilUncheckAll` passed. The quick entry test attaches a screenshot of the composer; a run with a name long enough to wrap showed the tints in place.
 
 Not verified: iPad, and Dynamic Type sizes other than the default.
+
+## Project and list icons, December 9, 2026
+
+A project or list can show an icon from a fixed set of 59 (`Icon` in `api/tasks/schemas.py`) in its color, in place of its # or progress pie. The icon is a nullable `icon` on projects (migration 0015); `PATCH` with `icon: null` puts the default mark back. `create_project` and `update_project` take `icon` (an empty string clears it). Each app draws the names with its own icons: Lucide on web (`web/src/projectIcons.ts`), SF Symbols on Apple (`ProjectIcon` in `Models.swift`). The project editor on web, Mac and iPhone has an Icon grid under Color: Default first, then every icon in the chosen color. A list with an icon still shows its pie in its page header, beside the item count.
+
+- API tests: icons on create and edit, other edits keep the icon, null clears it, unknown names are refused; MCP set and clear; the migration test reaches 0015. Full suite passed.
+- Web build and unit tests, including a test that the web catalog matches the API's names in order.
+- The web app against a temporary backend, in light, dark and at phone width: picking an icon and Default in the editor saves and clears it on the server, arrow keys move the choice, lists with an icon keep the pie in the header.
+
+Not verified: the icons in web menus, quick add and task detail by eye (same component as the sidebar); the browser test suite.

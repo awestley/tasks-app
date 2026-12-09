@@ -23,6 +23,8 @@ export type Project = {
   space: Space;
   /** Missing in copies saved before lists existed: those are projects. */
   kind?: ProjectKind;
+  /** A key from projectIcons.ts shown in place of the # or pie. Null or unknown: the default mark. */
+  icon?: string | null;
   headings?: Heading[];
   /** Deep think: the definition of done. A project with a state is a goal. */
   outcome?: string | null;
