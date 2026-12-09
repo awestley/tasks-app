@@ -1823,7 +1823,7 @@ struct ProjectEditorView: View {
                     Text("Project").tag("project")
                     Text("List").tag("list")
                 }.pickerStyle(.segmented)
-                LabeledContent("Color") { ProjectColorSwatches(color: $color, original: project?.color) }
+                Section("Color") { ProjectColorSwatches(color: $color, original: project?.color) }
                 Section("Icon") {
                     ProjectIconPicker(icon: $icon, color: Color(hex: color), isList: kind == "list")
                 }
@@ -2243,8 +2243,10 @@ struct ProjectIconPicker: View {
     @Binding var icon: String?
     let color: Color
     let isList: Bool
+    /// Shared with the color swatches above, so their columns line up with the icons'.
+    static let columns = [GridItem(.adaptive(minimum: 34, maximum: 44), spacing: 6)]
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 34, maximum: 44), spacing: 6)], spacing: 6) {
+        LazyVGrid(columns: Self.columns, spacing: 6) {
             ProjectIconCell(label: "Default", identifier: "project-icon-default", selected: icon == nil, color: color, mark: {
                 if isList {
                     Circle().strokeBorder(color, lineWidth: 1.6).frame(width: 16, height: 16)
@@ -2289,25 +2291,32 @@ struct ProjectIconCell<Mark: View>: View {
         .accessibilityIdentifier(identifier)
     }
 }
-/// The color choice in the project editor: a row of swatches, the chosen one ringed.
+/// The color choice in the project editor: the web's 11 swatches, the chosen one ringed, in the icon grid's columns.
 struct ProjectColorSwatches: View {
     @Binding var color: String
-    /// The saved color. One set elsewhere, such as on the web, shows first so it can be kept.
+    /// The saved color. A custom one picked on the web shows first so it can be kept.
     var original: String? = nil
-    static let colors = [("#2563eb", "Blue"), ("#9eafa0", "Sage"), ("#ceae7b", "Sand"), ("#c98277", "Clay"), ("#7babc1", "Sky")]
+    /// The same colors, in the same order, as the web editor (`SWATCHES` in web/src/dialogs.tsx).
+    static let colors = [
+        ("#db4035", "Red"), ("#ff9933", "Orange"), ("#fad000", "Yellow"), ("#7ecc49", "Lime"), ("#299438", "Green"),
+        ("#6accbc", "Teal"), ("#14aaf5", "Sky"), ("#2563eb", "Blue"), ("#884dff", "Purple"), ("#e05194", "Magenta"),
+        ("#808080", "Gray"),
+    ]
     var choices: [(String, String)] {
         guard let saved = original?.lowercased(), !Self.colors.contains(where: { $0.0 == saved }) else { return Self.colors }
         return [(saved, "Current color")] + Self.colors
     }
     var body: some View {
-        HStack(spacing: 8) {
+        LazyVGrid(columns: ProjectIconPicker.columns, spacing: 6) {
             ForEach(choices, id: \.0) { value, name in
                 let selected = color.lowercased() == value
                 Button { color = value } label: {
-                    Circle().fill(Color(hex: value)).frame(width: 18, height: 18)
+                    Circle().fill(Color(hex: value)).frame(width: 20, height: 20)
                         .padding(3)
-                        .overlay(Circle().strokeBorder(selected ? Color(hex: value) : Color.clear, lineWidth: 1.5))
-                        .contentShape(Circle())
+                        .overlay(Circle().strokeBorder(selected ? Color(hex: value) : Color.clear, lineWidth: 2))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 30)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(name)
@@ -2315,6 +2324,7 @@ struct ProjectColorSwatches: View {
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
+        .padding(.vertical, 4)
     }
 }
 /// A list's progress: a circle in the list's color, filled like a pie as its items are checked.

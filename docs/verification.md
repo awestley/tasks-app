@@ -479,3 +479,12 @@ A third real-model run at `8e246fb`: with Notebook answering 401, Flesh out was 
 A separate review of the branch then found and fixed: closing a server that answered initialize and then hung took about 5 minutes (the client's goodbye request and a hung read each wait up to 300 s), so the 10 s limit did not hold; a failed connection is now torn down at once inside its own cancel scope (checked against a local server doing exactly that: skipped in 2 s with a 2 s limit). A cancellation of the run itself that arrived while a connection was failing could be logged as a skipped server and lost; it now propagates (checked). A failure to open this app's own MCP endpoint read as "Stopped after the time limit." with nothing logged; it now says "Could not open the connection to this app's own tools." and is logged. A run with an unreached server and no text from the model now keeps the hard part as its summary.
 
 Not verified: listing tools inside the limit against the real model, and Notebook through the agent, which needs a valid `NOTEBOOK_TOKEN` in `api/.env` on the Mac (Notebook answered 401). Python 3.14 on the Mac and 3.13 here; the hosted image's 3.12 was not tried.
+
+## Same 11 project colors on every platform, December 9, 2026
+
+The Mac and iPhone project editor offered 5 muted colors while the web offered 11. Both now offer the web's 11 (red, orange, yellow, lime, green, teal, sky, blue, purple, magenta, gray), in the same order. On Apple the colors have their own section above Icon and use the icon grid's columns, so each swatch sits over an icon and the colors wrap the way the icons do. A custom color picked on the web still shows first as "Current color". The web swatches are now named for screen readers and on hover.
+
+- Web build and unit tests.
+- macOS and iOS Simulator Debug builds. Against a temporary backend, the Mac editor was shot in light and dark for an orange project with the hammer icon and for a project with a custom color (#8b5a2b), which shows "Current color" first and ringed.
+
+Not verified here: the iPhone editor, which waits for simulator access.
