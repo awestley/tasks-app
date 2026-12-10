@@ -515,3 +515,11 @@ On iPhone the task screen could show "Something needs your attention: cancelled"
 - Read every place that reports an error on Mac and iPhone; all of `store.perform`, the Links sections and pull to refresh go through `Store.report`.
 
 Not verified: reproducing the alert, which depends on timing, and a UI test for it.
+
+## Date scheduler on iPhone and Mac, December 10, 2026
+
+On iPhone the task view's date popover became a sheet with a 300-point calendar floating in empty space. The task view and quick add now share one scheduler, after Todoist's: a field at the top for a typed date or pattern ("every wed 9am", "next fri", "in 3 days"), quick choices (Today, Tomorrow, This weekend, Next week, No date) with their dates, a weekday row and a scrolling list of months that fills the screen, and Time and Repeat at the foot. On iPhone it is a full-height sheet; on iPad and Mac a popover. Typed text is read with the server's quick add rules (`/api/v1/tasks/parse`, the same rules as the web's typed date), and only text that is all date, time and repeat is taken. "Every Wednesday" is a weekly series starting on the next Wednesday. Repeat names say the day they keep ("Every Wednesday", "Every month on the 16th"), in the scheduler and in the task view's date.
+
+- A separate review of the diff for compile and logic problems; its findings (priority or labels in typed text, a server error shown as "Not a date I know", the month range for far dates, a wrong comment) were fixed.
+
+Not verified here: the macOS and iOS builds, and light and dark screenshots, which wait for the Mac. Recurrence is still daily, weekly or monthly, so patterns such as "every weekday" or "every 2 weeks" are not read.
