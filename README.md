@@ -218,6 +218,8 @@ npx playwright install chromium
 npm test
 ```
 
+`web/tests/main-flows.spec.ts` runs the main flows (sign in and out, Personal and Work, views, adding, completing, the date sheet, priority, lists, search, settings, links the apps open) three times: in a desktop browser, as the Mac app (its window size, with `window.tasksNative` emulated) and as the iPhone app (touch and phone width, emulated the same way). CI runs the file again in WebKit, the engine of the apps and Safari (`TASKS_APP_ENGINE=webkit`).
+
 The browser test uses the real backend and local development account, creates test resources, verifies persisted edits, completion/restoration, project management and token revocation, then removes its test resources. Set `CHROME_PATH` if using an already-installed Chromium binary.
 
 PostgreSQL tests use `TEST_DATABASE_URL`. **Use a disposable database only:** the test fixtures recreate the tables. Never point it at a real workspace. Migration verification uses `alembic upgrade head` and `alembic check`. After changing the API, update the schema snapshot with `api/.venv/bin/python scripts/export_openapi.py`; a test fails if it is out of date.
