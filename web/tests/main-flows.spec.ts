@@ -17,8 +17,10 @@ type NativeCall = { op: string; body?: Record<string, unknown> };
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 const { defaultBrowserType, ...iphone } = devices["iPhone 15"];
-/** TASKS_APP_ENGINE=webkit runs the app shells in WebKit, the engine of the apps' web views. CI does. */
+/** TASKS_APP_ENGINE=webkit runs this file in WebKit, the engine of the apps' web views; CI runs the app shells so. */
 const appEngine = process.env.TASKS_APP_ENGINE as "webkit" | undefined;
+// The engine is per worker, so Playwright takes it only for the whole file; CI then picks the app shells.
+if (appEngine) base.use({ browserName: appEngine });
 
 const shells: {
   kind: Kind;
@@ -347,7 +349,6 @@ for (const shell of shells) {
     test.use({
       timezoneId: "America/New_York",
       ...shell.use,
-      ...(shell.native && appEngine ? { browserName: appEngine } : {}),
     });
 
     test("signs in and out", async ({ app, page }) => {
