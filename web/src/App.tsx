@@ -1764,7 +1764,9 @@ function Workspace({
           ? view
           : "browse";
     const goTab = (next: PhoneTab) => {
-      if (next === tab && phoneScreen === "list")
+      // Tapping the tab already shown scrolls to the top, as on iOS. A view opened from Browse
+      // (All tasks, a project) goes back to Browse instead, as a tab pops to its first screen.
+      if (next === tab && phoneScreen === "list" && next !== "browse")
         return scrollTo({ top: 0, behavior: "smooth" });
       setOpenId(null);
       setSelected(null);

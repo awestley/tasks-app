@@ -561,3 +561,13 @@ All tasks (its rows and its count, on desktop and phone) now leaves out the item
 - Phone-width screenshots of All tasks in light and dark were reviewed.
 
 Not verified: the iPhone and Mac apps themselves (they show the web app once the web shell ships), and the hosted server.
+
+## Main flows in the browser, the Mac app and the iPhone app, December 10, 2026
+
+v0.7.0 shipped the apps as web views with a Work switch that did nothing on the Mac, and no test ran the web app the way the apps show it. `web/tests/main-flows.spec.ts` now runs the main flows in three shells: a 1440-pixel desktop browser; the Mac app at its default 1180 by 760 window with `window.tasksNative` = `{platform: "macos", top: "28px"}`; and the iPhone app (iPhone 15 touch and viewport) with `{platform: "ios", top: "env(safe-area-inset-top)"}`, as `apple/Tasks/Shell.swift` sets them. The emulated bridge answers like the app (signIn signs the page in and reloads it, pushState, enablePush, disablePush) and records every call, so the tests check that the page tells the app about sign-out and changed tasks. Every step is a click, or a tap on the iPhone, through the screen. Flows: sign in and out, Personal and Work (and the space kept after a reload), moving between views and hiding the sidebar, adding a task (Return and the Add task button, with typed date and priority), completing and Undo, the date sheet (typed "every wed 9am", then Tomorrow), priority in quick add and the task view, a list with items and its pie, search, settings and the app's notification switch, links the app opens (a task, a task in the other space, a project), and the keyboard on desktop and Mac.
+
+Found and fixed: on the iPhone, the Browse tab did nothing from a view opened in Browse (All tasks, Completed, a project); it only scrolled to the top. It now goes back to Browse, as a tab bar does on iOS.
+
+- 36 new tests (35 run, the keyboard test skips on the iPhone) and the full Playwright suite (84 passed) against a temporary SQLite backend with local sign-in, in Chromium. CI runs the Mac and iPhone shells again in WebKit.
+
+Not verified: the native layer itself (the Mac title bar strip, WKWebView's handling of clicks and touches, the real sign-in handoff); those need the apps' UI tests. WebKit was not available here, so the WebKit run is verified only by CI. Some older specs (lists, spaces, a reminders regression) fail when run again on a database that already holds their data from an earlier run; on a fresh database, as in CI, all pass.
