@@ -20,7 +20,7 @@ Written on 2026-11-22 for a Claude that has never seen this project. Sources: 21
 | `web/src/` | React app. `store.ts` is the local replica and outbox. `phone.tsx` is the phone layout. `clean.css` + `clean-bridge.css` are the design tokens |
 | `web/vendor/` | Vendored private packages (`@awestley/glassive`, `@awestley/pc-runtime`) |
 | `apple/` | XcodeGen project (`project.yml`). `Tasks/` app code, `TasksUITests/`, `NotificationService/` |
-| `scripts/` | `start.sh` (build and run everything), `dev.sh` (live reload), `test-ios.sh`, `check_mcp.py`, `export_openapi.py`, `import_todoist.py`, `generate-vapid.py` |
+| `scripts/` | `start.sh` (build and run everything), `dev.sh` (live reload), `test-ios.sh`, `test-macos.sh`, `check_mcp.py`, `export_openapi.py`, `import_todoist.py`, `generate-vapid.py` |
 | `docs/` | `architecture.md`, `authentication.md`, `contract.md`, `reminders.md` (quick entry, push, Siri), `deployment.md`, `apple-auth.md`, `verification.md` (dated test record), `openapi.json` (snapshot, a test checks it) |
 | `postman/` | Postman mocks and simulations for Apple sign-in and push |
 | `.do/app.yaml`, `compose.yaml`, `Caddyfile`, `Dockerfile` | DigitalOcean App Platform and Droplet deployment, all with placeholders |
