@@ -828,11 +828,16 @@ struct DateScheduler: View {
                     .foregroundStyle(result == nil ? Clean.textMuted : Clean.accent)
                     .frame(width: 24)
                 if let result {
+                    // The day and time on top, then the repeat, or the full date when it does not repeat.
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(Self.summary(result)).foregroundStyle(Clean.text)
-                        Text(DateOnly.date(result.date ?? today).formatted(.dateTime.weekday(.wide).month(.wide).day().year()))
-                            .font(Self.detailFont).foregroundStyle(Clean.textMuted)
+                        Text(Self.summary(DueValue(date: result.date, time: result.time)))
+                            .foregroundStyle(Clean.text).lineLimit(1)
+                        Text(result.recurrence.map { Self.repeatName($0, date: result.date) }
+                             ?? DateOnly.date(result.date ?? today).formatted(.dateTime.weekday(.wide).month(.wide).day().year()))
+                            .font(Self.detailFont).foregroundStyle(result.recurrence == nil ? Clean.textMuted : Clean.accent)
+                            .lineLimit(1)
                     }
+                    .accessibilityElement(children: .combine)
                 } else {
                     Text(readingFor != trimmed ? "Reading…" : readFailed ? "Could not reach the server" : "Not a date I know").foregroundStyle(Clean.textMuted)
                 }
@@ -990,7 +995,7 @@ struct DateScheduler: View {
                     }
                 }
                 .padding(.horizontal, Self.gridInset)
-                .padding(.top, 10)
+                .padding(.top, 4)
                 .padding(.bottom, 16)
             }
             #if os(iOS)
@@ -1023,6 +1028,7 @@ struct DateScheduler: View {
                     showTime = false
                 }
                 .presentationCompactAdaptation(.popover)
+                .presentationBackground(Clean.page)
             }
             .accessibilityLabel(value.time.map { "Time, \(DueEditor.clock($0).formatted(date: .omitted, time: .shortened))" } ?? "Time, none")
 
@@ -1122,12 +1128,13 @@ struct SchedulerMonth: View {
         let lead = (calendar.component(.weekday, from: month) - calendar.firstWeekday + 7) % 7
         let days: [String?] = Array(repeating: nil, count: lead)
             + (0..<count).map { offset in calendar.date(byAdding: .day, value: offset, to: month).map(DateOnly.string) }
-        VStack(alignment: .leading, spacing: 4) {
+        // The space above the month's name is part of the month, so a month scrolled to the top keeps it.
+        VStack(alignment: .leading, spacing: 0) {
             Text(month.formatted(.dateTime.month(.wide).year()))
                 .font(DateScheduler.bodyFont.weight(.semibold))
                 .foregroundStyle(Clean.text)
                 .padding(.horizontal, 8)
-                .padding(.bottom, 2)
+                .padding(.top, Self.titleTop)
                 .accessibilityAddTraits(.isHeader)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 2) {
                 ForEach(Array(days.enumerated()), id: \.offset) { _, day in
@@ -1165,10 +1172,12 @@ struct SchedulerMonth: View {
     static let fontSize: CGFloat = 13
     static let circle: CGFloat = 28
     static let cellHeight: CGFloat = 32
+    static let titleTop: CGFloat = 8
     #else
     static let fontSize: CGFloat = 18
     static let circle: CGFloat = 42
     static let cellHeight: CGFloat = 48
+    static let titleTop: CGFloat = 12
     #endif
 }
 
@@ -1221,8 +1230,12 @@ struct SchedulerTime: View {
                 .labelsHidden()
                 #if os(iOS)
                 .datePickerStyle(.wheel)
-                #endif
+                // The wheel asks for more than the popover's width; held to it, it stays centered and whole.
+                .frame(width: Self.width, height: 180)
+                .clipped()
+                #else
                 .frame(maxWidth: .infinity)
+                #endif
             if showZone {
                 HStack {
                     Text("Time zone").foregroundStyle(Clean.textSecondary)
@@ -1240,18 +1253,26 @@ struct SchedulerTime: View {
                         .foregroundStyle(Clean.danger)
                 }
                 Spacer()
-                Button("Set time") {
+                Button {
                     let parts = Calendar.current.dateComponents([.hour, .minute], from: draft)
                     done(String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0))
+                } label: {
+                    Text("Set time")
+                        .font(DateScheduler.bodyFont.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16)
+                        .frame(height: DateScheduler.fieldHeight - 4)
+                        .background(Clean.accent, in: Capsule())
+                        .contentShape(Capsule())
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(Clean.accent)
+                .buttonStyle(.plain)
             }
         }
         .font(DateScheduler.bodyFont)
+        .frame(width: Self.width)
         .padding(16)
-        .frame(width: 300)
     }
+    static let width: CGFloat = 268
 }
 
 /// A [[type:id|Label]] link or ![[type:id]] embed written in a description, found the way the web's
