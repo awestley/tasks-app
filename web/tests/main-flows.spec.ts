@@ -50,15 +50,10 @@ const shells: {
 
 /** Stands in for the app around the web view: what Shell.swift's bootstrap script and bridge do. */
 function emulateApp(native: { platform: string; top: string }) {
-  const w = window as unknown as {
-    tasksNative?: unknown;
-    __nativeCalls: { op: string; body?: unknown }[];
-  };
-  w.__nativeCalls = JSON.parse(sessionStorage.getItem("nativeCalls") || "[]");
-  const record = (op: string, body?: unknown) => {
-    w.__nativeCalls.push({ op, body });
-    sessionStorage.setItem("nativeCalls", JSON.stringify(w.__nativeCalls));
-  };
+  const w = window as unknown as { tasksNative?: unknown };
+  // The test reads the calls from the console, so they survive the page loading again.
+  const record = (op: string, body?: unknown) =>
+    console.info("[tasksNative] " + JSON.stringify({ op, body }));
   let push = false;
   w.tasksNative = Object.freeze({
     platform: native.platform,
@@ -98,6 +93,7 @@ class App {
   constructor(
     readonly page: Page,
     readonly kind: Kind,
+    readonly calls: NativeCall[],
   ) {
     this.phone = kind === "iphone";
   }
@@ -125,12 +121,9 @@ class App {
     return this.rows.filter({ hasText: text });
   }
 
+  /** What the page asked of the app, in order, across page loads. */
   async nativeCalls(): Promise<NativeCall[]> {
-    return this.page.evaluate(
-      () =>
-        (window as unknown as { __nativeCalls?: NativeCall[] }).__nativeCalls ??
-        [],
-    );
+    return [...this.calls];
   }
 
   async signIn() {
@@ -336,11 +329,44 @@ class App {
 
 for (const shell of shells) {
   const test = base.extend<{ app: App }>({
-    app: async ({ page }, use) => {
+    app: async ({ page }, use, testInfo) => {
       const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      const calls: NativeCall[] = [];
+      // What the page did, kept with a failed test: console lines, failed requests and native calls.
+      const log: string[] = [];
+      const stamp = () => new Date().toISOString().slice(11, 23);
+      page.on("pageerror", (error) => {
+        errors.push(error.message);
+        log.push(`${stamp()} pageerror ${error.message}`);
+      });
+      page.on("console", (message) => {
+        const text = message.text();
+        log.push(`${stamp()} ${message.type()} ${text}`);
+        if (text.startsWith("[tasksNative] "))
+          calls.push(JSON.parse(text.slice("[tasksNative] ".length)));
+      });
+      page.on("framenavigated", (frame) => {
+        if (frame === page.mainFrame())
+          log.push(`${stamp()} navigated ${frame.url()}`);
+      });
+      page.on("requestfailed", (request) =>
+        log.push(
+          `${stamp()} failed ${request.method()} ${request.url()} ${request.failure()?.errorText}`,
+        ),
+      );
+      page.on("response", (response) => {
+        if (response.status() >= 400)
+          log.push(
+            `${stamp()} ${response.status()} ${response.request().method()} ${response.url()}`,
+          );
+      });
       if (shell.native) await page.addInitScript(emulateApp, shell.native);
-      await use(new App(page, shell.kind));
+      await use(new App(page, shell.kind, calls));
+      if (testInfo.status !== testInfo.expectedStatus)
+        await testInfo.attach("page log", {
+          body: log.join("\n"),
+          contentType: "text/plain",
+        });
       expect(errors, "errors on the page").toEqual([]);
     },
   });
@@ -362,6 +388,11 @@ for (const shell of shells) {
         await expect
           .poll(async () => (await app.nativeCalls()).map((c) => c.op))
           .toContain("signedOut");
+        // It must not ask the app to sign it in again while it signs out.
+        await page.waitForTimeout(1500);
+        expect(
+          (await app.nativeCalls()).filter((c) => c.op === "signIn"),
+        ).toHaveLength(1);
         expect(
           await page.evaluate(async () => (await fetch("/api/v1/me")).status),
         ).toBe(401);
