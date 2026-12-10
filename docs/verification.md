@@ -498,3 +498,11 @@ Not verified here: the iPhone editor, which waits for simulator access.
 - Ruff check and format on the new script.
 
 Not verified: installing from the page on the iPhone, or push on the installed build.
+
+## No "cancelled" alert on the task screen, December 10, 2026
+
+On iPhone the task screen could show "Something needs your attention: cancelled". The Links section loads a task's links in a SwiftUI `.task`, and SwiftUI cancels that work when the view goes away or the task changes before the request returns. `URLSession` then throws `URLError.cancelled`, whose text is "cancelled", and `Store.report` showed it as an alert. `Store.report` now ignores cancellations (`URLError.cancelled` and `CancellationError`), which covers every `store.perform` and `.task` load, including pull to refresh. Deep think's first load ignores them too, so closing it while it opens does not leave "cancelled" behind.
+
+- Read every place that reports an error on Mac and iPhone; all of `store.perform`, the Links sections and pull to refresh go through `Store.report`.
+
+Not verified: reproducing the alert, which depends on timing, and a UI test for it.
