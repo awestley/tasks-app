@@ -644,7 +644,7 @@ struct WorkspaceView: View {
     }
     @ViewBuilder var priorityOptions: some View {
         ForEach([(1, "Urgent"), (2, "High"), (3, "Medium"), (4, "Normal")], id: \.0) { value, name in
-            Label(name, systemImage: value == 4 ? "flag" : "flag.fill").tint(Clean.priority(value)).tag(Optional(value))
+            PriorityMenuLabel(value: value, name: name).tint(Clean.priority(value)).tag(Optional(value))
         }
     }
     @ViewBuilder var projectOptions: some View {

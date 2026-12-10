@@ -68,6 +68,39 @@ enum Clean {
     }
 }
 
+/// A priority choice in a menu: the flag in its priority color, as in Todoist.
+/// System menus draw SwiftUI symbols as white templates and ignore foregroundStyle and tint,
+/// so the flag is a platform image drawn in its own color for the current appearance.
+struct PriorityMenuLabel: View {
+    let value: Int
+    let name: String
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Label { Text(name) } icon: { flag }
+    }
+
+    private var symbol: String { value == 4 ? "flag" : "flag.fill" }
+
+    private var flag: Image {
+        #if os(iOS)
+        let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
+        let color = UIColor(Clean.priority(value)).resolvedColor(with: traits)
+        guard let image = UIImage(systemName: symbol) else { return Image(systemName: symbol) }
+        return Image(uiImage: image.withTintColor(color, renderingMode: .alwaysOriginal))
+        #else
+        var color = NSColor(Clean.priority(value))
+        NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
+            color = color.usingColorSpace(.sRGB) ?? color
+        }
+        guard let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [color])) else { return Image(systemName: symbol) }
+        image.isTemplate = false
+        return Image(nsImage: image)
+        #endif
+    }
+}
+
 /// The primary action: the inverse fill with medium-weight text, radius-md.
 struct CleanPrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
