@@ -1380,12 +1380,14 @@ input[type="checkbox"] {
   textarea {
     font-size: 16px;
   }
+  /* Below the status bar and Dynamic Island, which the iPhone app's page runs under (phone.css --safe-t). */
   .modal-backdrop {
     padding: 8px;
+    padding-top: calc(8px + var(--safe-t, 0px));
     align-items: flex-end;
   }
   .modal {
-    max-height: calc(100dvh - 16px);
+    max-height: calc(100dvh - 16px - var(--safe-t, 0px));
     padding: 0 var(--modal-padding) var(--modal-padding);
     border-radius: var(--sidebar-radius);
   }
