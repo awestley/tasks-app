@@ -357,7 +357,10 @@ for (const shell of shells) {
         ),
       );
       page.on("response", (response) => {
-        if (response.status() >= 400)
+        if (
+          response.request().resourceType() === "fetch" ||
+          response.status() >= 400
+        )
           log.push(
             `${stamp()} ${response.status()} ${response.request().method()} ${response.url()}`,
           );
@@ -380,6 +383,7 @@ for (const shell of shells) {
       timezoneId: "America/New_York",
       // A load that never finishes fails its own step rather than the whole test.
       navigationTimeout: 15000,
+      actionTimeout: 10000,
       ...shell.use,
     });
 
