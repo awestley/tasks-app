@@ -42,6 +42,19 @@ final class WorkspaceTests: XCTestCase {
         }
         try await super.tearDown()
     }
+    /// The sign-in screen shows the server as one line with Change until it needs editing. Opens the field.
+    @MainActor func serverField(_ app: XCUIApplication, timeout: TimeInterval = 8) -> XCUIElement {
+        let field = app.textFields["Your server URL"]
+        let change = app.buttons["Change server"]
+        let deadline = Date().addingTimeInterval(timeout)
+        while !field.exists, Date() < deadline {
+            if change.exists, change.isHittable { change.tap() }
+            _ = field.waitForExistence(timeout: 0.5)
+        }
+        return field
+    }
+    /// The sign-in screen's heading, which shows whether or not the server field is open.
+    @MainActor func signInTitle(_ app: XCUIApplication) -> XCUIElement { app.staticTexts["signInTitle"] }
     @MainActor func replace(_ field: XCUIElement, with text: String) {
         field.tap()
         field.press(forDuration: 1.2)
@@ -67,8 +80,8 @@ final class WorkspaceTests: XCTestCase {
             openSettings(app)
             app.buttons["Remove local session"].tap()
         } else if app.alerts.firstMatch.exists { app.alerts.buttons["OK"].tap() }
-        let server = app.textFields["Your server URL"]
-        XCTAssertTrue(server.waitForExistence(timeout: 8), app.debugDescription)
+        let server = serverField(app)
+        XCTAssertTrue(server.exists, app.debugDescription)
         replace(server, with: base)
         app.buttons["Local development"].tap()
         let tokenField = app.secureTextFields.firstMatch
@@ -109,7 +122,7 @@ final class WorkspaceTests: XCTestCase {
         app.activate()
         // Sign-in errors appear on the sign-in card, beside the server they concern.
         XCTAssertTrue(app.staticTexts["Your session has ended. Sign in again."].waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertTrue(app.textFields["Your server URL"].exists)
+        XCTAssertTrue(signInTitle(app).exists)
     }
     @MainActor func testSignOutAndRemoveSessionWorkAfterSessionEndsWithPushOn() async throws {
         // Registers this device as push-enabled, so sign-out has server cleanup to attempt.
@@ -119,7 +132,7 @@ final class WorkspaceTests: XCTestCase {
             openSettings(app)
             try await endSession()
             app.buttons[button].tap()
-            XCTAssertTrue(app.textFields["Your server URL"].waitForExistence(timeout: 10), "\(button): " + app.debugDescription)
+            XCTAssertTrue(signInTitle(app).waitForExistence(timeout: 10), "\(button): " + app.debugDescription)
             XCTAssertFalse(app.alerts.firstMatch.exists || app.staticTexts["signInError"].exists, "\(button) should not report an error")
             app.terminate()
         }
@@ -132,8 +145,8 @@ final class WorkspaceTests: XCTestCase {
             openSettings(app)
             app.buttons["Remove local session"].tap()
         }
-        let server = app.textFields["Your server URL"]
-        XCTAssertTrue(server.waitForExistence(timeout: 8), app.debugDescription)
+        let server = serverField(app)
+        XCTAssertTrue(server.exists, app.debugDescription)
         replace(server, with: base)
         // A server the card already checked keeps its options. Any other server waits for Continue.
         if app.buttons["Continue"].waitForExistence(timeout: 1) { app.buttons["Continue"].tap() }
@@ -146,7 +159,7 @@ final class WorkspaceTests: XCTestCase {
         // A local sign-in is a full session, so settings can manage sessions, and signing out revokes it.
         openSettings(app)
         app.buttons["Sign out"].tap()
-        XCTAssertTrue(server.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(signInTitle(app).waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertFalse(app.staticTexts["signInError"].exists, app.debugDescription)
         XCTAssertTrue(local.waitForExistence(timeout: 10), "A saved server shows its sign-in methods right away: " + app.debugDescription)
     }
@@ -394,8 +407,8 @@ final class WorkspaceTests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         if app.alerts.firstMatch.waitForExistence(timeout: 2) { app.alerts.buttons["OK"].tap() }
-        let server = app.textFields["Your server URL"]
-        XCTAssertTrue(server.waitForExistence(timeout: 8), app.debugDescription)
+        let server = serverField(app)
+        XCTAssertTrue(server.exists, app.debugDescription)
         replace(server, with: base)
         app.buttons["Local development"].tap()
         let tokenField = app.secureTextFields.firstMatch
@@ -483,7 +496,7 @@ final class WorkspaceTests: XCTestCase {
         let remove = app.buttons["Remove local session"]
         for _ in 0..<3 where !remove.exists || !remove.isHittable { app.swipeDown() }
         remove.tap()
-        XCTAssertTrue(app.textFields["Your server URL"].waitForExistence(timeout: 5))
+        XCTAssertTrue(signInTitle(app).waitForExistence(timeout: 5))
     }
     /// Deep think in the everyday views: a goal's next step leads Today with its goal line, waiting tasks stay out of Today,
     /// and completing the step says what moved and what is next.
