@@ -18,7 +18,7 @@ test("task lifecycle, project editing, tokens and responsive layout", async ({
 
   // Add a task through the dialog: priority and label come from the text.
   const name = "Browser check " + Date.now();
-  await page.getByRole("button", { name: "Add task", exact: true }).click();
+  await page.locator(".quick-add").click();
   const dialog = page.getByRole("dialog", { name: "Add task" });
   await dialog.getByLabel("Task name").fill(name + " p1 @testing");
   await dialog

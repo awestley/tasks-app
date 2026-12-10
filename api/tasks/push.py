@@ -249,6 +249,9 @@ def apns_payload(message):
         body["open"] = message.open
     if message.answers:
         body["answers"] = message.answers
+    if message.url:
+        # The app's web view opens the same place a web notification opens.
+        body["url"] = message.url
     return {"apns-push-type": "alert", "apns-priority": "10" if message.level != "passive" else "5"}, body
 
 

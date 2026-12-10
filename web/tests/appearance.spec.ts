@@ -24,7 +24,7 @@ test("dark appearance overrides a light system and is kept", async ({
   expect(await theme(page)).toBe("dark");
   await expect(
     page.locator('meta[name="theme-color"]').first(),
-  ).toHaveAttribute("content", "#0a0a0b");
+  ).toHaveAttribute("content", "#1e1e1e");
   await page.reload();
   await expect(
     page.getByRole("heading", { name: "Today", exact: true }),

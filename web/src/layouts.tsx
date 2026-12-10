@@ -2,10 +2,8 @@
 // rotation or a resize between the two keeps an open sheet and what was typed in it.
 import React from "react";
 import {
-  ArrowDownWideNarrow,
   ChevronLeft,
-  Layers,
-  ListFilter,
+  CircleCheck,
   Menu,
   MoreHorizontal,
   PanelLeft,
@@ -15,11 +13,12 @@ import {
   Target,
   X,
 } from "lucide-react";
-import { kindOf, spaceNames } from "./api";
+import { kindOf } from "./api";
 import { ListPie, ProjectIcon, listHidesPie } from "./ProjectIcon";
+import { projectIconFor } from "./projectIcons";
 import { BrowseScreen, type PhoneTab } from "./phone";
 import { SelectionBar } from "./SelectionBar";
-import { WeekStrip } from "./pieces";
+import { SearchField } from "./Sidebar";
 import { store, type View } from "./routes";
 import type { W } from "./workspaceContext";
 
@@ -69,7 +68,7 @@ export function PhonePage({
   subtitle: string | null;
   viewButton: React.ReactNode;
 }) {
-  const { sections, status, bellButton, expiredBanner } = parts;
+  const { sections, status, expiredBanner } = parts;
   const {
     coarse,
     projects,
@@ -85,16 +84,26 @@ export function PhonePage({
     phoneScreen,
     setPhoneScreen,
     searchRef,
-    listRef,
     navigate,
     menuFor,
     projectMenu,
     listMenu,
+    openQuick,
     setProjectEditor,
     setSettings,
     setShortcuts,
     setBell,
   } = w;
+  // The + and the list's menu, in one floating capsule at the top right, as on the iPhone.
+  const addButton = (
+    <button
+      className="icon-button phone-add"
+      aria-label="Add task"
+      onClick={() => openQuick(phoneScreen === "browse" ? {} : undefined)}
+    >
+      <Plus size={22} strokeWidth={2} />
+    </button>
+  );
   return phoneScreen === "browse" ? (
     <BrowseScreen
       projects={projects}
@@ -113,6 +122,7 @@ export function PhonePage({
       openSettings={() => setSettings(true)}
       openShortcuts={coarse ? undefined : () => setShortcuts(true)}
       status={status}
+      actions={<div className="phone-actions">{addButton}</div>}
     />
   ) : phoneScreen === "search" ? (
     <div className="phone-page">
@@ -175,24 +185,28 @@ export function PhonePage({
           <span className="phone-bar-title">{title}</span>
           <div className="phone-bar-actions">
             {status}
-            {thinkButton(w, true)}
-            {selectedProject && (
-              <button
-                className="icon-button"
-                aria-label={`Edit ${kindOf(selectedProject)}`}
-                onClick={() => setProjectEditor(selectedProject)}
-              >
-                <Pencil size={19} />
-              </button>
-            )}
-            {bellButton}
-            {viewButton}
+            <div className="phone-actions">
+              {thinkButton(w, true)}
+              {selectedProject && (
+                <button
+                  className="icon-button"
+                  aria-label={`Edit ${kindOf(selectedProject)}`}
+                  onClick={() => setProjectEditor(selectedProject)}
+                >
+                  <Pencil size={19} />
+                </button>
+              )}
+              {addButton}
+              {viewButton}
+            </div>
           </div>
         </div>
         <h1>
-          {selectedProject && (
-            <ProjectIcon project={selectedProject} size={24} />
-          )}
+          {selectedProject &&
+            (kindOf(selectedProject) === "list" ||
+              projectIconFor(selectedProject.icon)) && (
+              <ProjectIcon project={selectedProject} size={24} />
+            )}
           {title}
         </h1>
         {selectedProject && listHidesPie(selectedProject) ? (
@@ -206,21 +220,6 @@ export function PhonePage({
         )}
       </header>
       {expiredBanner}
-      {view === "upcoming" && (
-        <WeekStrip
-          tasks={active}
-          jump={(d) => {
-            const el = listRef.current?.querySelector(
-              `[data-group="${d}"]`,
-            ) as HTMLElement | null;
-            if (el)
-              scrollTo({
-                top: el.getBoundingClientRect().top + scrollY - 64,
-                behavior: "smooth",
-              });
-          }}
-        />
-      )}
       <main className="task-main" {...menuFor(listMenu, title)}>
         {sections}
       </main>
@@ -229,198 +228,117 @@ export function PhonePage({
 }
 
 export function MainColumn({ w, parts }: { w: W; parts: LayoutParts }) {
-  const { sections, bellButton, expiredBanner, detail } = parts;
+  const { sections, expiredBanner, detail } = parts;
   const {
-    hosted,
     wide,
     sidebarDocked,
-    user,
-    active,
     view,
-    search,
-    setSearch,
     title,
     selectedProject,
-    sort,
-    setSort,
     priorityFilter,
     setPriorityFilter,
     shown,
-    flat,
-    setSelected,
     setDrawer,
     setSidebarPref,
-    searchRef,
-    listRef,
     openQuick,
     openMenuAt,
     listMenu,
     setProjectEditor,
-    setSettings,
     menuFor,
     picking,
   } = w;
+  const open = shown.filter((t) => !t.completed).length;
+  const noun =
+    selectedProject && kindOf(selectedProject) === "list" ? "item" : "task";
+  // A plain project's # is in the sidebar beside its name; the title shows a chosen icon or a list's pie.
+  const mark =
+    selectedProject &&
+    (kindOf(selectedProject) === "list" ||
+      projectIconFor(selectedProject.icon));
   return (
     <div className="main-shell">
       <header className="topbar">
         {!sidebarDocked && (
-          <button
-            className="icon-button mobile-menu"
-            aria-label={wide ? "Show sidebar" : "Open navigation"}
-            title={wide ? "Show sidebar (M)" : "Navigation"}
-            onClick={() => {
-              if (wide) {
-                setSidebarPref(true);
-                store("tasks.sidebar", "shown");
-              } else setDrawer(true);
-            }}
-          >
-            {wide ? <PanelLeft size={18} /> : <Menu size={20} />}
-          </button>
-        )}
-        {!hosted && (
-          <div className="breadcrumb">
-            {spaceNames[w.space]} <span className="crumb-sep">/</span>{" "}
-            <span>{title}</span>
-          </div>
+          <>
+            <button
+              className="icon-button mobile-menu"
+              aria-label={wide ? "Show sidebar" : "Open navigation"}
+              title={wide ? "Show sidebar (M)" : "Navigation"}
+              onClick={() => {
+                if (wide) {
+                  setSidebarPref(true);
+                  store("tasks.sidebar", "shown");
+                } else setDrawer(true);
+              }}
+            >
+              {wide ? <PanelLeft size={17} /> : <Menu size={18} />}
+            </button>
+            <button
+              className="icon-button topbar-add"
+              aria-label="Add task"
+              title="Add task (Q)"
+              onClick={() => openQuick()}
+            >
+              <Plus size={18} />
+            </button>
+            <SearchField w={w} className="search-box" placeholder="Search" />
+          </>
         )}
         <span className="spacer" />
-        <div className="search-box">
-          <Search size={16} />
-          <input
-            ref={searchRef}
-            placeholder="Search tasks"
-            aria-label="Search tasks"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                setSearch("");
-                e.currentTarget.blur();
-              } else if (e.key === "ArrowDown" || e.key === "Enter") {
-                e.preventDefault();
-                const first = flat[0];
-                if (first) {
-                  setSelected(first.id);
-                  (
-                    listRef.current?.querySelector(
-                      `[data-id="${CSS.escape(first.id)}"]`,
-                    ) as HTMLElement | null
-                  )?.focus();
-                }
-              }
-            }}
-          />
-          {search ? (
-            <button aria-label="Clear search" onClick={() => setSearch("")}>
-              <X size={14} />
-            </button>
-          ) : (
-            <kbd>{hosted ? "/" : "⌘ K"}</kbd>
-          )}
-        </div>
-        {bellButton}
-        {!hosted && (
+        {thinkButton(w, false)}
+        {selectedProject && (
           <button
-            className="top-avatar"
-            aria-label="Open settings"
-            onClick={() => setSettings(true)}
+            className="icon-button"
+            aria-label={`Edit ${kindOf(selectedProject)}`}
+            title={`Edit ${kindOf(selectedProject)}`}
+            onClick={() => setProjectEditor(selectedProject)}
           >
-            {user.name.slice(0, 1)}
+            <Pencil size={15} />
           </button>
         )}
+        <button
+          className="icon-button"
+          aria-label="View options"
+          title="Sort, filter and more"
+          onClick={(e) => openMenuAt(e, listMenu().slice(2), "View")}
+        >
+          <MoreHorizontal size={18} />
+        </button>
       </header>
       {expiredBanner}
       <div className="content-layout">
         <main className="task-main" {...menuFor(listMenu, title)}>
           <div className="page-title">
             <h1>
-              {selectedProject && (
-                <ProjectIcon project={selectedProject} size={20} />
+              {selectedProject && mark && (
+                <ProjectIcon project={selectedProject} size={22} />
               )}
               {title}
             </h1>
-            <div>
-              {thinkButton(w, false)}
-              {selectedProject && (
+            <p className="list-count">
+              {selectedProject && listHidesPie(selectedProject) ? (
+                <ListPie project={selectedProject} size={13} />
+              ) : (
+                <CircleCheck size={14} />
+              )}
+              {w.search
+                ? `${shown.length} result${shown.length === 1 ? "" : "s"}`
+                : view === "completed"
+                  ? `${shown.length} completed`
+                  : `${open} ${noun}${open === 1 ? "" : "s"}`}
+              {priorityFilter && (
                 <button
-                  className="icon-button"
-                  aria-label={`Edit ${kindOf(selectedProject)}`}
-                  onClick={() => setProjectEditor(selectedProject)}
+                  className="filter-chip"
+                  title="Show every priority"
+                  onClick={() => setPriorityFilter(false)}
                 >
-                  <Pencil size={18} />
+                  High priority
+                  <X size={12} aria-label="Turn off" />
                 </button>
               )}
-              <button
-                className="icon-button"
-                aria-label="View options"
-                title="Sort and filter"
-                onClick={(e) => openMenuAt(e, listMenu().slice(2), "View")}
-              >
-                <MoreHorizontal size={18} />
-              </button>
-              <button className="primary" onClick={() => openQuick()}>
-                <Plus size={16} /> Add task
-              </button>
-            </div>
+            </p>
           </div>
-          {picking ? (
-            <SelectionBar w={w} />
-          ) : (
-            <div className="list-toolbar">
-              <span>
-                {selectedProject && listHidesPie(selectedProject) ? (
-                  <ListPie project={selectedProject} size={15} />
-                ) : (
-                  <Layers size={15} />
-                )}
-                {view === "completed"
-                  ? `${shown.length} completed`
-                  : (() => {
-                      const n = shown.filter((t) => !t.completed).length;
-                      const noun =
-                        selectedProject && kindOf(selectedProject) === "list"
-                          ? "item"
-                          : "task";
-                      return `${n} ${noun}${n === 1 ? "" : "s"}`;
-                    })()}
-              </span>
-              <div>
-                <button
-                  className={priorityFilter ? "filter-on" : ""}
-                  onClick={() => setPriorityFilter(!priorityFilter)}
-                >
-                  <ListFilter size={15} />
-                  {priorityFilter ? "High priority" : "Filter"}
-                </button>
-                <label>
-                  <ArrowDownWideNarrow size={14} />
-                  <select
-                    aria-label="Sort tasks"
-                    value={sort}
-                    onChange={(e) => {
-                      setSort(e.target.value);
-                      store("tasks.sort", e.target.value);
-                    }}
-                  >
-                    <option value="smart">Due date</option>
-                    <option value="priority">Priority</option>
-                    <option value="name">Name</option>
-                  </select>
-                </label>
-              </div>
-            </div>
-          )}
-          {view === "upcoming" && !search && (
-            <WeekStrip
-              tasks={active}
-              jump={(d) =>
-                listRef.current
-                  ?.querySelector(`[data-group="${d}"]`)
-                  ?.scrollIntoView({ behavior: "smooth", block: "start" })
-              }
-            />
-          )}
+          {picking && <SelectionBar w={w} />}
           {sections}
         </main>
         {detail}

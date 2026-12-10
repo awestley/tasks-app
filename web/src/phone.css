@@ -7,8 +7,10 @@
   --safe-r: max(env(safe-area-inset-right, 0px), var(--pc-safe-right, 0px));
   --safe-b: max(env(safe-area-inset-bottom, 0px), var(--pc-safe-bottom, 0px));
   --safe-l: max(env(safe-area-inset-left, 0px), var(--pc-safe-left, 0px));
-  --tabbar-h: 52px;
-  --phone-bar-h: 48px;
+  --tabbar-h: 62px;
+  /* The tab bar floats above the bottom edge, as on the iPhone. */
+  --tabbar-gap: max(12px, calc(var(--safe-b) - 12px));
+  --phone-bar-h: 56px;
 }
 @property --dx {
   syntax: "<length>";
@@ -52,7 +54,7 @@
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   height: calc(var(--phone-bar-h) + var(--safe-t));
-  padding: var(--safe-t) 6px 0 8px;
+  padding: var(--safe-t) 16px 0 8px;
   background: color-mix(in oklch, var(--background-primary) 92%, transparent);
   backdrop-filter: var(--gl-glass-filter);
   -webkit-backdrop-filter: var(--gl-glass-filter);
@@ -84,11 +86,28 @@
   gap: 2px;
   min-width: 0;
 }
+/* The page's buttons, in one floating capsule at the top right: + and the list's menu. */
+.phone-actions {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding: 2px 4px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--bg-page) 88%, transparent);
+  backdrop-filter: blur(16px) saturate(1.6);
+  -webkit-backdrop-filter: blur(16px) saturate(1.6);
+  box-shadow:
+    0 0 0 0.5px var(--border-strong),
+    0 6px 18px rgb(0 0 0 / 8%);
+}
 .phone-bar .icon-button {
-  width: 40px;
+  width: 42px;
   height: 40px;
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   color: var(--text-normal);
+}
+.phone-bar .icon-button:active {
+  background: var(--hover);
 }
 .phone-bar .icon-button svg {
   width: 21px;
@@ -110,9 +129,9 @@
   color: var(--text-accent);
 }
 .phone-head h1 {
-  margin: 4px 16px 0;
-  font-size: 32px;
-  line-height: 38px;
+  margin: 6px 16px 0;
+  font-size: 34px;
+  line-height: 41px;
   font-weight: 700;
   letter-spacing: -0.6px;
   overflow-wrap: anywhere;
@@ -121,86 +140,56 @@
   margin-right: 4px;
 }
 .phone-sub {
-  margin: 2px 16px 0;
+  margin: 0 16px;
   font-size: 15px;
   line-height: 20px;
+  font-weight: 500;
   color: var(--text-muted);
 }
 .is-phone .expired-banner {
   margin: 12px 16px 0;
 }
 
-/* Tabs and the + button */
+/* Tabs: a floating, rounded bar with the open tab on a soft pill, as on the iPhone. */
 .tabbar {
   position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  left: calc(16px + var(--safe-l));
+  right: calc(16px + var(--safe-r));
+  bottom: var(--tabbar-gap);
   z-index: 30;
   display: flex;
-  padding: 0 calc(4px + var(--safe-r)) var(--safe-b) calc(4px + var(--safe-l));
-  background: color-mix(in oklch, var(--background-primary) 86%, transparent);
-  backdrop-filter: var(--gl-glass-filter);
-  -webkit-backdrop-filter: var(--gl-glass-filter);
-  box-shadow: 0 -0.5px 0 var(--background-modifier-border);
+  height: var(--tabbar-h);
+  padding: 4px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--bg-page) 84%, transparent);
+  backdrop-filter: blur(20px) saturate(1.6);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  box-shadow:
+    0 0 0 0.5px var(--border-strong),
+    0 8px 28px rgb(0 0 0 / 12%);
 }
 .tabbar button {
   flex: 1;
   flex-direction: column;
-  gap: 3px;
-  height: var(--tabbar-h);
-  padding: 6px 0 4px;
-  font-size: 10.5px;
-  line-height: 12px;
-  font-weight: 500;
-  color: var(--text-muted);
+  gap: 2px;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border-radius: var(--radius-full);
+  font-size: 11px;
+  line-height: 13px;
+  font-weight: 600;
+  color: var(--text);
   -webkit-tap-highlight-color: transparent;
 }
 .tabbar button.is-active {
-  color: var(--text-accent);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 .tabbar button:active svg {
   transform: scale(0.92);
 }
-.tab-day {
-  position: relative;
-  display: inline-flex;
-}
-.tab-day b {
-  position: absolute;
-  inset: 8px 0 0;
-  font-size: 9.5px;
-  line-height: 13px;
-  font-weight: 700;
-  text-align: center;
-}
-.fab {
-  position: fixed;
-  right: calc(18px + var(--safe-r));
-  bottom: calc(var(--tabbar-h) + var(--safe-b) + 18px);
-  z-index: 30;
-  width: 58px;
-  height: 58px;
-  padding: 0;
-  border-radius: 50%;
-  background: var(--interactive-accent);
-  color: var(--text-on-accent);
-  box-shadow:
-    0 8px 20px rgb(0 0 0 / 20%),
-    0 2px 6px rgb(0 0 0 / 12%);
-  transition:
-    transform 0.22s cubic-bezier(0.32, 0.72, 0, 1),
-    background-color 0.15s;
-}
-.fab:active {
-  transform: scale(0.94);
-}
-.is-phone.has-toast .fab {
-  transform: translateY(-64px);
-}
 /* With the keyboard up, the tabs and the + button would only crowd what is being typed. */
-:root.has-keyboard .is-phone .tabbar,
-:root.has-keyboard .is-phone .fab {
+:root.has-keyboard .is-phone .tabbar {
   display: none;
 }
 
@@ -218,12 +207,17 @@
   position: sticky;
   top: calc(var(--phone-bar-h) + var(--safe-t));
   z-index: 5;
+  align-items: center;
   margin: 0 -16px;
   padding: 0 16px;
-  min-height: 40px;
-  font-size: 15px;
-  background: var(--background-primary);
-  box-shadow: 0 0.5px 0 var(--background-modifier-border-subtle);
+  min-height: 44px;
+  font-size: 17px;
+  line-height: 22px;
+  border-bottom: 0;
+  background: var(--bg-page);
+}
+.is-phone .task-section h3 .group-sub {
+  font-size: 17px;
 }
 .is-phone .task-section h3 > button {
   height: 32px;
@@ -231,8 +225,8 @@
 }
 .is-phone .task-row {
   margin: 0 -16px;
-  padding: 12px 16px;
-  gap: 14px;
+  padding: 16px;
+  gap: 10px;
   min-height: 60px;
   border-radius: 0;
   background: var(--background-primary);
@@ -241,8 +235,8 @@
   transition: background-color 0.15s;
 }
 .is-phone .task-row::after {
-  left: 52px;
-  right: 0;
+  left: 48px;
+  right: 16px;
 }
 .is-phone .task-row:hover {
   background: var(--background-primary);
@@ -268,21 +262,23 @@
   inset: -11px;
 }
 .is-phone .task-title {
-  font-size: 16px;
+  font-size: 17px;
   line-height: 22px;
 }
 .is-phone .task-description {
   font-size: 14px;
   line-height: 19px;
 }
+.is-phone .task-body {
+  gap: 3px;
+}
 .is-phone .task-meta {
   width: 100%;
   gap: 4px 12px;
-  margin-top: 4px;
 }
 .is-phone .task-meta > span {
-  font-size: 13px;
-  line-height: 16px;
+  font-size: 14px;
+  line-height: 18px;
 }
 .is-phone .task-meta svg {
   width: 13px;
@@ -292,35 +288,25 @@
   margin-left: auto;
 }
 .is-phone .row-actions,
-.is-phone .task-project,
 .is-phone .row-menu {
   display: none;
 }
 .is-phone .add-task-row {
   width: calc(100% + 32px);
-  min-height: 48px;
+  min-height: 52px;
   margin: 0 -16px;
   padding: 0 16px;
-  gap: 14px;
+  gap: 10px;
   border-radius: 0;
-  font-size: 15px;
+  font-size: 17px;
 }
-.is-phone .add-task-row > svg {
+.is-phone .add-task-plus {
   width: 22px;
   height: 22px;
 }
 .is-phone .empty-state {
   padding-top: 64px;
 }
-.is-phone .week-strip {
-  margin: 14px 16px 0;
-}
-.is-phone .week-strip strong {
-  font-size: 17px;
-  line-height: 26px;
-  min-width: 30px;
-}
-
 /* Swipe right to complete, left to schedule. */
 .is-phone .task-row > :not(.swipe-act) {
   transform: translateX(var(--dx));
@@ -493,7 +479,7 @@
 .is-phone .toast {
   left: calc(12px + var(--safe-l));
   right: calc(12px + var(--safe-r));
-  bottom: calc(var(--tabbar-h) + var(--safe-b) + 12px);
+  bottom: calc(var(--tabbar-h) + var(--tabbar-gap) + 12px);
   width: auto;
   max-width: none;
   translate: none;
@@ -774,6 +760,67 @@
 }
 .is-phone .menu-sheet .menu-item {
   min-height: 48px;
+  font-size: 16px;
+}
+
+/* The date scheduler on a phone: a full-height sheet, as on iPhone, with larger rows and days. */
+.popover-backdrop.date-popover-backdrop {
+  padding: calc(var(--safe-t) + 10px) 0 0;
+}
+.popover.is-sheet.date-popover {
+  width: 100%;
+  height: auto;
+  max-height: none;
+  align-self: stretch;
+  margin-bottom: var(--kb, 0px);
+  border-radius: 24px 24px 0 0;
+  corner-shape: round;
+  box-shadow: var(--shadow-lg);
+  animation: sheet-up 0.32s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.date-popover.is-sheet .scheduler {
+  --sched-inset: 16px;
+  --sched-grid-inset: 10px;
+  --sched-row: 46px;
+  --sched-field: 44px;
+  --sched-body: 16px;
+  --sched-detail: 13px;
+  --sched-day: 17px;
+  --sched-circle: 40px;
+  --sched-cell: 46px;
+  padding: 0 var(--safe-r) 0 var(--safe-l);
+}
+.date-popover.is-sheet .sched-head {
+  padding-top: 16px;
+}
+.date-popover.is-sheet .sched-row svg,
+.date-popover.is-sheet .sched-typed > svg {
+  width: 20px;
+  height: 20px;
+}
+.date-popover.is-sheet .sched-check {
+  width: 16px;
+  height: 16px;
+}
+.date-popover.is-sheet .sched-month h3 {
+  padding: 16px 8px 6px;
+}
+.date-popover.is-sheet .sched-foot {
+  padding-bottom: calc(10px + var(--safe-b));
+}
+:root.has-keyboard .date-popover.is-sheet .sched-foot {
+  padding-bottom: 10px;
+}
+.date-popover.is-sheet .sched-foot-button svg {
+  width: 18px;
+  height: 18px;
+}
+.date-popover.is-sheet .sched-time input[type="time"] {
+  height: 44px;
+  font-size: 17px;
+}
+.date-popover.is-sheet .sched-set {
+  height: 38px;
   font-size: 16px;
 }
 

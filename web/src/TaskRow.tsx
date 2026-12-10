@@ -4,6 +4,8 @@ import {
   Check,
   Flag,
   History,
+  Inbox,
+  List,
   ListChecks,
   MoreHorizontal,
   Pencil,
@@ -12,16 +14,12 @@ import {
   Tag,
   Target,
 } from "lucide-react";
-import type { Task } from "./api";
+import { kindOf, type Task } from "./api";
 import { isGoal, isStuck } from "./goals";
+import { ProjectIcon } from "./ProjectIcon";
+import { projectIconFor } from "./projectIcons";
 import { rowMenu } from "./taskMenus";
-import {
-  dueLabel,
-  dueTone,
-  formatTime,
-  recurrenceLabel,
-  reminderLabel,
-} from "./ui";
+import { dueLabel, dueTone, recurrenceLabel, reminderLabel } from "./ui";
 import type { W } from "./workspaceContext";
 
 export function TaskRow({
@@ -56,20 +54,30 @@ export function TaskRow({
     picked,
     picking,
     clickRow,
+    search,
   } = w;
   const isPicked = picked.has(task.id);
   const project = projects.find((p) => p.id === task.project_id);
   const done = task.completed;
   const checklistDone = task.checklist.filter((i) => i.completed).length;
-  const showDate =
-    task.due_date &&
-    !(
-      view === "today" &&
-      task.due_date === today &&
-      !task.due_time &&
-      inGroup !== "search"
-    ) &&
-    !(view === "upcoming" && inGroup === task.due_date && !task.due_time);
+  // The date always shows, with its time, as in the apps: "Today 9:00 AM".
+  const showDate = !!task.due_date;
+  // Where the task lives, at the right of its details, except in its own project and in Inbox.
+  // Search results come from everywhere, so they always say where.
+  const showPlace = companion
+    ? view !== `project:${task.project_id}` && (!!project || view !== "inbox")
+    : !!search.trim() || (!view.startsWith("project:") && view !== "inbox");
+  const placeMark = !project ? (
+    <Inbox size={12} className="row-project-inbox" />
+  ) : projectIconFor(project.icon) ? (
+    <ProjectIcon project={project} size={12} />
+  ) : kindOf(project) === "list" ? (
+    <List size={12} style={{ color: project.color }} />
+  ) : (
+    <span className="row-project-hash" style={{ color: project.color }}>
+      #
+    </span>
+  );
   const goal = project && isGoal(project) ? project : null;
   const meta = (
     <span className="task-meta">
@@ -117,15 +125,12 @@ export function TaskRow({
       )}
       {showDate && (
         <span className={`due ${dueTone(task.due_date, done)}`}>
-          <CalendarDays size={12} />
-          {view === "upcoming" && inGroup === task.due_date && task.due_time
-            ? formatTime(task.due_time)
-            : view === "today" && task.due_date === today && task.due_time
-              ? formatTime(task.due_time)
-              : dueLabel(task.due_date, task.due_time)}
-          {task.recurrence && (
+          {task.recurrence ? (
             <Repeat2 size={12} aria-label={recurrenceLabel[task.recurrence]} />
+          ) : (
+            <CalendarDays size={12} />
           )}
+          {dueLabel(task.due_date, task.due_time)}
         </span>
       )}
       {!showDate && task.recurrence && (
@@ -156,16 +161,29 @@ export function TaskRow({
           {l}
         </span>
       ))}
-      {(companion || phone) &&
-        view !== `project:${task.project_id}` &&
-        (project || view !== "inbox") && (
+      {showPlace &&
+        (companion || phone ? (
           <span className="row-project">
-            <span style={{ color: project?.color || "var(--text-faint)" }}>
-              #
-            </span>
             {project?.name || "Inbox"}
+            {placeMark}
           </span>
-        )}
+        ) : (
+          // Inside the row's button, so a span that acts as one: it opens the project.
+          <span
+            className="row-project"
+            role="button"
+            tabIndex={-1}
+            title={`Go to ${project?.name || "Inbox"}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              goToProject(task);
+            }}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            {project?.name || "Inbox"}
+            {placeMark}
+          </span>
+        ))}
     </span>
   );
   return (
@@ -261,18 +279,6 @@ export function TaskRow({
             <CalendarDays size={15} />
           </button>
         </div>
-      )}
-      {!companion && !view.startsWith("project:") && (
-        <button
-          className="task-project"
-          tabIndex={-1}
-          onClick={() => goToProject(task)}
-        >
-          {project?.name || "Inbox"}
-          <span style={{ color: project?.color || "var(--text-muted)" }}>
-            #
-          </span>
-        </button>
       )}
       <button
         className="icon-button row-menu"

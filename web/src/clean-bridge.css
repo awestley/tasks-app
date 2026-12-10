@@ -1,8 +1,8 @@
 /* The app's styles use Glassive's variable names, because the shell's embeds and shared
    components read them. These rules give those names Clean values (clean.css), so the whole
    interface is drawn in Clean: white surfaces, hairline borders, near-black primary actions,
-   blue for links and progress, and no glass. The values are theme-independent references,
-   so one rule covers light and dark. */
+   the book icon's red for links, the selected view and progress, and no glass. The values are
+   theme-independent references, so one rule covers light and dark. */
 :root,
 :root[data-theme="light"],
 :root[data-theme="dark"] {
@@ -42,7 +42,7 @@
   --background-modifier-form-field: var(--bg-surface);
   --background-modifier-error: var(--danger-soft);
   --background-modifier-success: var(--success-soft);
-  --nav-item-background-selected: var(--bg-muted);
+  --nav-item-background-selected: var(--accent-soft);
 
   --text-normal: var(--text);
   /* Clean's own --text-muted (meta lines) keeps its value; Glassive's faint text maps onto it. */
@@ -53,7 +53,11 @@
   --text-warning: var(--warning);
   --text-success: var(--success);
   --text-on-accent: var(--text-inverse);
-  --text-muted-on-accent: color-mix(in srgb, var(--text-inverse) 75%, transparent);
+  --text-muted-on-accent: color-mix(
+    in srgb,
+    var(--text-inverse) 75%,
+    transparent
+  );
   --text-selection: color-mix(in srgb, var(--accent) 22%, transparent);
   --text-highlight-bg: var(--accent-soft);
 
@@ -73,7 +77,8 @@
   --color-red: var(--danger);
   --color-orange: var(--warning);
   --color-green: var(--success);
-  --color-blue: var(--accent);
+  --color-blue: var(--view-blue);
+  --color-purple: var(--view-purple);
   --color-cyan: var(--sky);
 
   --radius-s: var(--radius-sm);

@@ -504,6 +504,60 @@ def native_exchange(data: NativeExchange, db: Session = Depends(get_db)):
     return {"access_token": token, "token_type": "bearer", "expires_at": credential.expires_at}
 
 
+class WebHandoff(Model):
+    name: str = Field("App", min_length=1, max_length=60, description="Name of the web session, shown in Sessions")
+
+
+WEB_HANDOFF_LIFETIME = timedelta(seconds=60)
+
+
+@router.post("/web-handoff")
+def start_web_handoff(
+    request: Request, data: WebHandoff | None = None, user=Depends(authenticate), db: Session = Depends(get_db)
+):
+    """A one-time code that signs the app's own web view in. Only the iPhone or Mac app's session can ask for one;
+    the web view then opens GET /auth/web-handoff?code=... within a minute."""
+    own_sign_in()
+    if request.state.credential.kind != "native":
+        raise HTTPException(403, "Only the iPhone and Mac apps can hand their session to a web view")
+    db.execute(delete(Challenge).where(Challenge.expires_at < now()))
+    # The session's name rides in the nonce, which this kind of code does not otherwise use.
+    handoff = Challenge(
+        id=secrets.token_urlsafe(32),
+        nonce=(data or WebHandoff()).name,
+        binding="",
+        kind="web-handoff",
+        client_id=user.id,
+        expires_at=now() + WEB_HANDOFF_LIFETIME,
+    )
+    db.add(handoff)
+    db.commit()
+    return {"code": handoff.id, "expires_at": handoff.expires_at}
+
+
+@router.get("/web-handoff", response_class=RedirectResponse, status_code=303)
+def finish_web_handoff(
+    request: Request,
+    code: str = Query("", description="The code from POST /auth/web-handoff"),
+    db: Session = Depends(get_db),
+):
+    """Redeems a code from POST /auth/web-handoff once: sets a web session cookie and opens the app."""
+    own_sign_in()
+    # Relative to the address this request came in on, so a development server on another port keeps its origin.
+    root = request.scope.get("root_path", "").rstrip("/") + "/"
+    try:
+        challenge = consume(db, code, "web-handoff")
+        user = db.get(User, challenge.client_id)
+        if not user:
+            raise HTTPException(400, "Sign-in expired. Please start again.")
+    except HTTPException:
+        return RedirectResponse(root + "?auth_error=1", status_code=303)
+    token, _ = issue(db, user, "web", challenge.nonce)
+    response = RedirectResponse(root, status_code=303)
+    set_session_cookie(response, token)
+    return response
+
+
 @router.post("/logout")
 def logout(request: Request, response: Response, user=Depends(authenticate), db: Session = Depends(get_db)):
     if request.state.credential.kind == "shell":

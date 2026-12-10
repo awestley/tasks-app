@@ -252,6 +252,98 @@
         }
       }
     },
+    "/auth/web-handoff": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Start Web Handoff",
+        "description": "A one-time code that signs the app's own web view in. Only the iPhone or Mac app's session can ask for one;\nthe web view then opens GET /auth/web-handoff?code=... within a minute.",
+        "operationId": "start_web_handoff_auth_web_handoff_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/WebHandoff"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Finish Web Handoff",
+        "description": "Redeems a code from POST /auth/web-handoff once: sets a web session cookie and opens the app.",
+        "operationId": "finish_web_handoff_auth_web_handoff_get",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "The code from POST /auth/web-handoff",
+              "default": "",
+              "title": "Code"
+            },
+            "description": "The code from POST /auth/web-handoff"
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/logout": {
       "post": {
         "tags": [
@@ -9731,6 +9823,21 @@
           "tasks"
         ],
         "title": "VoiceParseOut"
+      },
+      "WebHandoff": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name",
+            "description": "Name of the web session, shown in Sessions",
+            "default": "App"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "WebHandoff"
       }
     },
     "securitySchemes": {

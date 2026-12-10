@@ -130,7 +130,7 @@ enum TaskActions {
         throw APIError(message: "The task changed on another device. Try again.")
     }
     @MainActor static func refreshApp() async {
-        if let store = Notifications.shared.store, store.profile != nil { await store.perform { try await store.refresh() } }
+        if let store = Notifications.shared.store, store.signedIn { await store.perform { try await store.refresh() } }
     }
 }
 
@@ -225,7 +225,7 @@ struct OpenTaskIntent: OpenIntent {
     init() {}
     init(target: TaskEntity) { self.target = target }
     @MainActor func perform() async throws -> some IntentResult {
-        Notifications.shared.selectedTaskID = target.id
+        Shell.shared.open(Shell.taskPath(target.id))
         return .result()
     }
 }
