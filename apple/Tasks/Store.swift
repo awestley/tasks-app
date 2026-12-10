@@ -2,42 +2,24 @@ import AppIntents
 import Foundation
 import Combine
 
+/// The app's own session with the server. The screens are the server's web app (Shell.swift); this keeps what
+/// works without them: the token Siri, Spotlight, notifications and alarms use, and a copy of the tasks for them.
 @MainActor final class Store: ObservableObject {
-    /// Every task and project, in both spaces. Lists use `tasks` and `projects`.
+    /// Every task and project, in both spaces, for Spotlight, the badge and alarms.
     @Published var allTasks: [TodoTask] = []
     @Published var allProjects: [Project] = []
-    /// The space this device shows. Work and personal tasks are never listed together.
-    @Published var space = Space(rawValue: UserDefaults.standard.string(forKey: "space") ?? "") ?? .personal {
-        didSet { UserDefaults.standard.set(space.rawValue, forKey: "space") }
-    }
-    var tasks: [TodoTask] { allTasks.filter { $0.inSpace == space } }
-    var projects: [Project] { allProjects.filter { $0.inSpace == space } }
-    /// This space's projects, without its lists.
-    var plainProjects: [Project] { projects.filter { !$0.isList } }
-    /// This space's lists, such as packing or gift lists.
-    var lists: [Project] { projects.filter(\.isList) }
-    /// Checked and all items of a project or list, for its pie.
-    func progress(for project: Project) -> (done: Int, total: Int) {
-        let items = allTasks.filter { $0.project_id == project.id && !$0.isSuperseded }
-        return (items.filter(\.completed).count, items.count)
-    }
-    /// Open deep think conversations, so entry points read "Resume deep think".
-    @Published var openConversations: [ConversationSummary] = []
-    /// What the last completed step of a goal moved, while it shows.
-    @Published var completionLine: CompletionLine?
     @Published var profile: Profile?
     @Published var error: String?
-    /// Set while the server cannot be reached, such as "Can't reach localhost:8004." Cleared by the next successful refresh.
-    @Published var unreachable: String?
     @Published var busy = false
     @Published var server = UserDefaults.standard.string(forKey: "serverURL") ?? ""
-    /// True from launch until the saved session has loaded, so a signed-in person never sees the sign-in card flash.
-    @Published var restoring: Bool
+    /// True while this device holds a session for the server. The web app shows as soon as it does, even
+    /// offline, so a signed-in person never sees the sign-in card.
+    @Published var signedIn: Bool
     /// The hosted server, offered on the sign-in card the first time.
     static let hostedServer = "https://tasks-8gaxw.ondigitalocean.app"
     init() {
         let saved = UserDefaults.standard.string(forKey: "serverURL") ?? ""
-        restoring = !saved.isEmpty && Keychain.read(server: saved) != nil
+        signedIn = !saved.isEmpty && Keychain.read(server: saved) != nil
     }
     var api: API { API(server: server, token: Keychain.read(server: server)) }
     private var waiting: [CheckedContinuation<Void, Never>] = []
@@ -49,13 +31,12 @@ import Combine
         do { try await action() } catch { report(error) }
     }
     func report(_ error: Error) {
-        // A request is cancelled when the view that started it goes away first, such as a task's links while the
-        // task screen opens or changes task. Nothing went wrong, so there is nothing to tell the person.
+        // A request is cancelled when the work that started it goes away first. Nothing went wrong.
         if Store.isCancellation(error) { return }
         if let error = error as? APIError, error.sessionEnded { endSession(); return }
-        let text = message(for: error)
-        if Store.isConnectionFailure(error) { unreachable = text }
-        self.error = text
+        // The web app says when the server cannot be reached; the background copy just waits for the next try.
+        if Store.isConnectionFailure(error), signedIn { return }
+        self.error = message(for: error)
     }
     /// True for work stopped on purpose: a cancelled Swift task, or the request it was waiting on ("cancelled").
     static func isCancellation(_ error: Error) -> Bool {
@@ -78,28 +59,19 @@ import Combine
         guard let url = URL(string: server), let host = url.host else { return server }
         return url.port.map { "\(host):\($0)" } ?? host
     }
-    /// Returns to the sign-in card so the server address can be changed. Keeps the saved session for this server,
-    /// so choosing it again signs straight back in.
-    func changeServer() {
-        profile = nil
-        allTasks = []
-        allProjects = []
-        openConversations = []
-        completionLine = nil
-        unreachable = nil
-        error = nil
-    }
     /// Keeps notification settings on purpose, so they resume after signing in again.
     private func endSession() {
         try? Keychain.save(nil, server: server)
         Task { await Spotlight.clear() }
+        clear()
+        error = "Your session has ended. Sign in again."
+    }
+    private func clear() {
+        Shell.shared.reset()
         profile = nil
         allTasks = []
         allProjects = []
-        openConversations = []
-        completionLine = nil
-        unreachable = nil
-        error = "Your session has ended. Sign in again."
+        signedIn = false
     }
     /// True once the person has chosen a server.
     var serverSaved: Bool { !server.isEmpty }
@@ -112,20 +84,21 @@ import Combine
               url.path.isEmpty, url.user == nil, url.password == nil,
               url.scheme == "https" || (url.scheme == "http" && ["localhost", "127.0.0.1"].contains(host))
         else { throw APIError(message: "Enter an HTTPS origin without a path, such as https://tasks.example.com.") }
-        if self.server != value { profile = nil; allTasks = []; allProjects = []; openConversations = []; completionLine = nil; unreachable = nil }
+        if self.server != value { clear() }
         self.server = value
         UserDefaults.standard.set(value, forKey: "serverURL")
     }
+    /// At launch and each time the app comes back: checks the session and brings Spotlight, the badge and
+    /// alarms up to date. The web app does not wait for it.
     func restore() async {
-        defer { restoring = false }
-        guard Keychain.read(server: server) != nil else { return }
+        signedIn = serverSaved && Keychain.read(server: server) != nil
+        guard signedIn else { return }
         await perform { try await self.refresh() }
     }
     func refresh() async throws {
         let client = api
         async let person: Profile = client.request("/api/v1/me")
         async let groups: [Project] = client.request("/api/v1/projects")
-        async let open = Store.openConversations(client)
         var all: [TodoTask] = []
         var offset = 0
         while true {
@@ -135,158 +108,81 @@ import Combine
             offset += 200
         }
         let (nextProfile, nextProjects) = try await (person, groups)
-        if let open = await open { openConversations = open }
         profile = nextProfile
         allProjects = nextProjects
         allTasks = all
-        unreachable = nil
         Notifications.shared.attach(self)
-        // Not awaited: system notification, alarm and Spotlight calls must never hold up the task list.
+        // Not awaited: system notification, alarm and Spotlight calls must never hold up anything else.
         Task { await Notifications.shared.didRefresh(all) }
         Task.detached(priority: .utility) { await Spotlight.sync(all, projects: nextProjects) }
         TaskShortcuts.updateAppShortcutParameters()
     }
+    private var refreshSoon: Task<Void, Never>?
+    /// The web app changed tasks. Waits a moment so a burst of changes refreshes once.
+    func tasksChanged() {
+        refreshSoon?.cancel()
+        refreshSoon = Task {
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled, signedIn else { return }
+            await perform { try await self.refresh() }
+        }
+    }
     func signIn(code: String, challenge: String) async throws {
         let result: AccessToken = try await api.request("/auth/apple/native", method: "POST", body: API.body(["code": code, "challenge_id": challenge]))
-        try Keychain.save(result.access_token, server: server)
-        try await refresh()
+        try finishSignIn(result)
     }
     /// Finishes the Mac app's web sign-in with the one-time code from the browser and the secret that started it.
     func signIn(handoff code: String, verifier: String) async throws {
         let result: AccessToken = try await api.request("/auth/apple/handoff", method: "POST", body: API.body(["code": code, "verifier": verifier]))
-        try Keychain.save(result.access_token, server: server)
-        try await refresh()
+        try finishSignIn(result)
     }
     /// Signs in to the local development workspace. Development servers offer this to this computer only.
     func signInLocally() async throws {
         let result: AccessToken = try await api.request("/auth/dev/native", method: "POST")
+        try finishSignIn(result)
+    }
+    /// Saves a pasted personal access token, for development.
+    func signIn(token: String) throws {
+        try finishSignIn(AccessToken(access_token: token))
+    }
+    private func finishSignIn(_ result: AccessToken) throws {
         try Keychain.save(result.access_token, server: server)
-        try await refresh()
+        error = nil
+        signedIn = true
+        Task { await perform { try await self.refresh() } }
     }
-    func save(_ draft: TaskDraft, id: String?) async throws {
-        let _: TodoTask = try await api.request(id.map { "/api/v1/tasks/\($0)" } ?? "/api/v1/tasks", method: id == nil ? "POST" : "PATCH", body: JSONEncoder().encode(draft))
-        try await refresh()
+    /// A one-time address that signs the web view in with this device's session (POST /auth/web-handoff).
+    func webSignInURL() async throws -> URL {
+        #if os(iOS)
+        let name = "iPhone / iPad app"
+        #else
+        let name = "Mac app"
+        #endif
+        struct Code: Decodable { let code: String }
+        let result: Code = try await api.request("/auth/web-handoff", method: "POST", body: API.body(["name": name]))
+        var components = URLComponents(string: server + "/auth/web-handoff")
+        components?.queryItems = [URLQueryItem(name: "code", value: result.code)]
+        guard let url = components?.url else { throw APIError(message: "Sign-in did not finish.") }
+        return url
     }
-    func toggle(_ task: TodoTask) async {
-        await perform {
-            let _: TodoTask = try await self.api.request("/api/v1/tasks/\(task.id)", method: "PATCH", body: API.body(["version": task.version, "completed": !task.completed]))
-            // Tells Siri what was done by hand, so it can suggest it.
-            if !task.completed { Self.donate(CompleteTaskIntent(task: TaskEntity(task))) }
-            try await self.refresh()
-            // A step of a goal says what moved and what is next.
-            if !task.completed, let text = self.completionText(for: task.id) {
-                self.completionLine = CompletionLine(text: text, taskID: task.id)
-            }
-        }
-    }
-    /// Changes a few fields of a task. Pass NSNull() to clear a field.
-    func update(_ task: TodoTask, _ fields: [String: Any]) async {
-        await perform {
-            let _: TodoTask = try await self.api.request("/api/v1/tasks/\(task.id)", method: "PATCH", body: API.body(fields.merging(["version": task.version]) { $1 }))
-            try await self.refresh()
-        }
-    }
-    /// Applies the same change to several tasks, one request each, then refreshes once.
-    func updateMany(_ targets: [TodoTask], _ fields: [String: Any]) async {
-        await perform {
-            do {
-                for task in targets {
-                    let _: TodoTask = try await self.api.request("/api/v1/tasks/\(task.id)", method: "PATCH", body: API.body(fields.merging(["version": task.version]) { $1 }))
-                }
-            } catch {
-                // Show the tasks that did change before reporting the one that did not.
-                try? await self.refresh()
-                throw error
-            }
-            try await self.refresh()
-        }
-    }
-    /// Reopens every checked item of a list. The server leaves recurring items whose next occurrence exists.
-    func uncheckAll(in project: Project) async {
-        guard progress(for: project).done > 0 else { return }
-        await perform {
-            let outcome: BulkOutcome = try await self.api.request("/api/v1/projects/\(project.id)/uncheck", method: "POST")
-            let failed = outcome.failed
-            try await self.refresh()
-            if failed > 0 { throw APIError(message: failed == 1 ? "1 item changed on another device. Try again." : "\(failed) items changed on another device. Try again.") }
-        }
-    }
-    func createHeading(in project: Project, name: String) async {
-        await perform {
-            let _: Heading = try await self.api.request("/api/v1/projects/\(project.id)/headings", method: "POST", body: API.body(["name": name, "id": UUID().uuidString.lowercased()]))
-            try await self.refresh()
-        }
-    }
-    func renameHeading(_ heading: Heading, to name: String) async {
-        await perform {
-            let _: Heading = try await self.api.request("/api/v1/headings/\(heading.id)", method: "PATCH", body: API.body(["name": name]))
-            try await self.refresh()
-        }
-    }
-    /// Its tasks stay in the project, without a heading.
-    func deleteHeading(_ heading: Heading) async {
-        await perform {
-            try await self.api.send("/api/v1/headings/\(heading.id)", method: "DELETE")
-            try await self.refresh()
-        }
-    }
-    func deleteMany(_ targets: [TodoTask]) async {
-        await perform {
-            do {
-                for task in targets { try await self.api.send("/api/v1/tasks/\(task.id)?version=\(task.version)", method: "DELETE") }
-            } catch {
-                try? await self.refresh()
-                throw error
-            }
-            try await self.refresh()
-        }
-    }
-    /// Notifies every enabled device about the task again later.
-    func snooze(_ task: TodoTask, minutes: Int? = nil, until: Date? = nil) async {
-        await perform {
-            let body: [String: Any] = until.map { ["until": $0.formatted(.iso8601)] } ?? ["minutes": minutes ?? 15]
-            let _: TodoTask = try await self.api.request("/api/v1/tasks/\(task.id)/snooze", method: "POST", body: API.body(body))
-            let entity = TaskEntity(task)
-            Self.donate(until.map { SnoozeTaskIntent(task: entity, until: $0) } ?? SnoozeTaskIntent(task: entity, minutes: minutes ?? 15))
-            try await self.refresh()
-        }
-    }
-    /// Not awaited, so a slow donation never holds up the next change.
-    nonisolated static func donate(_ intent: some AppIntent) {
-        Task.detached(priority: .utility) { _ = try? await IntentDonationManager.shared.donate(intent: intent) }
-    }
-    func duplicate(_ task: TodoTask) async {
-        await perform {
-            let copy = TaskDraft(title: task.title, description: task.description, project_id: task.project_id, heading_id: task.heading_id, due_date: task.due_date, due_time: task.due_time, time_zone: task.time_zone, reminder_minutes: task.reminder_minutes, priority: task.priority, labels: task.labels, checklist: task.checklist.map { ChecklistItem(title: $0.title, completed: $0.completed) }, recurrence: task.recurrence, alert_style: task.alert_style ?? "notification", space: task.inSpace.rawValue)
-            try await self.save(copy, id: nil)
-        }
-    }
-    func delete(_ task: TodoTask) async throws {
-        try await api.send("/api/v1/tasks/\(task.id)?version=\(task.version)", method: "DELETE")
-        try await refresh()
-    }
-    func signOut() async throws {
+    /// Signs this device out. The web app has already ended its own session when it asks for this.
+    func signOut() async {
         do {
             try await Notifications.shared.disable()
             try await api.send("/auth/logout", method: "POST")
-        } catch let error as APIError where error.sessionEnded {
-            // The server already ended this session, so there is nothing left to revoke there.
+        } catch {
+            // Already ended on the server, or the server is out of reach: this device forgets the session either way.
         }
-        try forgetSession()
+        forgetSession()
     }
-    func forgetSession() throws {
+    func forgetSession() {
         Notifications.shared.clearLocal()
         Task { await Spotlight.clear() }
-        try Keychain.save(nil, server: server)
-        profile = nil
-        allTasks = []
-        allProjects = []
-        openConversations = []
-        completionLine = nil
-        unreachable = nil
+        try? Keychain.save(nil, server: server)
+        clear()
     }
-    func deleteAccount() async throws {
-        try await api.send("/api/v1/me", method: "DELETE")
-        try forgetSession()
+    /// Tells Siri what was done by hand, so it can suggest it. Not awaited, so a slow donation holds up nothing.
+    nonisolated static func donate(_ intent: some AppIntent) {
+        Task.detached(priority: .utility) { _ = try? await IntentDonationManager.shared.donate(intent: intent) }
     }
 }

@@ -22,8 +22,6 @@
 	<string>Alarm-style reminders ring at the reminder time.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>The microphone is used to add tasks by voice.</string>
-	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Speech is transcribed on this device to add tasks by voice.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>

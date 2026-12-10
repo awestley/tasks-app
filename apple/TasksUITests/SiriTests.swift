@@ -2,7 +2,7 @@ import AppIntents
 import AppIntentsTesting
 import XCTest
 
-/// Runs the app's intents, Spotlight entities and on-screen annotations the way Siri reaches them,
+/// Runs the app's intents and Spotlight entities the way Siri reaches them,
 /// against the isolated test backend.
 extension WorkspaceTests {
     var intents: IntentDefinitions { IntentDefinitions(bundleIdentifier: "com.westley.tasks.ios") }
@@ -36,17 +36,15 @@ extension WorkspaceTests {
         }
         XCTAssertTrue(found.contains { "\($0.identifier)".contains(id) }, "Spotlight did not return the task: \(found)")
 
-        // The task is on screen in Upcoming, annotated so Siri can act on "this".
-        app.tabBars.buttons["Upcoming"].tap()
-        XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 10), app.debugDescription)
-        let annotated = try await taskType.viewAnnotations()
-        XCTAssertTrue(annotated.contains { "\($0.entity.identifier)".contains(id) }, "The row is not annotated: \(annotated)")
+        // The web app in the app shows it in Upcoming.
+        app.webViews.otherElements["Views"].buttons["Upcoming"].tap()
+        XCTAssertTrue(app.webViews.staticTexts[title].waitForExistence(timeout: 10), app.debugDescription)
 
         // "Move this to Work."
         try await intents.intents["MoveTaskIntent"].makeIntent(task: taskType.makeReference(identifier: id),
                                                                 space: AnyAppEnum(typeIdentifier: "Space", rawValue: "work")).run()
         try await waitForSaved(id) { $0["space"] as? String == "work" }
-        XCTAssertFalse(app.staticTexts[title].waitForExistence(timeout: 1), "The moved task is still listed in Personal")
+        XCTAssertFalse(app.webViews.staticTexts[title].waitForExistence(timeout: 3), "The moved task is still listed in Personal")
 
         // A new task joins the space asked for, and a due time given on its own reminds at that time.
         let plain = "\(taskTitle) renew the passport"

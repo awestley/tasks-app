@@ -1,7 +1,7 @@
-// The iPhone and Mac apps show this web app in a web view. Before any page script runs they add
-// window.tasksNative, the classes native-app and native-<platform> on <html>, and --native-top, the height
-// the title bar or status bar covers. Each call returns a promise of the app's reply, or rejects with an
-// Error whose message can be shown as it is.
+// The iPhone and Mac apps show this web app in a web view (apple/Tasks/Shell.swift). Before any page script
+// runs they add window.tasksNative; this module then marks <html> with native-app and native-<platform> and
+// sets --native-top, the height the title bar or status bar covers. Each call returns a promise of the app's
+// reply, or rejects with an Error whose message can be shown as it is.
 
 export type NativeOp =
   | "signIn"
@@ -21,6 +21,8 @@ export type NativePushState = {
 export type TasksNative = {
   platform: "ios" | "macos";
   appVersion: string;
+  /** CSS length the Mac title bar or the iPad status bar covers, such as "28px". */
+  top: string;
   call: (op: NativeOp, body?: Record<string, unknown>) => Promise<unknown>;
 };
 
@@ -32,6 +34,12 @@ declare global {
 
 export const native: TasksNative | null =
   typeof window === "undefined" ? null : (window.tasksNative ?? null);
+
+if (native) {
+  const root = document.documentElement;
+  root.classList.add("native-app", `native-${native.platform}`);
+  root.style.setProperty("--native-top", native.top || "0px");
+}
 
 /** Calls the app and ignores failures, for messages that only inform it. */
 export function tell(op: NativeOp, body?: Record<string, unknown>) {

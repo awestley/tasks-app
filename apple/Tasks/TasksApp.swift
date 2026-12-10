@@ -8,38 +8,49 @@ import SwiftUI
     #endif
     @StateObject private var store = Store()
     @Environment(\.scenePhase) private var phase
-    @AppStorage(Appearance.key) private var appearance = Appearance.system
     var body: some Scene {
+        #if os(iOS)
         WindowGroup {
-            RootView().environmentObject(store).tint(Clean.inverse)
-                .preferredColorScheme(appearance.colorScheme)
-                .task { Notifications.shared.attach(store); await store.restore() }
-                #if os(iOS)
+            root
                 .onChange(of: phase) { _, next in
-                    if next == .active, store.profile != nil { Task { await store.restore() } }
+                    if next == .active, store.signedIn { Task { await store.restore() } }
                 }
-                #else
-                // On macOS, refresh each time the app comes to the front, which also checks the server is still there.
-                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                    if store.profile != nil { Task { await store.restore() } }
-                }
-                #endif
         }
-        #if os(macOS)
+        #else
+        // One window: it holds the one web view. Closing it keeps the app running, and the Dock icon reopens it.
+        Window("Tasks", id: "main") {
+            root
+                // Each time the app comes to the front, so Spotlight and the badge catch up with other devices.
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    if store.signedIn { Task { await store.restore() } }
+                }
+        }
         .defaultSize(width: 1180, height: 760)
-        // The sidebar and list run up under the traffic lights, as in Todoist, and the empty parts move the window.
+        // The web app's sidebar and list run up under the traffic lights, as in Todoist.
         .windowStyle(.hiddenTitleBar)
-        .windowBackgroundDragBehavior(.enabled)
+        .commands {
+            CommandGroup(after: .toolbar) {
+                Button("Reload") { Shell.shared.retry() }.keyboardShortcut("r")
+            }
+        }
         #endif
     }
-}
-/// Follow the system, or keep the app light or dark. Saved on this device.
-enum Appearance: String, CaseIterable, Identifiable {
-    case system, light, dark
-    static let key = "appearance"
-    var id: String { rawValue }
-    var label: String { self == .system ? "System" : self == .light ? "Light" : "Dark" }
-    var colorScheme: ColorScheme? { self == .system ? nil : self == .light ? .light : .dark }
+    private var root: some View {
+        RootView().environmentObject(store).tint(Clean.inverse)
+            .task {
+                let arguments = ProcessInfo.processInfo.arguments
+                #if DEBUG
+                // UI tests start from the sign-in card.
+                if arguments.contains("-sign-out") { store.forgetSession() }
+                #endif
+                // Opens a place in the web app at launch, as a notification or Siri does.
+                if let index = arguments.firstIndex(of: "-open-path"), index + 1 < arguments.count {
+                    Shell.shared.open(arguments[index + 1])
+                }
+                Notifications.shared.attach(store)
+                await store.restore()
+            }
+    }
 }
 
 extension Color {
