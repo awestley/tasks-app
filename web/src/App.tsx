@@ -1795,7 +1795,7 @@ function Workspace({
             subtitle={subtitle}
             viewButton={viewButton}
           />
-          {phoneScreen !== "search" && (
+          {phoneScreen !== "search" && !native && (
             <button
               className="fab"
               aria-label="Add task"

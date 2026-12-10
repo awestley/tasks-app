@@ -9,6 +9,7 @@ import "./clean.css";
 import "./clean-bridge.css";
 import "./style.css";
 import "./phone.css";
+import "./native.css";
 import { applyTheme } from "./appearance";
 import { PcProvider } from "@awestley/pc-runtime/react";
 import { App } from "./App";

@@ -19,9 +19,25 @@ import { kindOf, spaceNames } from "./api";
 import { ListPie, ProjectIcon, listHidesPie } from "./ProjectIcon";
 import { BrowseScreen, type PhoneTab } from "./phone";
 import { SelectionBar } from "./SelectionBar";
+import { native } from "./native";
 import { WeekStrip } from "./pieces";
 import { store, type View } from "./routes";
 import type { W } from "./workspaceContext";
+
+/** In the iPhone app the + sits in the top bar beside ⋯, as on the native screens; the browser keeps its
+ * floating + button (App.tsx). Browse adds to the Inbox, as that button does there. */
+function addButton(w: W, browse = false) {
+  if (!native) return null;
+  return (
+    <button
+      className="icon-button add-button"
+      aria-label="Add task"
+      onClick={() => w.openQuick(browse ? {} : undefined)}
+    >
+      <Plus size={24} />
+    </button>
+  );
+}
 
 /** A project's Deep think button. Lists are never goals, so they have none. */
 function thinkButton(w: W, compact: boolean) {
@@ -112,7 +128,12 @@ export function PhonePage({
       openReminders={(anchor) => setBell(anchor)}
       openSettings={() => setSettings(true)}
       openShortcuts={coarse ? undefined : () => setShortcuts(true)}
-      status={status}
+      status={
+        <>
+          {status}
+          {addButton(w, true)}
+        </>
+      }
     />
   ) : phoneScreen === "search" ? (
     <div className="phone-page">
@@ -186,6 +207,7 @@ export function PhonePage({
               </button>
             )}
             {bellButton}
+            {addButton(w)}
             {viewButton}
           </div>
         </div>

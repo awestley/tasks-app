@@ -506,3 +506,11 @@ On iPhone the task screen could show "Something needs your attention: cancelled"
 - Read every place that reports an error on Mac and iPhone; all of `store.perform`, the Links sections and pull to refresh go through `Store.report`.
 
 Not verified: reproducing the alert, which depends on timing, and a UI test for it.
+
+## Native look for the web app in the iPhone and Mac apps, December 10, 2026
+
+Inside the apps (`html.native-app`, `web/src/native.css`) the web app takes the look of the SwiftUI screens it replaced: the system font, the red accent, a warm sidebar beside a white list (dark: `#141414` beside `#1e1e1e`), colored view icons, a red Add task and accent-tinted selection in the Mac sidebar, no breadcrumb, account button or reminders bell, sort and filter in the ⋯ menu, a + in a glass capsule in the iPhone top bar instead of the floating button, and a floating glass tab bar. The browser keeps its own look.
+
+Verified on December 10: web build and unit tests; the five iOS UI tests on a dedicated iPhone 18 Pro simulator; Mac and iPhone screenshots in light and dark compared with the native app built from dev against the same test tasks.
+
+Not verified: the task detail, quick add sheet, settings and dialogs inside the apps (they take the new font and colors but were not reviewed screen by screen), iPad, and the glass blur in the Mac app, which has none.

@@ -1,0 +1,283 @@
+/* Inside the iPhone and Mac apps (native.ts adds native-app and native-ios or native-macos to <html>), the
+   web app takes the look of the native screens it replaced (apple/Tasks/Clean.swift): the system font,
+   the red accent, a warm sidebar beside a white list, colored view icons, no browser chrome in the
+   title bar, a floating tab bar and a + in the top bar on iPhone. The browser keeps its own look. */
+
+:root.native-app {
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --accent: #d1372f;
+  --accent-soft: #fdeeea;
+  --on-accent: #ffffff;
+  --chart-1: #d1372f;
+  /* Today green, Inbox blue, Upcoming purple, All tasks orange, as in Todoist. */
+  --color-blue: #246fe0;
+  --color-green: #058527;
+  --color-purple: #692fc2;
+  --color-orange: #ad6200;
+  --native-sidebar: #fcfaf8;
+  --native-page: #ffffff;
+  /* The segment raised on a track, such as the selected space. */
+  --native-raised: #ffffff;
+  --native-divider: rgb(15 15 16 / 8%);
+  --native-glass: rgb(255 255 255 / 72%);
+  --native-glass-edge: rgb(15 15 16 / 8%);
+  --nav-item-background-selected: var(--accent-soft);
+  --background-primary: var(--native-page);
+  --top-header-bg: var(--native-page);
+}
+@media (prefers-color-scheme: dark) {
+  :root.native-app:not([data-theme="light"]) {
+    --accent: #ff7066;
+    --accent-soft: #3b1c19;
+    --on-accent: #0a0a0b;
+    --chart-1: #ff7066;
+    --color-blue: #5297ff;
+    --color-green: #25b84c;
+    --color-purple: #a970ff;
+    --color-orange: #ff9a14;
+    --native-sidebar: #141414;
+    /* Lifted off black, so rows and dividers read. */
+    --native-page: #1e1e1e;
+    --native-raised: #45454c;
+    --bg-surface: #1e1e1e;
+    --bg-subtle: #232325;
+    --native-divider: rgb(250 250 250 / 8%);
+    --native-glass: rgb(44 44 46 / 72%);
+    --native-glass-edge: rgb(250 250 250 / 10%);
+  }
+}
+:root.native-app[data-theme="dark"] {
+  --accent: #ff7066;
+  --accent-soft: #3b1c19;
+  --on-accent: #0a0a0b;
+  --chart-1: #ff7066;
+  --color-blue: #5297ff;
+  --color-green: #25b84c;
+  --color-purple: #a970ff;
+  --color-orange: #ff9a14;
+  --native-sidebar: #141414;
+  --native-page: #1e1e1e;
+  --native-raised: #45454c;
+  --bg-surface: #1e1e1e;
+  --bg-subtle: #232325;
+  --native-divider: rgb(250 250 250 / 8%);
+  --native-glass: rgb(44 44 46 / 72%);
+  --native-glass-edge: rgb(250 250 250 / 10%);
+}
+
+.native-app body,
+.native-app .app-shell {
+  background: var(--native-page);
+}
+.native-app .task-row,
+.native-app .task-section {
+  --background-modifier-seperator: var(--native-divider);
+}
+/* The apps show notifications and alarms themselves; their settings sit in Settings. */
+.native-app .bell-button {
+  display: none;
+}
+
+/* ---------- Mac ---------- */
+
+/* Sidebar: warm paper beside the white list, larger rows, and no account header (Settings is at
+   the bottom). Its top row lines up with the main column's top row, under the traffic lights. */
+.native-macos .app-shell:not(.is-phone) .sidebar {
+  background: var(--native-sidebar);
+  box-shadow: inset -1px 0 0 var(--native-divider);
+  padding: var(--native-top, 0px) 10px 10px;
+}
+.native-macos .app-shell.no-sidebar .sidebar {
+  box-shadow:
+    var(--shadow-lg),
+    0 0 0 1px var(--native-divider);
+  border-radius: var(--radius-xl);
+}
+.native-macos .sidebar-top {
+  min-height: 44px;
+  margin-bottom: 2px;
+}
+.native-macos .workspace-switch {
+  display: none;
+}
+.native-macos .sidebar > .space-switch {
+  margin: 0 0 14px;
+  padding: 3px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+.native-macos .sidebar > .space-switch > button {
+  height: 30px;
+  border-radius: var(--radius-full);
+  font-size: 14px;
+}
+.native-app .space-switch > button.is-selected {
+  background: var(--native-raised);
+}
+.native-macos .quick-add {
+  height: 36px;
+  margin: 0 0 6px;
+  padding: 0 10px;
+  gap: 10px;
+  background: none;
+  box-shadow: none;
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 600;
+}
+.native-macos .quick-add:hover {
+  background: var(--background-modifier-hover);
+}
+.native-macos .quick-add > svg {
+  width: 22px;
+  height: 22px;
+  padding: 3px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #ffffff;
+  stroke-width: 2.5;
+}
+.native-macos .quick-add kbd {
+  display: none;
+}
+.native-macos .sidebar nav {
+  gap: 2px;
+}
+.native-macos .sidebar nav button,
+.native-macos .sidebar-bottom > button {
+  min-height: 32px;
+  padding: 4px 10px;
+  gap: 10px;
+  font-size: 15px;
+  line-height: 20px;
+  border-radius: var(--radius-md);
+}
+.native-macos .sidebar nav button > svg,
+.native-macos .sidebar-bottom > button > svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.6;
+}
+.native-macos .sidebar nav button small {
+  font-size: 13px;
+}
+.native-macos .sidebar nav button.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.native-macos .sidebar nav button.active small {
+  color: var(--accent);
+}
+.native-macos .sidebar-heading {
+  margin-top: 20px;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+.native-macos .sidebar-hint {
+  font-size: 13px;
+}
+
+/* Main column: no breadcrumb, account button or browser-style bar; a slim row with search. */
+.native-macos .app-shell:not(.is-phone) .topbar {
+  height: calc(44px + var(--native-top, 0px));
+  background: var(--native-page);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.native-macos .breadcrumb,
+.native-macos .top-avatar {
+  display: none;
+}
+.native-macos .search-box {
+  width: 220px;
+  height: 28px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  box-shadow: none;
+}
+.native-macos .search-box:focus-within {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.native-macos .search-box kbd {
+  display: none;
+}
+.native-macos .app-shell:not(.is-phone) .detail:not(.is-overlay, .is-modal) {
+  top: calc(44px + var(--native-top, 0px));
+  height: calc(100vh - 44px - var(--native-top, 0px));
+}
+.native-macos .task-main {
+  padding-top: 8px;
+}
+.native-macos .page-title h1 {
+  font-size: 30px;
+  line-height: 36px;
+  letter-spacing: -0.4px;
+}
+/* Adding is the sidebar's red Add task and the list's own + Add task; sort and filter are in the ⋯ menu. */
+.native-macos .page-title .primary,
+.native-macos .list-toolbar > div {
+  display: none;
+}
+.native-macos .list-toolbar {
+  margin-top: 6px;
+  font-size: 15px;
+}
+
+/* ---------- iPhone ---------- */
+
+/* The + sits in the top bar beside ⋯ on a glass capsule, as in the native app. */
+.native-ios .phone-bar-actions:not(:empty) {
+  justify-self: end;
+  padding: 0 4px;
+  border-radius: var(--radius-full);
+  background: var(--native-glass);
+  backdrop-filter: blur(20px) saturate(1.6);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  box-shadow:
+    0 0 0 0.5px var(--native-glass-edge),
+    0 4px 14px rgb(0 0 0 / 8%);
+}
+.native-ios .phone-bar-actions .add-button svg {
+  width: 24px;
+  height: 24px;
+}
+.native-ios .phone-bar {
+  background: color-mix(in srgb, var(--native-page) 88%, transparent);
+}
+.native-ios .phone-head h1 {
+  font-size: 34px;
+  line-height: 41px;
+}
+
+/* A floating glass tab bar with the selected tab on a capsule, as in iOS. */
+.native-ios {
+  --tabbar-h: 62px;
+}
+.native-ios .tabbar {
+  left: calc(20px + var(--safe-l));
+  right: calc(20px + var(--safe-r));
+  bottom: max(8px, calc(var(--safe-b) - 12px));
+  height: var(--tabbar-h);
+  padding: 4px;
+  border-radius: var(--radius-full);
+  background: var(--native-glass);
+  backdrop-filter: blur(24px) saturate(1.8);
+  -webkit-backdrop-filter: blur(24px) saturate(1.8);
+  box-shadow:
+    0 0 0 0.5px var(--native-glass-edge),
+    0 8px 24px rgb(0 0 0 / 10%);
+}
+.native-ios .tabbar button {
+  height: 100%;
+  padding: 4px 0 2px;
+  gap: 2px;
+  border-radius: var(--radius-full);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.native-ios .tabbar button.is-active {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  color: var(--text);
+}
