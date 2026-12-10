@@ -234,7 +234,8 @@ struct LoginView: View {
             serverLine
         }
     }
-    private var host: String { URL(string: Store.origin(server))?.host ?? Store.origin(server) }
+    /// The host, with the port when there is one, so two servers on one machine stay distinguishable.
+    private var host: String { Store.displayName(Store.origin(server)) }
     @ViewBuilder private var serverLine: some View {
         if showsServerField {
             // Back to the server that was already working, if there is one.

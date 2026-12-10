@@ -69,10 +69,10 @@ import Combine
         guard let url = URL(string: server), let host = url.host else { return server }
         return url.port.map { "\(host):\($0)" } ?? host
     }
-    /// Returns to the sign-in card so the server address can be changed. Keeps the saved session for this server,
-    /// so choosing it again signs straight back in.
     /// Set by Change server, so the sign-in screen opens with the server field instead of signing in to the same one.
     var changingServer = false
+    /// Returns to the sign-in card so the server address can be changed. Keeps the saved session for this server,
+    /// so choosing it again signs straight back in.
     func changeServer() {
         changingServer = true
         profile = nil
