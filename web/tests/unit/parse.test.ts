@@ -58,3 +58,22 @@ test("tokens cover the recognized words, and a dismissed one stays in the title"
   assert.equal(kept.priority, 2);
   assert.equal(stripTokens(text, p.tokens, ["date"]), "Call mom p2");
 });
+
+test("spoken priority is a priority token, and the comma and full stop go with it", () => {
+  const text = "Respond to Nelson tomorrow, high priority.";
+  const p = parseQuick(text, { now });
+  assert.deepEqual(
+    p.tokens.map((t) => [t.kind, text.slice(t.start, t.end)]),
+    [
+      ["date", "tomorrow"],
+      ["priority", "high priority"],
+    ],
+  );
+  assert.equal(p.title, "Respond to Nelson");
+  const kept = parseQuick(text, {
+    now,
+    ignore: new Set(["priority:high priority"]),
+  });
+  assert.equal(kept.priority, null);
+  assert.equal(kept.title, "Respond to Nelson, high priority");
+});

@@ -498,3 +498,14 @@ Not verified here: the iPhone editor, which waits for simulator access.
 - Ruff check and format on the new script.
 
 Not verified: installing from the page on the iPhone, or push on the installed build.
+
+## Priority and dictated phrases in quick add, December 10, 2026
+
+Quick add now reads priority in words ("Respond to Nelson tomorrow, high priority" sets High and saves "Respond to Nelson"), and the phrases dictation writes: `3 p.m.`, `at 3`, `7 in the morning`, `Monday night`, `in two days`, `in an hour`, `due Friday`, `by tomorrow`, `on the 15th`, `12/15`, `end of week`, `hashtag Work`, `in the Work project`, `with a reminder half an hour before`, and a leading `Remind me to`. Commas and dictation's full stop that went with removed words go too. Spoken priority is read only where the phrase ends, so "Review high priority bugs" and "Mark email as important" keep their words. The server parser (iPhone, Mac, Siri, MCP) and the browser parser follow the same rules; the server's answer now also carries `tokens` (each recognized word with its kind), and the Apple composer uses them to colour priority words as priority and takes the server's tidied title.
+
+- 67 new cases in `api/tests/quick_add_cases.json` (102 in all), run by both `pytest` and `npm run test:unit`. Full API suite: 483 passed, 1 skipped. Web build and unit tests (170).
+- About 300 more phrases, realistic titles and dictated sentences, run through both parsers side by side, including a leap-year date: no differences, no exceptions. A separate review found crashes on look-alike letters (`ſ`, `İ`) in the server parser and a handful of titles that lost words; all fixed and covered by cases. Server matching is now ASCII like the browser's.
+- Web quick add shot on a phone layout (dark) and desktop (light) against a temporary backend: `tomorrow` and `high priority` highlight, the chips show Tomorrow and P2.
+- OpenAPI snapshot regenerated.
+
+Not verified: the Mac and iPhone builds (no Xcode here) and the Apple composer against the new `tokens` field, which is optional so older servers still decode. Bare hours are a guess: `at 1` to `at 6` mean PM, `at 7` to `at 11` AM.
