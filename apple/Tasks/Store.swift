@@ -71,7 +71,10 @@ import Combine
     }
     /// Returns to the sign-in card so the server address can be changed. Keeps the saved session for this server,
     /// so choosing it again signs straight back in.
+    /// Set by Change server, so the sign-in screen opens with the server field instead of signing in to the same one.
+    var changingServer = false
     func changeServer() {
+        changingServer = true
         profile = nil
         allTasks = []
         allProjects = []

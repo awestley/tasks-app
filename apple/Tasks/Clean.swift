@@ -83,6 +83,22 @@ struct CleanPrimaryButtonStyle: ButtonStyle {
     }
 }
 
+/// The sign-in screen's one action: the same fill as the primary button, sized and rounded to sit with
+/// Apple's Sign in with Apple button.
+struct SignInButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Clean.radiusLG, style: .continuous)
+        configuration.label
+            .font(.body.weight(.semibold))
+            .foregroundStyle(Clean.textInverse)
+            .padding(.horizontal, 16)
+            .background(Clean.inverse, in: shape)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.88 : 1) : 0.5)
+            .contentShape(shape)
+    }
+}
+
 /// The secondary action: bg-surface with a border-strong hairline, radius-md.
 struct CleanSecondaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
