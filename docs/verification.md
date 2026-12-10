@@ -551,3 +551,13 @@ The iPhone and Mac apps are moving to the web app, so the web now has the native
 - Playwright screenshots of the scheduler from the task view on desktop and from the task view and quick add on a phone, light and dark, one with the apps' `window.tasksNative` bridge emulated, and of the priority menus on desktop and phone.
 
 Not verified: the scheduler inside the iPhone and Mac apps' web view (only emulated in Chromium), Safari and WebKit, an on-screen keyboard over the sheet, and screen readers.
+
+## List items left out of All tasks, December 10, 2026
+
+All tasks (its rows and its count, on desktop and phone) now leaves out the items of lists. Lists, Today, Upcoming, labels and search still show them, and Completed still holds checked list items.
+
+- Web unit tests (185) and the production build passed. A unit test covers `inAllTasks` and `listIdsOf`.
+- `lists.spec.ts` passed against a local backend on a temporary SQLite database. Its new step opens All tasks and checks that the list's items are not there; with the filter removed, that step fails.
+- Phone-width screenshots of All tasks in light and dark were reviewed.
+
+Not verified: the iPhone and Mac apps themselves (they show the web app once the web shell ships), and the hosted server.

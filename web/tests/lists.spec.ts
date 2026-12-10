@@ -128,6 +128,13 @@ test.describe("wide", () => {
         .locator(".task-row"),
     ).toHaveCount(2);
 
+    // List items are not tasks: All tasks leaves them out.
+    await page.getByRole("button", { name: /^All tasks/ }).click();
+    await expect(page.locator(".page-title h1")).toHaveText("All tasks");
+    for (const item of ["Passport", "Socks", "Shirts"])
+      await expect(page.locator(".task-row", { hasText: item })).toHaveCount(0);
+    await entry.click();
+
     // Clean up.
     await page.getByLabel("Edit list", { exact: true }).click();
     await page

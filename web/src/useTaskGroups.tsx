@@ -9,7 +9,7 @@ import {
   type Task,
 } from "./api";
 import { isWaiting, nextSteps } from "./goals";
-import { byHeading, superseded } from "./headings";
+import { byHeading, inAllTasks, listIdsOf, superseded } from "./headings";
 import type { QuickDefaults } from "./QuickAdd";
 import type { View } from "./routes";
 import { daysFromNow, dueLabel, isOverdue, shortDate, weekday } from "./ui";
@@ -75,6 +75,7 @@ export function useTaskGroups({
     !t.completed ||
     finishing.has(t.id) ||
     (!!openList && t.project_id === openList && !superseded(t));
+  const listIds = useMemo(() => listIdsOf(projects), [projects]);
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = tasks.filter((t) => {
@@ -90,6 +91,7 @@ export function useTaskGroups({
       if (view === "upcoming") return !!t.due_date && t.due_date > today;
       if (view.startsWith("project:")) return t.project_id === view.slice(8);
       if (view.startsWith("label:")) return t.labels.includes(view.slice(6));
+      if (view === "all") return inAllTasks(t, listIds);
       return true;
     });
     const byDue = (a: Task, b: Task) =>
@@ -109,7 +111,17 @@ export function useTaskGroups({
               : byDue(a, b),
       );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tasks, view, search, sort, priorityFilter, today, finishing, openList]);
+  }, [
+    tasks,
+    view,
+    search,
+    sort,
+    priorityFilter,
+    today,
+    finishing,
+    openList,
+    listIds,
+  ]);
   // Each active goal's next step leads Today, dated or not, and is not repeated below it.
   const steps = useMemo(() => {
     if (view !== "today" || search) return [];

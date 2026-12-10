@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { byHeading, progressOf, wedgePath } from "../../src/headings.ts";
+import {
+  byHeading,
+  inAllTasks,
+  listIdsOf,
+  progressOf,
+  wedgePath,
+} from "../../src/headings.ts";
 
 const heading = (id: string, position: number) => ({
   id,
@@ -64,4 +70,22 @@ test("a checked recurring item whose next occurrence exists is left out of progr
     { project_id: "p", completed: true },
   ];
   assert.deepEqual(progressOf(tasks, "p"), { done: 1, total: 2 });
+});
+
+test("All tasks leaves out list items but keeps inbox and project tasks", () => {
+  const lists = listIdsOf([
+    { id: "work", kind: "project" },
+    { id: "gifts", kind: "list" },
+    { id: "old" },
+  ]);
+  const shown = [
+    { id: "a", project_id: null },
+    { id: "b", project_id: "work" },
+    { id: "c", project_id: "gifts" },
+    { id: "d", project_id: "old" },
+  ].filter((t) => inAllTasks(t, lists));
+  assert.deepEqual(
+    shown.map((t) => t.id),
+    ["a", "b", "d"],
+  );
 });
