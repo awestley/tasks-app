@@ -247,9 +247,8 @@ struct TaskComposerView: View {
                              set: due.date != nil, tint: Self.dueTone(due.date), trailing: due.recurrence == nil ? nil : "repeat")
             }
             .buttonStyle(.plain)
-            .popover(isPresented: $showDate, arrowEdge: .bottom) {
+            .dateScheduler(isPresented: $showDate, arrowEdge: .bottom) {
                 ComposerDueEditor(due: Binding(get: { due }, set: { dueOverride = $0 }), timeZone: $timeZone)
-                    .presentationCompactAdaptation(.popover)
             }
             .accessibilityLabel("Date, \(due.date.map { Self.dueText(due, date: $0) } ?? "none")")
 
@@ -611,68 +610,13 @@ struct ComposerButtonStyle: ButtonStyle {
     }
 }
 
-/// The date popover: quick choices, a calendar, an optional time and repeat.
+/// Quick add's date: the same scheduler as the task view's, kept in the draft until the task is added.
 struct ComposerDueEditor: View {
     @Binding var due: TaskComposerView.Due
     @Binding var timeZone: String
-    var timeZones: [String] {
-        let known = TimeZone.knownTimeZoneIdentifiers
-        return known.contains(timeZone) ? known : [timeZone] + known
-    }
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(spacing: 0) {
-                ForEach(TaskMenu.dateChoices, id: \.0) { date, name, symbol, _ in
-                    quick(name, symbol: symbol, detail: DateOnly.date(date).formatted(.dateTime.weekday(.abbreviated))) {
-                        due.date = date
-                    }
-                }
-                if due.date != nil {
-                    quick("No date", symbol: "circle.slash", detail: nil) { due = TaskComposerView.Due() }
-                }
-            }
-            Rectangle().fill(Clean.border).frame(height: 1)
-            DatePicker("Date", selection: Binding(get: { due.date.map(DateOnly.date) ?? Date() }, set: { due.date = DateOnly.string($0) }), displayedComponents: .date)
-                .datePickerStyle(.graphical)
-                .labelsHidden()
-                .focusEffectDisabled()
-                .frame(maxWidth: .infinity)
-            if due.date != nil {
-                Rectangle().fill(Clean.border).frame(height: 1)
-                Toggle("Time", isOn: Binding(get: { due.time != nil }, set: { due.time = $0 ? "09:00" : nil }))
-                    .tint(Clean.inverse)
-                if let time = due.time {
-                    DatePicker("At", selection: Binding(get: { DueEditor.clock(time) }, set: { value in
-                        let parts = Calendar.current.dateComponents([.hour, .minute], from: value)
-                        due.time = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
-                    }), displayedComponents: .hourAndMinute)
-                    if timeZone != TimeZone.current.identifier {
-                        Picker("Time zone", selection: $timeZone) { ForEach(timeZones, id: \.self) { Text($0).tag($0) } }
-                    }
-                }
-                Picker("Repeat", selection: Binding(get: { due.recurrence ?? "" }, set: { due.recurrence = $0.isEmpty ? nil : $0 })) {
-                    Text("Does not repeat").tag("")
-                    Text("Every day").tag("daily")
-                    Text("Every week").tag("weekly")
-                    Text("Every month").tag("monthly")
-                }
-            }
-        }
-        .font(TaskComposerView.bodyFont)
-        .padding(14)
-        .frame(width: 260)
-    }
-    func quick(_ name: String, symbol: String, detail: String?, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: symbol).frame(width: 18).foregroundStyle(Clean.textSecondary)
-                Text(name).foregroundStyle(Clean.text)
-                Spacer()
-                if let detail { Text(detail).foregroundStyle(Clean.textMuted) }
-            }
-            .padding(.vertical, 6)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+        DateScheduler(value: DueValue(date: due.date, time: due.time, recurrence: due.recurrence),
+                      apply: { due = TaskComposerView.Due(date: $0.date, time: $0.time, recurrence: $0.recurrence) },
+                      timeZone: timeZone, setTimeZone: { timeZone = $0 })
     }
 }
