@@ -30,9 +30,9 @@ import AppKit
     private var retryTimer: Timer?
     private let network = NWPathMonitor()
 
-    static func taskPath(_ id: String) -> String { "/#/task/" + escape(id) }
-    static func projectPath(_ id: String) -> String { "/#/project/" + escape(id) }
-    private static func escape(_ value: String) -> String {
+    nonisolated static func taskPath(_ id: String) -> String { "/#/task/" + escape(id) }
+    nonisolated static func projectPath(_ id: String) -> String { "/#/project/" + escape(id) }
+    nonisolated private static func escape(_ value: String) -> String {
         value.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-_.~"))) ?? value
     }
 
