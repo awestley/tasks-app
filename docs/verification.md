@@ -506,3 +506,11 @@ On iPhone the task screen could show "Something needs your attention: cancelled"
 - Read every place that reports an error on Mac and iPhone; all of `store.perform`, the Links sections and pull to refresh go through `Store.report`.
 
 Not verified: reproducing the alert, which depends on timing, and a UI test for it.
+
+## The web app in the iPhone and Mac apps, December 10, 2026
+
+The iPhone, iPad and Mac apps show the server's web app in a web view (`docs/apple-apps.md`), with sign-in, Siri, Spotlight, notifications and alarms kept native. The app hands its session to the web view with a one-time code (`/auth/web-handoff`). Every page notices a new deploy and reloads when nobody is using it, or offers Reload. The web app took the native main window's look in browsers and in the apps: red accent, warm sidebar with colored view icons and a red Add task, Search in the sidebar, quiet top bar with sort and filter in the ... menu, Todoist-style rows with dates colored by nearness and the project at the right, the iPhone's large title, top-right + and ... group and floating tab bar.
+
+Verified on December 10: API tests (418 passed, 1 skipped), including the handoff (single use, expiry, native credentials only, base path) and the APNs `url`; web build, 107 unit tests (new `appUpdate.test.ts`) and 48 Playwright tests; CI builds of both apps; on a Mac, the five iOS UI tests on a dedicated iPhone 18 Pro simulator (web app shows and follows changes, opening a task from outside, ended session returns to sign-in, Siri intents and Spotlight, the reminders schema); Playwright screenshots of the web desktop and phone layouts beside the native screenshots, light and dark.
+
+Not verified: Sign in with Apple and APNs delivery on a device with the shell; notification taps opening places in the page on a device; the Update ready notice after a real deploy; voice capture's microphone permission in the web view; iPad; the task detail, quick add, settings and dialogs screen by screen in the new look.

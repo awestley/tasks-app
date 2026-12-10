@@ -72,9 +72,16 @@ final class WorkspaceTests: XCTestCase {
         let local = app.buttons["Open local workspace"]
         XCTAssertTrue(local.waitForExistence(timeout: 8), app.debugDescription)
         local.tap()
-        // The web app's tab bar, drawn by the page.
-        XCTAssertTrue(app.webViews.otherElements["Views"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(tabBar(app).waitForExistence(timeout: 20), app.debugDescription)
         return app
+    }
+    /// The web app's tab bar, drawn by the page. WebKit adds the role to its label: "Views, navigation".
+    @MainActor func tabBar(_ app: XCUIApplication) -> XCUIElement {
+        app.webViews.otherElements.matching(NSPredicate(format: "label BEGINSWITH %@", "Views")).firstMatch
+    }
+    /// Text in the web app. A task row reads as one button, such as "Title # Inbox", so this matches part of a label.
+    @MainActor func webText(_ app: XCUIApplication, _ text: String) -> XCUIElement {
+        app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
     /// The simulator can offer to save the typed token as a password, covering the app. It is not part of the app.
     @MainActor func dismissSavePassword(_ app: XCUIApplication) {
@@ -106,17 +113,20 @@ final class WorkspaceTests: XCTestCase {
     @MainActor func testWebAppShowsAndFollowsChanges() async throws {
         let app = try await signedInApp()
         _ = try await request("/api/v1/tasks", method: "POST", body: ["title": taskTitle, "due_date": today()])
-        XCTAssertTrue(app.webViews.staticTexts[taskTitle].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(webText(app, taskTitle).waitForExistence(timeout: 15), app.debugDescription)
     }
     /// Siri's Open Task, a notification or Spotlight opens the task in the web app.
     @MainActor func testOpeningATaskFromOutsideShowsIt() async throws {
+        // The test's own session, to create the task before the app signs in.
+        _ = try await request("/auth/dev", method: "POST")
         let created = try await request("/api/v1/tasks", method: "POST", body: ["title": taskTitle, "description": "Opened from outside"]) as! [String: Any]
         let id = try XCTUnwrap(created["id"] as? String)
         let app = try await signedInApp()
         app.terminate()
-        app.launchArguments += ["-open-path", "/#/task/" + id]
+        // Without -sign-out this time, so the app opens the task signed in.
+        app.launchArguments = ["-open-path", "/#/task/" + id]
         app.launch()
-        XCTAssertTrue(app.webViews.staticTexts["Opened from outside"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(webText(app, "Opened from outside").waitForExistence(timeout: 20), app.debugDescription)
     }
     @MainActor func testEndedSessionReturnsToSignInOnActivation() async throws {
         let app = try await signedInApp()
