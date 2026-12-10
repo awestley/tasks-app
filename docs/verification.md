@@ -499,6 +499,23 @@ Not verified here: the iPhone editor, which waits for simulator access.
 
 Not verified: installing from the page on the iPhone, or push on the installed build.
 
+## Sign-in screen cleanup, December 10, 2026
+
+The iPhone sign-in screen is a full-screen page with the Sign in with Apple button at the bottom and the server behind Change. The Mac keeps a card with the same structure.
+
+- Tasks-iOS (Simulator) and Tasks-macOS (signing disabled) built on marvin-01.
+- Passed on a dedicated iPhone 18 Pro simulator: testLocalWorkspaceSignInAndSignOut, testEndedSessionReturnsToSignInOnActivation, testSignOutAndRemoveSessionWorkAfterSessionEndsWithPushOn, testQuickEntryAndPersistence.
+- iPhone screenshots reviewed in light and dark, signed out and with the server field open, against a local backend offering Apple sign-in.
+
+Not verified: the screen against the hosted server (the test simulator could not resolve its hostname), a real Apple sign-in from this screen, the Mac sign-in window (the Mac build shares the running app's session), and a physical iPhone.
+## No "cancelled" alert on the task screen, December 10, 2026
+
+On iPhone the task screen could show "Something needs your attention: cancelled". The Links section loads a task's links in a SwiftUI `.task`, and SwiftUI cancels that work when the view goes away or the task changes before the request returns. `URLSession` then throws `URLError.cancelled`, whose text is "cancelled", and `Store.report` showed it as an alert. `Store.report` now ignores cancellations (`URLError.cancelled` and `CancellationError`), which covers every `store.perform` and `.task` load, including pull to refresh. Deep think's first load ignores them too, so closing it while it opens does not leave "cancelled" behind.
+
+- Read every place that reports an error on Mac and iPhone; all of `store.perform`, the Links sections and pull to refresh go through `Store.report`.
+
+Not verified: reproducing the alert, which depends on timing, and a UI test for it.
+
 ## Priority and dictated phrases in quick add, December 10, 2026
 
 Quick add now reads priority in words ("Respond to Nelson tomorrow, high priority" sets High and saves "Respond to Nelson"), and the phrases dictation writes: `3 p.m.`, `at 3`, `7 in the morning`, `Monday night`, `in two days`, `in an hour`, `due Friday`, `by tomorrow`, `on the 15th`, `12/15`, `end of week`, `hashtag Work`, `in the Work project`, `with a reminder half an hour before`, and a leading `Remind me to`. Commas and dictation's full stop that went with removed words go too. Spoken priority is read only where the phrase ends, so "Review high priority bugs" and "Mark email as important" keep their words. The server parser (iPhone, Mac, Siri, MCP) and the browser parser follow the same rules; the server's answer now also carries `tokens` (each recognized word with its kind), and the Apple composer uses them to colour priority words as priority and takes the server's tidied title.

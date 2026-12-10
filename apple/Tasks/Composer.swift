@@ -260,7 +260,7 @@ struct TaskComposerView: View {
             Menu {
                 Picker("Priority", selection: Binding(get: { priority }, set: { priorityOverride = $0 })) {
                     ForEach([(1, "Urgent"), (2, "High"), (3, "Medium"), (4, "Normal")], id: \.0) { value, name in
-                        Label(name, systemImage: value == 4 ? "flag" : "flag.fill").tag(value)
+                        PriorityMenuLabel(value: value, name: name).tag(value)
                     }
                 }.pickerStyle(.inline)
             } label: {
