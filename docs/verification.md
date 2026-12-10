@@ -561,3 +561,14 @@ All tasks (its rows and its count, on desktop and phone) now leaves out the item
 - Phone-width screenshots of All tasks in light and dark were reviewed.
 
 Not verified: the iPhone and Mac apps themselves (they show the web app once the web shell ships), and the hosted server.
+
+## Mac title bar and the Personal and Work switch, December 10, 2026
+
+In 0.7.0 a native window-drag strip over the Mac app's web view took clicks meant for the sidebar, so Work did nothing. The strip is gone; the page asks the app to drag or zoom the window for presses in its title bar away from controls. The Mac UI tests now build the app under its own bundle id (`com.westley.tasks.uitesting.macos`), so they no longer change the installed app's saved server or clear its web session, and they run without the hardened runtime, which refused the ad hoc signed test bundle. The sign-in card keeps Continue for a typed server while the saved one is still being checked.
+
+- `scripts/test-macos.sh -only-testing:Tasks-macOS-UITests/MacShellTests/testSpaceSwitchChangesSpace` with `Shell.swift` and `native.ts` from 0.7.0 failed with "Clicking Work did not switch spaces".
+- The four Mac UI tests passed on the fix: add and complete a task, hide and show the sidebar, the space switch, and dragging the title bar (now a held click and drag; `press(forDuration:thenDragTo:)` sends no mouse down on the Mac).
+- The six iOS UI tests passed on a new dedicated simulator after two test fixes: the server field is cleared from its end, and the space switch is found inside the Space group (WebKit on iOS does not report the radios as radio buttons).
+- By hand on the iPhone simulator against a temporary backend: Personal and Work, Inbox, Today, Upcoming, All tasks, Completed, a project, a label, quick add with "tomorrow p1 @smoke", complete and restore, the date sheet with a typed date, priority, a new List with items checked off, search, Settings, and sign out and back in all worked. The Settings sheet's title and close button sit under the status bar.
+
+Not verified: the hand smoke pass of the Mac app (screen control was not approved in time), double click to zoom on the Mac, and the hosted server.
