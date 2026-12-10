@@ -1484,9 +1484,10 @@ function Workspace({
       {picker && (
         <DatePicker
           anchor={picker.anchor}
-          value={picker.task}
+          value={liveTask(picker.task)}
           close={() => setPicker(null)}
-          change={(next) => patchDue(picker.task, next)}
+          change={(next) => patchDue(liveTask(picker.task), next)}
+          {...pickerZone(picker)}
         />
       )}
       {bell && (
@@ -1682,9 +1683,10 @@ function Workspace({
         {picker && (
           <DatePicker
             anchor={picker.anchor}
-            value={picker.task}
+            value={liveTask(picker.task)}
             close={() => setPicker(null)}
-            change={(next) => patchDue(picker.task, next)}
+            change={(next) => patchDue(liveTask(picker.task), next)}
+            {...pickerZone(picker)}
           />
         )}
         {bell && (
@@ -1714,10 +1716,25 @@ function Workspace({
           : null,
     };
   }
+  /** The scheduler stays open for the time and repeat, so it reads the task as it is now. */
+  function liveTask(task: Task) {
+    return allTasks.find((t) => t.id === task.id) ?? task;
+  }
+  /** One task's time zone shows with its time in the scheduler; several tasks keep their own. */
+  function pickerZone(p: { task: Task; many?: Task[] }) {
+    const task = liveTask(p.task);
+    return p.many
+      ? {}
+      : {
+          timeZone: task.time_zone,
+          setTimeZone: (time_zone: string) =>
+            patch(task, { time_zone }, `Time zone set to ${time_zone}`),
+        };
+  }
   function patchDue(task: Task, next: Due) {
     if (picker?.many) {
       patchMany(
-        picker.many,
+        picker.many.map(liveTask),
         (t) => dueChanges(t, next),
         next.due_date
           ? `${taskCount(picker.many.length)} scheduled for ${dueLabel(next.due_date, next.due_time)}`

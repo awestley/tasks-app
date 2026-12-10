@@ -763,6 +763,67 @@
   font-size: 16px;
 }
 
+/* The date scheduler on a phone: a full-height sheet, as on iPhone, with larger rows and days. */
+.popover-backdrop.date-popover-backdrop {
+  padding: calc(var(--safe-t) + 10px) 0 0;
+}
+.popover.is-sheet.date-popover {
+  width: 100%;
+  height: auto;
+  max-height: none;
+  align-self: stretch;
+  margin-bottom: var(--kb, 0px);
+  border-radius: 24px 24px 0 0;
+  corner-shape: round;
+  box-shadow: var(--shadow-lg);
+  animation: sheet-up 0.32s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.date-popover.is-sheet .scheduler {
+  --sched-inset: 16px;
+  --sched-grid-inset: 10px;
+  --sched-row: 46px;
+  --sched-field: 44px;
+  --sched-body: 16px;
+  --sched-detail: 13px;
+  --sched-day: 17px;
+  --sched-circle: 40px;
+  --sched-cell: 46px;
+  padding: 0 var(--safe-r) 0 var(--safe-l);
+}
+.date-popover.is-sheet .sched-head {
+  padding-top: 16px;
+}
+.date-popover.is-sheet .sched-row svg,
+.date-popover.is-sheet .sched-typed > svg {
+  width: 20px;
+  height: 20px;
+}
+.date-popover.is-sheet .sched-check {
+  width: 16px;
+  height: 16px;
+}
+.date-popover.is-sheet .sched-month h3 {
+  padding: 16px 8px 6px;
+}
+.date-popover.is-sheet .sched-foot {
+  padding-bottom: calc(10px + var(--safe-b));
+}
+:root.has-keyboard .date-popover.is-sheet .sched-foot {
+  padding-bottom: 10px;
+}
+.date-popover.is-sheet .sched-foot-button svg {
+  width: 18px;
+  height: 18px;
+}
+.date-popover.is-sheet .sched-time input[type="time"] {
+  height: 44px;
+  font-size: 17px;
+}
+.date-popover.is-sheet .sched-set {
+  height: 38px;
+  font-size: 16px;
+}
+
 /* The companion as a sheet on a phone */
 @media (pointer: coarse) {
   .companion .task-row {

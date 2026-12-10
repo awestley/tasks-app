@@ -1600,14 +1600,19 @@ input[type="checkbox"] {
 .tone-purple {
   color: var(--color-purple);
 }
+/* Priority flags in Todoist's colors, as the checkboxes and the native menus draw them: urgent red,
+   high orange, medium blue, normal a gray outline. */
 .flag-1 {
-  color: var(--color-red);
+  color: var(--priority-1);
 }
 .flag-2 {
-  color: var(--color-orange);
+  color: var(--priority-2);
 }
 .flag-3 {
-  color: var(--accent);
+  color: var(--priority-3);
+}
+.flag-4 {
+  color: var(--border-control);
 }
 
 /* After a touch long-press, the same menu opens as a bottom sheet. */
@@ -2616,112 +2621,347 @@ input[type="checkbox"] {
   background-color: var(--background-primary);
   transform-origin: bottom center;
 }
-.date-picker {
+/* The date scheduler, as in the native apps (DateScheduler in apple/Tasks/TaskDetail.swift): an opaque
+   panel with the typed date at the top, quick choices, a scrolling list of months and the time and
+   repeat at the foot. A popover here; phone.css makes it a full-height sheet. */
+.popover.date-popover {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-}
-.date-picker input.date-typed {
-  width: 100%;
-}
-.date-typed-result {
-  padding: 0 6px;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-.date-quick {
-  display: flex;
-  flex-direction: column;
-  padding: 4px 0;
-  border-bottom: 1px solid var(--background-modifier-border-subtle);
-}
-.date-quick button {
-  justify-content: flex-start;
-  height: 32px;
-  padding: 0 8px;
-  gap: 10px;
-  border-radius: calc(var(--menu-radius) - 4px);
-  font-size: 13px;
-}
-.date-quick button:hover,
-.date-quick button.is-selected {
-  background: var(--background-modifier-hover);
-}
-.date-quick button > span:first-child {
-  display: inline-flex;
-}
-.date-quick button small {
-  margin-left: auto;
-  color: var(--text-muted);
-  font-size: 12px;
-}
-.date-month-head {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 4px 2px 4px 8px;
-}
-.date-month-head strong {
-  flex: 1;
-  font-size: 13px;
-  font-weight: 600;
-}
-.date-month-head .icon-button {
-  width: 28px;
-  height: 28px;
-}
-.date-grid {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 2px;
-  text-align: center;
-}
-.date-dow {
-  font-size: 11px;
-  line-height: 22px;
-  color: var(--text-faint);
-}
-.date-day {
-  height: 32px;
+  height: min(560px, calc(100vh - 16px));
   padding: 0;
-  border-radius: 50%;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  background: var(--bg-page);
+  color: var(--text);
 }
-.date-day:hover {
-  background: var(--background-modifier-hover);
-}
-.date-day.is-past {
-  color: var(--text-faint);
-}
-.date-day.is-today {
-  color: var(--color-red);
-  font-weight: 700;
-}
-.date-day.is-selected,
-.date-day.is-selected:hover {
-  background: var(--interactive-accent);
-  color: var(--text-on-accent);
-}
-.date-extra {
+.scheduler {
+  --sched-inset: 12px;
+  --sched-grid-inset: 8px;
+  --sched-row: 32px;
+  --sched-field: 32px;
+  --sched-body: 13px;
+  --sched-detail: 12px;
+  --sched-day: 13px;
+  --sched-circle: 28px;
+  --sched-cell: 32px;
+  position: relative;
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding-top: 8px;
-  border-top: 1px solid var(--background-modifier-border-subtle);
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  font-size: var(--sched-body);
 }
-.date-extra label {
+.sched-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex: 1;
-  min-width: 120px;
-  color: var(--text-muted);
+  gap: 12px;
+  padding: 12px var(--sched-inset) 8px;
 }
-.date-extra input,
-.date-extra select {
+.sched-field {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: var(--sched-field);
+  padding: 0 6px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  cursor: text;
+}
+.sched-field:focus-within {
+  border-color: var(--border-strong);
+}
+.sched-field input:not([type="checkbox"]),
+.sched-field input:focus:not([type="checkbox"]) {
   flex: 1;
   min-width: 0;
+  min-height: 0;
+  height: 100%;
+  padding: 0;
+  border-radius: 0;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--sched-body);
+}
+.sched-field input::placeholder {
+  color: var(--text-muted);
+}
+.sched-clear {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-muted);
+}
+.sched-done {
+  padding: 0 2px;
+  background: none;
+  color: var(--accent);
+  font-size: var(--sched-body);
+  font-weight: 600;
+}
+.sched-quick {
+  display: flex;
+  flex-direction: column;
+  padding: 0 4px 6px;
+}
+.sched-row,
+.sched-typed {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-height: var(--sched-row);
+  padding: 0 calc(var(--sched-inset) - 4px);
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text);
+  font-size: var(--sched-body);
+  font-weight: 400;
+  text-align: left;
+}
+.sched-row:focus-visible {
+  background: var(--hover);
+}
+@media (hover: hover) {
+  .sched-row:hover,
+  .sched-typed:not(:disabled):hover {
+    background: var(--hover);
+  }
+  .sched-day:hover > span {
+    background: var(--hover);
+  }
+  .sched-foot-button:hover {
+    background: var(--bg-muted);
+  }
+}
+.sched-row svg {
+  flex: none;
+}
+.sched-row-name {
+  flex: 1;
+}
+.sched-row small {
+  color: var(--text-muted);
+  font-size: var(--sched-detail);
+}
+.sched-check {
+  color: var(--accent);
+}
+.sched-check.is-hidden {
+  visibility: hidden;
+}
+.sched-typed {
+  width: auto;
+  margin: 0 4px 6px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.sched-typed:disabled {
+  opacity: 1;
+  color: var(--text-muted);
+  cursor: default;
+}
+.sched-typed > svg {
+  flex: none;
+  color: var(--text-muted);
+}
+.sched-typed > svg.sched-typed-icon {
+  color: var(--accent);
+}
+.sched-typed-lines {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.sched-typed-lines > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sched-typed-lines small {
+  color: var(--text-muted);
+  font-size: var(--sched-detail);
+}
+.sched-typed-lines small.is-repeat {
+  color: var(--accent);
+}
+.sched-typed-lines.is-none {
+  color: var(--text-muted);
+}
+.sched-typed strong {
+  color: var(--accent);
+  font-weight: 600;
+}
+.sched-dow {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  padding: 6px var(--sched-grid-inset);
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--sched-detail);
+  font-weight: 600;
+  text-align: center;
+}
+.sched-months {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--sched-grid-inset) 16px;
+}
+/* The space above a month's name is part of the month, so it stays when the list opens on that month. */
+.sched-month h3 {
+  margin: 0;
+  padding: 12px 8px 4px;
+  color: var(--text);
+  font-size: var(--sched-body);
+  font-weight: 600;
+}
+.sched-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  row-gap: 2px;
+}
+.sched-day {
+  display: grid;
+  place-items: center;
+  height: var(--sched-cell);
+  padding: 0;
+  background: none;
+  color: var(--text);
+  font-size: var(--sched-day);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.sched-day > span {
+  display: grid;
+  place-items: center;
+  width: var(--sched-circle);
+  height: var(--sched-circle);
+  border-radius: 50%;
+}
+.sched-day:focus-visible > span {
+  background: var(--hover);
+}
+.sched-day.is-past {
+  color: color-mix(in srgb, var(--text-muted) 60%, transparent);
+}
+.sched-day.is-today {
+  color: var(--accent);
+  font-weight: 600;
+}
+.sched-day.is-selected {
+  color: #fff;
+  font-weight: 600;
+}
+.sched-day.is-selected > span,
+.sched-day.is-selected:hover > span {
+  background: var(--accent);
+}
+.sched-foot {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  padding: 10px var(--sched-inset);
+  border-top: 1px solid var(--border);
+  background: var(--bg-page);
+}
+/* Each takes its text's width and shares the rest, so a long repeat name keeps more of its words. */
+.sched-foot-button {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  height: var(--sched-field);
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: var(--sched-body);
+  font-weight: 500;
+}
+.sched-foot-button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sched-foot-button svg {
+  flex: none;
+}
+.sched-foot-button.is-set {
+  background: var(--bg-muted);
+  color: var(--text);
+}
+.sched-foot-button.is-set svg {
+  color: var(--accent);
+}
+/* Time: an opaque panel over the calendar, above the Time button. */
+.sched-time {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: var(--sched-inset);
+  right: var(--sched-inset);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-page);
+  box-shadow: var(--menu-shadow);
+  animation: gl-pop-in 0.16s ease-out;
+  transform-origin: bottom left;
+}
+.sched-time input[type="time"] {
+  width: 100%;
+  height: 36px;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.sched-zone {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-secondary);
+}
+.sched-zone select {
+  flex: 1;
+  min-width: 0;
+}
+.sched-time-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sched-remove {
+  padding: 0;
+  background: none;
+  color: var(--danger);
+  font-weight: 500;
+}
+.sched-set {
+  height: 30px;
+  margin-left: auto;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+.sched-set:hover {
+  background: color-mix(in srgb, var(--accent) 88%, var(--text));
 }
 
 /* Reminders popover */
@@ -2948,6 +3188,18 @@ input[type="checkbox"] {
 }
 .detail-select svg {
   color: var(--text-muted);
+}
+/* The repeat after the date, named for the day it keeps: "Every Wednesday". */
+.detail-repeat {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.detail-repeat svg {
+  margin-right: 4px;
+  vertical-align: -2px;
 }
 .detail .detail-select select,
 .detail .detail-select input:not([type="checkbox"]) {

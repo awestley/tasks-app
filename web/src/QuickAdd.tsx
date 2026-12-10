@@ -39,9 +39,9 @@ import {
   dueTone,
   priorityNames,
   PriorityFlag,
-  recurrenceLabel,
   reminderChoices,
   reminderLabel,
+  repeatName,
   type Due,
 } from "./ui";
 
@@ -381,7 +381,10 @@ export function QuickAdd({
           <CalendarDays size={14} />
           {due.due_date ? dueLabel(due.due_date, due.due_time) : "Date"}
           {due.recurrence && (
-            <Repeat2 size={12} aria-label={recurrenceLabel[due.recurrence]} />
+            <Repeat2
+              size={12}
+              aria-label={repeatName(due.recurrence, due.due_date)}
+            />
           )}
         </button>
         {due.due_date && (

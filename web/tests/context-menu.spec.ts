@@ -26,6 +26,29 @@ test("task context menu and long-press sheet", async ({ page }) => {
   await rows.first().click({ button: "right" });
   const menu = page.getByRole("menu", { name });
   await expect(menu).toBeVisible();
+  // The flags take Todoist's priority colors: urgent red, high orange, medium blue, normal gray.
+  const flagColors = await menu
+    .getByRole("menuitemradio")
+    .filter({ has: page.locator("svg[class*='flag-']") })
+    .evaluateAll((options) =>
+      options.map(
+        (option) => getComputedStyle(option.querySelector("svg")!).color,
+      ),
+    );
+  const tokens = await page.evaluate(() =>
+    ["--priority-1", "--priority-2", "--priority-3", "--border-control"].map(
+      (name) => {
+        const probe = document.createElement("span");
+        probe.style.color = `var(${name})`;
+        document.body.append(probe);
+        const color = getComputedStyle(probe).color;
+        probe.remove();
+        return color;
+      },
+    ),
+  );
+  expect(flagColors).toEqual(tokens);
+  expect(new Set(flagColors).size).toBe(4);
   await menu.getByRole("menuitemradio", { name: "Urgent" }).click();
   await expect(menu).toBeHidden();
   await expect(page.locator(".check-task")).toHaveClass(/priority-1/);
