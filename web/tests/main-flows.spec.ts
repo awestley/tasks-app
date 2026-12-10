@@ -127,7 +127,9 @@ class App {
   }
 
   async signIn() {
-    await this.page.goto("/");
+    // Only until the page starts: in the apps it asks to be signed in and the app loads it again,
+    // which WebKit counts as the first load never finishing.
+    await this.page.goto("/", { waitUntil: "commit" });
     if (this.kind === "desktop")
       await this.press(
         this.page.getByRole("button", { name: "Open local workspace" }),
@@ -362,11 +364,13 @@ for (const shell of shells) {
       });
       if (shell.native) await page.addInitScript(emulateApp, shell.native);
       await use(new App(page, shell.kind, calls));
-      if (testInfo.status !== testInfo.expectedStatus)
+      if (testInfo.status !== testInfo.expectedStatus) {
+        console.log(`Page log of "${testInfo.title}":\n${log.join("\n")}`);
         await testInfo.attach("page log", {
           body: log.join("\n"),
           contentType: "text/plain",
         });
+      }
       expect(errors, "errors on the page").toEqual([]);
     },
   });
@@ -374,6 +378,8 @@ for (const shell of shells) {
   test.describe(shell.title, () => {
     test.use({
       timezoneId: "America/New_York",
+      // A load that never finishes fails its own step rather than the whole test.
+      navigationTimeout: 15000,
       ...shell.use,
     });
 
@@ -397,7 +403,7 @@ for (const shell of shells) {
           await page.evaluate(async () => (await fetch("/api/v1/me")).status),
         ).toBe(401);
         // Loaded again, the page asks the app to sign in rather than showing a sign-in of its own.
-        await page.reload();
+        await page.reload({ waitUntil: "commit" });
         await expect(app.heading("Today")).toBeVisible();
         return;
       }
