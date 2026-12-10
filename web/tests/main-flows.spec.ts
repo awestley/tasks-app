@@ -17,7 +17,7 @@ type NativeCall = { op: string; body?: Record<string, unknown> };
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 const { defaultBrowserType, ...iphone } = devices["iPhone 15"];
-/** TASKS_APP_ENGINE=webkit runs this file in WebKit, the engine of the apps' web views; CI runs the app shells so. */
+/** TASKS_APP_ENGINE=webkit runs this file in WebKit, the engine of the apps' web views and Safari, as CI does. */
 const appEngine = process.env.TASKS_APP_ENGINE as "webkit" | undefined;
 // The engine is per worker, so Playwright takes it only for the whole file; CI then picks the app shells.
 if (appEngine) base.use({ browserName: appEngine });

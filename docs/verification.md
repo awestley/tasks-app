@@ -579,6 +579,6 @@ v0.7.0 shipped the apps as web views with a Work switch that did nothing on the 
 
 Found and fixed: on the iPhone, the Browse tab did nothing from a view opened in Browse (All tasks, Completed, a project); it only scrolled to the top. It now goes back to Browse, as a tab bar does on iOS.
 
-- 36 new tests (35 run, the keyboard test skips on the iPhone) and the full Playwright suite (84 passed) against a temporary SQLite backend with local sign-in, in Chromium. CI runs the Mac and iPhone shells again in WebKit.
+- 36 new tests (35 run, the keyboard test skips on the iPhone) and the full Playwright suite (84 passed) against a temporary SQLite backend with local sign-in, in Chromium. CI runs all three shells again in WebKit.
 
 Not verified: the native layer itself (the Mac title bar strip, WKWebView's handling of clicks and touches, the real sign-in handoff); those need the apps' UI tests. WebKit was not available here, so the WebKit run is verified only by CI. Some older specs (lists, spaces, a reminders regression) fail when run again on a database that already holds their data from an earlier run; on a fresh database, as in CI, all pass.

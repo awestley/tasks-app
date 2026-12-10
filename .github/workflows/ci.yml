@@ -82,11 +82,11 @@ jobs:
           exit 1
       - name: Browser tests
         run: cd web && npm test
-      # The iPhone and Mac apps show the web app in WebKit, so their main flows run there too. WebKit's
-      # first page on a fresh runner takes about 30 seconds to open, so each test gets a longer limit.
+      # The iPhone and Mac apps show the web app in WebKit, as Safari does, so the main flows run there
+      # too. WebKit's first page on a fresh runner takes about 30 seconds to open, hence the longer limit.
       - run: cd web && npx playwright install --with-deps webkit
-      - name: Main flows of the iPhone and Mac apps in WebKit
-        run: cd web && TASKS_APP_ENGINE=webkit npx playwright test tests/main-flows.spec.ts --grep "Mac app|iPhone app" --timeout 90000
+      - name: Main flows in WebKit
+        run: cd web && TASKS_APP_ENGINE=webkit npx playwright test tests/main-flows.spec.ts --timeout 90000
       - name: Keep browser test results
         if: failure()
         uses: actions/upload-artifact@v4

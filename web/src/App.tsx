@@ -1591,7 +1591,8 @@ function Workspace({
           }}
           logout={() =>
             S.signOut(async () => {
-              await disableBrowserPush().catch(() => {});
+              // In the apps, notifications are the app's own and it turns them off when it signs out.
+              if (!native) await disableBrowserPush().catch(() => {});
               await api("/auth/logout", "POST").catch((e) => {
                 // Already ended on the server, so there is nothing left to revoke there.
                 if (e.status !== 401) throw e;
