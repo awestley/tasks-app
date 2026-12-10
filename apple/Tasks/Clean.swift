@@ -68,6 +68,49 @@ enum Clean {
     }
 }
 
+/// A priority choice in a menu: the flag in its priority color, as in Todoist.
+/// System menus draw SwiftUI symbols as white templates and ignore foregroundStyle and tint,
+/// so the flag is a platform image drawn in its own color for the current appearance.
+struct PriorityMenuLabel: View {
+    let value: Int
+    let name: String
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Label { Text(name) } icon: { flag }
+    }
+
+    private var symbol: String { value == 4 ? "flag" : "flag.fill" }
+
+    /// A plain bitmap, not a symbol image: menus re-template symbol images, even pre-colored ones.
+    private var flag: Image {
+        #if os(iOS)
+        let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
+        let color = UIColor(Clean.priority(value)).resolvedColor(with: traits)
+        guard let symbolImage = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(textStyle: .body))?
+            .withTintColor(color, renderingMode: .alwaysOriginal) else { return Image(systemName: symbol) }
+        let bitmap = UIGraphicsImageRenderer(size: symbolImage.size).image { _ in symbolImage.draw(at: .zero) }
+        return Image(uiImage: bitmap.withRenderingMode(.alwaysOriginal))
+        #else
+        var color = NSColor(Clean.priority(value))
+        NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
+            color = color.usingColorSpace(.sRGB) ?? color
+        }
+        guard let symbolImage = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)) else { return Image(systemName: symbol) }
+        let fill = color
+        let bitmap = NSImage(size: symbolImage.size, flipped: false) { rect in
+            symbolImage.draw(in: rect)
+            fill.set()
+            rect.fill(using: .sourceAtop)
+            return true
+        }
+        bitmap.isTemplate = false
+        return Image(nsImage: bitmap)
+        #endif
+    }
+}
+
 /// The primary action: the inverse fill with medium-weight text, radius-md.
 struct CleanPrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
@@ -80,6 +123,22 @@ struct CleanPrimaryButtonStyle: ButtonStyle {
             .background(Clean.inverse, in: RoundedRectangle(cornerRadius: Clean.radiusMD, style: .continuous))
             .opacity(isEnabled ? (configuration.isPressed ? 0.88 : 1) : 0.5)
             .contentShape(RoundedRectangle(cornerRadius: Clean.radiusMD, style: .continuous))
+    }
+}
+
+/// The sign-in screen's one action: the same fill as the primary button, sized and rounded to sit with
+/// Apple's Sign in with Apple button.
+struct SignInButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Clean.radiusLG, style: .continuous)
+        configuration.label
+            .font(.body.weight(.semibold))
+            .foregroundStyle(Clean.textInverse)
+            .padding(.horizontal, 16)
+            .background(Clean.inverse, in: shape)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.88 : 1) : 0.5)
+            .contentShape(shape)
     }
 }
 

@@ -59,6 +59,8 @@ import Combine
         guard let url = URL(string: server), let host = url.host else { return server }
         return url.port.map { "\(host):\($0)" } ?? host
     }
+    /// Set to open the sign-in screen with the server field, instead of signing straight back in to the same one.
+    var changingServer = false
     /// Keeps notification settings on purpose, so they resume after signing in again.
     private func endSession() {
         try? Keychain.save(nil, server: server)

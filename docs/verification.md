@@ -499,6 +499,25 @@ Not verified here: the iPhone editor, which waits for simulator access.
 
 Not verified: installing from the page on the iPhone, or push on the installed build.
 
+## Priority and dictated phrases in quick add, December 10, 2026
+
+Quick add now reads priority in words ("Respond to Nelson tomorrow, high priority" sets High and saves "Respond to Nelson"), and the phrases dictation writes: `3 p.m.`, `at 3`, `7 in the morning`, `Monday night`, `in two days`, `in an hour`, `due Friday`, `by tomorrow`, `on the 15th`, `12/15`, `end of week`, `hashtag Work`, `in the Work project`, `with a reminder half an hour before`, and a leading `Remind me to`. Commas and dictation's full stop that went with removed words go too. Spoken priority is read only where the phrase ends, so "Review high priority bugs" and "Mark email as important" keep their words. The server parser (iPhone, Mac, Siri, MCP) and the browser parser follow the same rules; the server's answer now also carries `tokens` (each recognized word with its kind), and the Apple composer uses them to colour priority words as priority and takes the server's tidied title.
+
+- 67 new cases in `api/tests/quick_add_cases.json` (102 in all), run by both `pytest` and `npm run test:unit`. Full API suite: 483 passed, 1 skipped. Web build and unit tests (170).
+- About 300 more phrases, realistic titles and dictated sentences, run through both parsers side by side, including a leap-year date: no differences, no exceptions. A separate review found crashes on look-alike letters (`ſ`, `İ`) in the server parser and a handful of titles that lost words; all fixed and covered by cases. Server matching is now ASCII like the browser's.
+- Web quick add shot on a phone layout (dark) and desktop (light) against a temporary backend: `tomorrow` and `high priority` highlight, the chips show Tomorrow and P2.
+- OpenAPI snapshot regenerated.
+
+Not verified: the Mac and iPhone builds (no Xcode here) and the Apple composer against the new `tokens` field, which is optional so older servers still decode. Bare hours are a guess: `at 1` to `at 6` mean PM, `at 7` to `at 11` AM.
+## Sign-in screen cleanup, December 10, 2026
+
+The iPhone sign-in screen is a full-screen page with the Sign in with Apple button at the bottom and the server behind Change. The Mac keeps a card with the same structure.
+
+- Tasks-iOS (Simulator) and Tasks-macOS (signing disabled) built on marvin-01.
+- Passed on a dedicated iPhone 18 Pro simulator: testLocalWorkspaceSignInAndSignOut, testEndedSessionReturnsToSignInOnActivation, testSignOutAndRemoveSessionWorkAfterSessionEndsWithPushOn, testQuickEntryAndPersistence.
+- iPhone screenshots reviewed in light and dark, signed out and with the server field open, against a local backend offering Apple sign-in.
+
+Not verified: the screen against the hosted server (the test simulator could not resolve its hostname), a real Apple sign-in from this screen, the Mac sign-in window (the Mac build shares the running app's session), and a physical iPhone.
 ## No "cancelled" alert on the task screen, December 10, 2026
 
 On iPhone the task screen could show "Something needs your attention: cancelled". The Links section loads a task's links in a SwiftUI `.task`, and SwiftUI cancels that work when the view goes away or the task changes before the request returns. `URLSession` then throws `URLError.cancelled`, whose text is "cancelled", and `Store.report` showed it as an alert. `Store.report` now ignores cancellations (`URLError.cancelled` and `CancellationError`), which covers every `store.perform` and `.task` load, including pull to refresh. Deep think's first load ignores them too, so closing it while it opens does not leave "cancelled" behind.
@@ -506,6 +525,15 @@ On iPhone the task screen could show "Something needs your attention: cancelled"
 - Read every place that reports an error on Mac and iPhone; all of `store.perform`, the Links sections and pull to refresh go through `Store.report`.
 
 Not verified: reproducing the alert, which depends on timing, and a UI test for it.
+
+## Date scheduler on iPhone and Mac, December 10, 2026
+
+On iPhone the task view's date popover became a sheet with a 300-point calendar floating in empty space. The task view and quick add now share one scheduler, after Todoist's: a field at the top for a typed date or pattern ("every wed 9am", "next fri", "in 3 days"), quick choices (Today, Tomorrow, This weekend, Next week, No date) with their dates, a weekday row and a scrolling list of months that fills the screen, and Time and Repeat at the foot. On iPhone it is a full-height sheet; on iPad and Mac a popover. Typed text is read with the server's quick add rules (`/api/v1/tasks/parse`, the same rules as the web's typed date), and only text that is all date, time and repeat is taken. "Every Wednesday" is a weekly series starting on the next Wednesday. Repeat names say the day they keep ("Every Wednesday", "Every month on the 16th"), in the scheduler and in the task view's date.
+
+- A separate review of the diff for compile and logic problems; its findings (priority or labels in typed text, a server error shown as "Not a date I know", the month range for far dates, a wrong comment) were fixed.
+- Built Tasks-macOS and Tasks-iOS on the Mac, then drove the iPhone 18 Pro Simulator (iOS 27.2) in light and dark against a temporary backend with a throwaway UI test: the sheet fills the screen and opens at the chosen month (March 2027 for a task due March 12); "every wed 9am" reads "Wed, Dec 16, 9:00 AM" with "Every Wednesday" under it, and Return saves December 16, 09:00, weekly and closes the sheet; picking December 23 closes the sheet and keeps the weekly repeat. The screenshots showed three problems, now fixed: the typed result wrapped over three lines (the repeat now has its own line in place of the full date), the Time popover's wheel was wider than the popover and cut off "Time zone" and "Remove time", with the calendar showing through the popover, and each month's name sat against the weekday row.
+
+Not verified: the Mac popover by eye (only its build), and iPad. Recurrence is still daily, weekly or monthly, so patterns such as "every weekday" or "every 2 weeks" are not read.
 
 ## The web app in the iPhone and Mac apps, December 10, 2026
 

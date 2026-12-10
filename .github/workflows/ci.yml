@@ -1,7 +1,21 @@
 name: Verify
-on: [push, pull_request]
+# Pull requests only: a push to a PR branch used to start a second, duplicate run, and the merge
+# commit on dev was tested again after the PR had already passed. Run on any branch by hand with
+# "Run workflow".
+on:
+  pull_request:
+    # closed is here only so that merging or closing a PR cancels its runs through the concurrency
+    # group below. The jobs skip on that event.
+    types: [opened, synchronize, reopened, closed]
+  workflow_dispatch:
+# One run per PR: a new push cancels the run for the previous commit, and closing or merging the
+# PR cancels whatever is still queued or running.
+concurrency:
+  group: verify-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   api:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -36,6 +50,7 @@ jobs:
         working-directory: api
         run: TEST_DATABASE_URL="$POSTGRES_URL" .venv/bin/pytest -q
   web:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     env:
       TASKS_API_URL: http://127.0.0.1:8000
@@ -78,6 +93,7 @@ jobs:
         run: api/.venv/bin/python scripts/check_mcp.py
       - run: docker build -t tasks:ci .
   apple:
+    if: github.event.action != 'closed'
     # The apps target macOS and iOS 27, which need the Xcode 27 SDKs. macos-latest has only Xcode 26.
     runs-on: xcode-27
     steps:

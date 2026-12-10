@@ -6631,6 +6631,13 @@
             },
             "type": "array",
             "title": "Recognized"
+          },
+          "tokens": {
+            "items": {
+              "$ref": "#/components/schemas/ParsedToken"
+            },
+            "type": "array",
+            "title": "Tokens"
           }
         },
         "additionalProperties": false,
@@ -6640,6 +6647,25 @@
           "time_zone"
         ],
         "title": "ParsedTask"
+      },
+      "ParsedToken": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "text"
+        ],
+        "title": "ParsedToken"
       },
       "PlanDraftIn": {
         "properties": {

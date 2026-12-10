@@ -169,14 +169,417 @@
       ],
       "reminder_minutes": 0
     },
-    {"text": "Today's report", "title": "Today's report"},
-    {"text": "Tomorrow’s plan", "title": "Tomorrow’s plan"},
-    {"text": "Review Monday's agenda", "title": "Review Monday's agenda"},
-    {"text": "Read this morning's notes", "title": "Read this morning's notes"},
-    {"text": "Plan next week's meals", "title": "Plan next week's meals"},
-    {"text": "Report this friday", "title": "Report", "due_date": "2026-11-06"},
-    {"text": "Call 3pm !10080m before", "title": "Call", "due_date": "2026-11-04", "due_time": "15:00", "reminder_minutes": 10080},
-    {"text": "Call 3pm !10081m before", "title": "Call !10081m before", "due_date": "2026-11-04", "due_time": "15:00", "reminder_minutes": 0},
-    {"text": "Call 3pm remind me 10080 minutes before", "title": "Call", "due_date": "2026-11-04", "due_time": "15:00", "reminder_minutes": 10080}
+    {
+      "text": "Today's report",
+      "title": "Today's report"
+    },
+    {
+      "text": "Tomorrow’s plan",
+      "title": "Tomorrow’s plan"
+    },
+    {
+      "text": "Review Monday's agenda",
+      "title": "Review Monday's agenda"
+    },
+    {
+      "text": "Read this morning's notes",
+      "title": "Read this morning's notes"
+    },
+    {
+      "text": "Plan next week's meals",
+      "title": "Plan next week's meals"
+    },
+    {
+      "text": "Report this friday",
+      "title": "Report",
+      "due_date": "2026-11-06"
+    },
+    {
+      "text": "Call 3pm !10080m before",
+      "title": "Call",
+      "due_date": "2026-11-04",
+      "due_time": "15:00",
+      "reminder_minutes": 10080
+    },
+    {
+      "text": "Call 3pm !10081m before",
+      "title": "Call !10081m before",
+      "due_date": "2026-11-04",
+      "due_time": "15:00",
+      "reminder_minutes": 0
+    },
+    {
+      "text": "Call 3pm remind me 10080 minutes before",
+      "title": "Call",
+      "due_date": "2026-11-04",
+      "due_time": "15:00",
+      "reminder_minutes": 10080
+    },
+    {
+      "text": "Respond to Nelson tomorrow, high priority",
+      "title": "Respond to Nelson",
+      "due_date": "2026-11-05",
+      "priority": 2
+    },
+    {
+      "text": "Respond to Nelson tomorrow, high priority.",
+      "title": "Respond to Nelson",
+      "due_date": "2026-11-05",
+      "priority": 2
+    },
+    {
+      "text": "Respond to Nelson tomorrow, proirity high",
+      "title": "Respond to Nelson",
+      "due_date": "2026-11-05",
+      "priority": 2
+    },
+    {
+      "text": "Fix the login bug priority 1",
+      "title": "Fix the login bug",
+      "priority": 1
+    },
+    {
+      "text": "Call the bank priority one tomorrow",
+      "title": "Call the bank",
+      "due_date": "2026-11-05",
+      "priority": 1
+    },
+    {
+      "text": "Book dentist, low priority",
+      "title": "Book dentist",
+      "priority": 4
+    },
+    {
+      "text": "Plan offsite with medium priority by Friday",
+      "title": "Plan offsite",
+      "due_date": "2026-11-06",
+      "priority": 3
+    },
+    {
+      "text": "Top priority: renew passport",
+      "title": "Renew passport",
+      "priority": 1
+    },
+    {
+      "text": "Send invoice urgent",
+      "title": "Send invoice",
+      "priority": 1
+    },
+    {
+      "text": "Urgent: call the bank",
+      "title": "Call the bank",
+      "priority": 1
+    },
+    {
+      "text": "Get a gift for Sam ASAP",
+      "title": "Get a gift for Sam",
+      "priority": 1
+    },
+    {
+      "text": "Renew lease, it's important",
+      "title": "Renew lease",
+      "priority": 2
+    },
+    {
+      "text": "Send deck P2.",
+      "title": "Send deck",
+      "priority": 2
+    },
+    {
+      "text": "Reply to urgent email",
+      "title": "Reply to urgent email"
+    },
+    {
+      "text": "Urgent care appointment",
+      "title": "Urgent care appointment"
+    },
+    {
+      "text": "Important meeting notes",
+      "title": "Important meeting notes"
+    },
+    {
+      "text": "Review high priority bugs",
+      "title": "Review high priority bugs"
+    },
+    {
+      "text": "Prime the walls",
+      "title": "Prime the walls"
+    },
+    {
+      "text": "Pay rent due Friday",
+      "title": "Pay rent",
+      "due_date": "2026-11-06"
+    },
+    {
+      "text": "Finish slides by tomorrow at 5 p.m.",
+      "title": "Finish slides",
+      "due_date": "2026-11-05",
+      "due_time": "17:00",
+      "reminder_minutes": 0
+    },
+    {
+      "text": "Call Sam at 3 tomorrow",
+      "title": "Call Sam",
+      "due_date": "2026-11-05",
+      "due_time": "15:00",
+      "reminder_minutes": 0
+    },
+    {
+      "text": "Meet at 5 Main Street",
+      "title": "Meet at 5 Main Street"
+    },
+    {
+      "text": "Dinner with Alex tonight at 7",
+      "title": "Dinner with Alex",
+      "due_date": "2026-11-04",
+      "due_time": "19:00",
+      "reminder_minutes": 0
+    },
+    {
+      "text": "Dinner tonight",
+      "title": "Dinner",
+      "due_date": "2026-11-04",
+      "due_time": "19:00",
+      "reminder_minutes": 0
+    },
+    {
+      "text": "Gym tomorrow at 7 in the morning",
+      "title": "Gym",
+      "due_date": "2026-11-05",
+      "due_time": "07:00",
+      "reminder_minutes": 0
+    },
+    {
+      "text": "Call mom tomorrow evening at 6:30",
+      "title": "Call mom",
+      "due_date": "2026-11-05",
+      "due_time": "18:30",
+      "reminder_minutes": 0
+    },
+    {
+      "text": "Pick up kids at 3 o'clock",
+      "title": "Pick up kids",
+      "due_date": "2026-11-04",
+      "due_time": "15:00",
+      "reminder_minutes": 0
+    },
+    {
+      "text": "Take vitamins every morning",
+      "title": "Take vitamins",
+      "due_date": "2026-11-05",
+      "due_time": "09:00",
+      "recurrence": "daily",
+      "reminder_minutes": 0
+    },
+    {
+      "text": "Water plants in two days",
+      "title": "Water plants",
+      "due_date": "2026-11-06"
+    },
+    {
+      "text": "Follow up in a week",
+      "title": "Follow up",
+      "due_date": "2026-11-11"
+    },
+    {
+      "text": "Stretch in an hour",
+      "title": "Stretch",
+      "due_date": "2026-11-04",
+      "due_time": "11:00",
+      "reminder_minutes": 0
+    },
+    {
+      "text": "Check oven in half an hour",
+      "title": "Check oven",
+      "due_date": "2026-11-04",
+      "due_time": "10:30",
+      "reminder_minutes": 0
+    },
+    {
+      "text": "Pay the bill on the 15th",
+      "title": "Pay the bill",
+      "due_date": "2026-11-15"
+    },
+    {
+      "text": "Pay the bill on the 3rd",
+      "title": "Pay the bill",
+      "due_date": "2026-12-03"
+    },
+    {
+      "text": "Read the 2nd chapter",
+      "title": "Read the 2nd chapter"
+    },
+    {
+      "text": "Dentist 12/15 at 2pm",
+      "title": "Dentist",
+      "due_date": "2026-12-15",
+      "due_time": "14:00",
+      "reminder_minutes": 0
+    },
+    {
+      "text": "Add 1/2 cup sugar",
+      "title": "Add 1/2 cup sugar"
+    },
+    {
+      "text": "Order cake for the 5th of December",
+      "title": "Order cake",
+      "due_date": "2026-12-05"
+    },
+    {
+      "text": "Order cake December 5th",
+      "title": "Order cake",
+      "due_date": "2026-12-05"
+    },
+    {
+      "text": "Wrap up the report end of week",
+      "title": "Wrap up the report",
+      "due_date": "2026-11-06"
+    },
+    {
+      "text": "Close the books end of the month",
+      "title": "Close the books",
+      "due_date": "2026-11-30"
+    },
+    {
+      "text": "Draft the plan in the Work project",
+      "title": "Draft the plan",
+      "project": "p-work"
+    },
+    {
+      "text": "Picnic hashtag Little adventures",
+      "title": "Picnic",
+      "project": "p-little"
+    },
+    {
+      "text": "Call mom tomorrow at 3pm, remind me 30 minutes before",
+      "title": "Call mom",
+      "due_date": "2026-11-05",
+      "due_time": "15:00",
+      "reminder_minutes": 30
+    },
+    {
+      "text": "Tomorrow, call mom",
+      "title": "Call mom",
+      "due_date": "2026-11-05"
+    },
+    {
+      "text": "Movie night friday",
+      "title": "Movie night",
+      "due_date": "2026-11-06"
+    },
+    {
+      "text": "Clean gutters over the weekend",
+      "title": "Clean gutters",
+      "due_date": "2026-11-07"
+    },
+    {
+      "text": "Buy snacks for tomorrow",
+      "title": "Buy snacks",
+      "due_date": "2026-11-05"
+    },
+    {
+      "text": "Remind me to call mom tomorrow at 3pm",
+      "title": "Call mom",
+      "due_date": "2026-11-05",
+      "due_time": "15:00",
+      "reminder_minutes": 0
+    },
+    {
+      "text": "Priority: urgent. Fix prod",
+      "title": "Fix prod",
+      "priority": 1
+    },
+    {
+      "text": "Call Bob, priority 3, tomorrow at noon",
+      "title": "Call Bob",
+      "due_date": "2026-11-05",
+      "due_time": "12:00",
+      "priority": 3,
+      "reminder_minutes": 0
+    },
+    {
+      "text": "Dinner at 8 tonight",
+      "title": "Dinner",
+      "due_date": "2026-11-04",
+      "due_time": "20:00",
+      "reminder_minutes": 0
+    },
+    {
+      "text": "Call mom tomorrow at 3pm with a reminder 15 minutes before",
+      "title": "Call mom",
+      "due_date": "2026-11-05",
+      "due_time": "15:00",
+      "reminder_minutes": 15
+    },
+    {
+      "text": "Send recap EOD",
+      "title": "Send recap",
+      "due_date": "2026-11-04"
+    },
+    {
+      "text": "Mark email as important",
+      "title": "Mark email as important"
+    },
+    {
+      "text": "Decide on our top priority",
+      "title": "Decide on our top priority"
+    },
+    {
+      "text": "Discuss the team's top priority",
+      "title": "Discuss the team's top priority"
+    },
+    {
+      "text": "Reduce weight by 5",
+      "title": "Reduce weight by 5"
+    },
+    {
+      "text": "Check in a minute",
+      "title": "Check in a minute"
+    },
+    {
+      "text": "Prep for the 10 o'clock standup",
+      "title": "Prep for the 10 o'clock standup"
+    },
+    {
+      "text": "Clean up after the 4th of July party",
+      "title": "Clean up after the 4th of July party"
+    },
+    {
+      "text": "Call mom at 12 tonight",
+      "title": "Call mom",
+      "due_date": "2026-11-05",
+      "due_time": "00:00",
+      "reminder_minutes": 0
+    },
+    {
+      "text": "Take out the trash every Monday night.",
+      "title": "Take out the trash",
+      "due_date": "2026-11-09",
+      "due_time": "21:00",
+      "recurrence": "weekly",
+      "reminder_minutes": 0
+    },
+    {
+      "text": "Tomorrow at 3 PM, call the dentist.",
+      "title": "Call the dentist",
+      "due_date": "2026-11-05",
+      "due_time": "15:00",
+      "reminder_minutes": 0
+    },
+    {
+      "text": "Fix bug with the highest priority",
+      "title": "Fix bug",
+      "priority": 1
+    },
+    {
+      "text": "Call Mom on Sunday, it's important.",
+      "title": "Call Mom",
+      "due_date": "2026-11-08",
+      "priority": 2
+    },
+    {
+      "text": "Send it aſap",
+      "title": "Send it aſap"
+    }
   ]
 }

@@ -42,6 +42,19 @@ final class WorkspaceTests: XCTestCase {
         }
         try await super.tearDown()
     }
+    /// The sign-in screen shows the server as one line with Change until it needs editing. Opens the field.
+    @MainActor func serverField(_ app: XCUIApplication, timeout: TimeInterval = 8) -> XCUIElement {
+        let field = app.textFields["Your server URL"]
+        let change = app.buttons["Change server"]
+        let deadline = Date().addingTimeInterval(timeout)
+        while !field.exists, Date() < deadline {
+            if change.exists, change.isHittable { change.tap() }
+            _ = field.waitForExistence(timeout: 0.5)
+        }
+        return field
+    }
+    /// The sign-in screen's heading, which shows whether or not the server field is open.
+    @MainActor func signInTitle(_ app: XCUIApplication) -> XCUIElement { app.staticTexts["signInTitle"] }
     @MainActor func replace(_ field: XCUIElement, with text: String) {
         field.tap()
         field.press(forDuration: 1.2)
@@ -63,8 +76,8 @@ final class WorkspaceTests: XCTestCase {
         // Starts from sign-in, so this run uses its own session.
         app.launchArguments += ["-sign-out"] + arguments
         app.launch()
-        let server = app.textFields["Your server URL"]
-        XCTAssertTrue(server.waitForExistence(timeout: 8), app.debugDescription)
+        let server = serverField(app)
+        XCTAssertTrue(server.exists, app.debugDescription)
         replace(server, with: base)
         // A server the card already checked keeps its options. Any other server waits for Continue.
         if app.buttons["Continue"].waitForExistence(timeout: 1) { app.buttons["Continue"].tap() }
@@ -135,6 +148,6 @@ final class WorkspaceTests: XCTestCase {
         app.activate()
         // Sign-in errors appear on the sign-in card, beside the server they concern.
         XCTAssertTrue(app.staticTexts["Your session has ended. Sign in again."].waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertTrue(app.textFields["Your server URL"].exists)
+        XCTAssertTrue(signInTitle(app).exists)
     }
 }
