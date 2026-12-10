@@ -55,15 +55,16 @@ final class WorkspaceTests: XCTestCase {
     }
     /// The sign-in screen's heading, which shows whether or not the server field is open.
     @MainActor func signInTitle(_ app: XCUIApplication) -> XCUIElement { app.staticTexts["signInTitle"] }
+    /// Clears the field from its end and types the text. Select All from the edit menu left part of a long address
+    /// behind on a new simulator (the hosted server's ".app"), so this deletes the old text instead.
     @MainActor func replace(_ field: XCUIElement, with text: String) {
-        field.tap()
-        field.press(forDuration: 1.2)
-        let selectAll = XCUIApplication().menuItems["Select All"]
-        if selectAll.waitForExistence(timeout: 2) { selectAll.tap() }
-        else {
+        for _ in 0..<3 {
             let old = field.value as? String ?? ""
+            if old.isEmpty || old == field.placeholderValue { break }
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
             field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count))
         }
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
         field.typeText(text)
         XCTAssertEqual(field.value as? String, text)
     }
@@ -146,6 +147,43 @@ final class WorkspaceTests: XCTestCase {
         app.launchArguments = ["-open-path", "/#/task/" + id]
         app.launch()
         XCTAssertTrue(webText(app, "Opened from outside").waitForExistence(timeout: 20), app.debugDescription)
+    }
+    /// The Personal and Work switch on Browse changes the space, tapped where a person taps it. In the 0.7.0 Mac app
+    /// it did nothing; this keeps the iPhone honest the same way.
+    @MainActor func testSpaceSwitchChangesSpace() async throws {
+        let app = try await signedInApp()
+        let browse = tabBar(app).buttons.matching(NSPredicate(format: "label CONTAINS %@", "Browse")).firstMatch
+        XCTAssertTrue(browse.waitForExistence(timeout: 5), app.debugDescription)
+        browse.tap()
+        let personal = radio(app, "Personal"), work = radio(app, "Work")
+        XCTAssertTrue(work.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(isOn(personal), app.debugDescription)
+        work.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(waitUntil { self.isOn(work) && !self.isOn(personal) }, "Tapping Work did not switch spaces")
+        personal.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(waitUntil { self.isOn(personal) && !self.isOn(work) }, "Tapping Personal did not switch back")
+    }
+    /// A choice in the page's Personal and Work switch. WebKit on iOS reports the radios as plain elements with a
+    /// value of 1 or 0, so this finds them by label inside the Space group rather than as radio buttons.
+    @MainActor func radio(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        app.webViews.otherElements["Space"].descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", name)).firstMatch
+    }
+    /// Whether a radio button is on. WebKit reports it as 1 or 0.
+    @MainActor func isOn(_ element: XCUIElement) -> Bool {
+        switch element.value {
+        case let number as NSNumber: return number.boolValue
+        case let text as String: return text == "1" || text.lowercased() == "true"
+        default: return element.isSelected
+        }
+    }
+    @MainActor func waitUntil(_ timeout: TimeInterval = 5, _ check: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if check() { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        return check()
     }
     @MainActor func testEndedSessionReturnsToSignInOnActivation() async throws {
         let app = try await signedInApp()

@@ -143,7 +143,25 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.westley.tasks.uitests
         TEST_TARGET_NAME: Tasks-iOS
+  # Clicks the Mac app's web view through the window. scripts/test-macos.sh runs it against a test backend.
+  Tasks-macOS-UITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources: [TasksMacUITests]
+    dependencies:
+      - target: Tasks-macOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.westley.tasks.macos.uitests
+        TEST_TARGET_NAME: Tasks-macOS
 schemes:
+  Tasks-macOS:
+    build:
+      targets:
+        Tasks-macOS: all
+        Tasks-macOS-UITests: [test]
+    test:
+      targets: [Tasks-macOS-UITests]
   Tasks-iOS:
     build:
       targets:

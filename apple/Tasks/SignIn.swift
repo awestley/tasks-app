@@ -35,7 +35,9 @@ struct LoginView: View {
     @State private var developmentToken = ""
     @State private var showDevelopment = false
     #endif
-    private var checking: Bool { checkingServer != nil }
+    /// Whether the server in the field is being checked. A slow check of the saved server, started at launch, does
+    /// not hold up Continue for an address the person has since typed.
+    private var checking: Bool { checkingServer != nil && checkingServer == Store.origin(server) }
     private var methods: AuthConfig? { checkedServer == Store.origin(server) ? config : nil }
     private var showsServerField: Bool { editingServer || (methods == nil && !checking && !launching) }
     #if os(iOS)

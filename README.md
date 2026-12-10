@@ -124,6 +124,8 @@ Debug builds connected to a local development server, such as `http://localhost:
 
 Run the iOS UI test with `bash scripts/test-ios.sh SIMULATOR_UDID` (find a device with `xcrun simctl list devices`). It starts an isolated backend on port 8002, uses a temporary session, and removes its database when finished, including after a failed test. Test results are in `apple/DerivedData-iOS.noindex/Logs/Test`.
 
+Run the Mac app's UI tests with `bash scripts/test-macos.sh`. They click the app's window through the mouse, so leave the Mac alone while they run; the first run asks to let the test runner control the Mac. Like the iOS script it starts its own backend (port 8002, or `TASKS_TEST_PORT`) with a fresh build of `web/`, and signs the app to run locally without Sign in with Apple or push.
+
 ## API and MCP
 
 API base: `https://YOUR_DOMAIN/api/v1`. Generate a personal access token in **Settings & integrations** and send `Authorization: Bearer TOKEN`. Tokens are shown once, hashed in storage, expire in 90 days, and can be revoked at any time. They can manage tasks and projects but cannot mint credentials or delete the account. Lists take `space` (`personal` or `work`), and `PATCH /api/v1/tasks` `POST /api/v1/tasks/create` and `POST /api/v1/tasks/delete` change, create or delete up to 100 tasks in one request. Sessions expire in 30 days; sign in again afterward. Settings lists your signed-in devices and can end another device's session.

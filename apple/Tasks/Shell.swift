@@ -11,7 +11,8 @@ import AppKit
 /// without a new build of the app. The app signs in itself (SignIn.swift) and hands its session to the web view
 /// through a one-time code (POST /auth/web-handoff). Siri, Spotlight, notifications and alarms stay native.
 ///
-/// Page to app (web/src/native.ts), each answered: signIn, signedOut, changed, pushState, enablePush, disablePush.
+/// Page to app (web/src/native.ts), each answered: signIn, signedOut, changed, pushState, enablePush, disablePush,
+/// and on the Mac dragWindow and zoomWindow, which the page sends for presses in its title bar.
 /// App to page: places to open, as addresses such as "/#/task/<id>" or "/?deepthink=checkin".
 @MainActor final class Shell: NSObject, ObservableObject {
     static let shared = Shell()
@@ -20,7 +21,7 @@ import AppKit
     @Published private(set) var failure: String?
     /// True until the first page has drawn, so the window shows its own ground instead of a blank page.
     @Published private(set) var loading = true
-    private(set) lazy var webView: WKWebView = makeWebView()
+    private(set) lazy var webView: ShellWebView = makeWebView()
     /// The server the web view shows. Another server, or signing in again, starts over.
     private var shownServer: String?
     /// A place to open once the page is ready, such as from the notification that launched the app.
@@ -132,7 +133,7 @@ import AppKit
 
     // MARK: The web view
 
-    private func makeWebView() -> WKWebView {
+    private func makeWebView() -> ShellWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
@@ -144,7 +145,7 @@ import AppKit
         configuration.allowsInlineMediaPlayback = true
         #endif
 
-        let webView = WKWebView(frame: .zero, configuration: configuration)
+        let webView = ShellWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.isInspectable = true
@@ -194,6 +195,35 @@ import AppKit
             Task { @MainActor in self?.retry() }
         }
     }
+
+    #if os(macOS)
+    /// The page was pressed in its title bar, away from its controls: move the window with the mouse, as a title
+    /// bar does. The page decides, because only it knows where its controls are; a native strip over the page
+    /// took the clicks meant for them (the Personal and Work switch in 0.7.0).
+    func dragWindow() {
+        guard let event = webView.lastMouseDown, let window = webView.window, event.window === window,
+              NSEvent.pressedMouseButtons & 1 == 1,
+              ProcessInfo.processInfo.systemUptime - event.timestamp < 2 else { return }
+        window.performDrag(with: event)
+        // The drag took the release, so tell the page the button is up, or it would go on selecting as the mouse moves.
+        if let release = NSEvent.mouseEvent(with: .leftMouseUp, location: window.mouseLocationOutsideOfEventStream,
+                                            modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                            clickCount: 1, pressure: 0) {
+            webView.mouseUp(with: release)
+        }
+    }
+
+    /// A double click in the page's title bar does what the person chose in Desktop & Dock settings.
+    func titleBarDoubleClicked() {
+        guard let window = webView.window else { return }
+        switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+        case "Minimize": window.performMiniaturize(nil)
+        case "None": break
+        default: window.performZoom(nil)
+        }
+    }
+    #endif
 
     private func openOutside(_ url: URL) {
         #if os(iOS)
@@ -312,6 +342,12 @@ extension Shell: WKUIDelegate {
         case "disablePush":
             try await notifications.disable()
             return await notifications.pageState()
+        #if os(macOS)
+        case "dragWindow":
+            shell.dragWindow()
+        case "zoomWindow":
+            shell.titleBarDoubleClicked()
+        #endif
         default:
             throw APIError(message: "This app does not know \(op).")
         }
@@ -334,10 +370,6 @@ struct ShellView: View {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             if let failure = shell.failure { failureCard(failure) }
-            #if os(macOS)
-            // The page runs up under the traffic lights; this strip moves the window, as a title bar does.
-            TitleBarStrip().frame(height: Shell.titleBarHeight)
-            #endif
         }
         .task(id: store.server) { shell.show(store) }
         .accessibilityElement(children: .contain)
@@ -361,6 +393,18 @@ struct ShellView: View {
     }
 }
 
+/// The web view, which on the Mac also keeps the last press so the page can turn it into a window drag. Nothing
+/// native is drawn over the page: the page runs up under the traffic lights and handles its title bar itself.
+final class ShellWebView: WKWebView {
+    #if os(macOS)
+    private(set) var lastMouseDown: NSEvent?
+    override func mouseDown(with event: NSEvent) {
+        lastMouseDown = event
+        super.mouseDown(with: event)
+    }
+    #endif
+}
+
 #if os(iOS)
 private struct WebViewHost: UIViewRepresentable {
     let webView: WKWebView
@@ -372,17 +416,5 @@ private struct WebViewHost: NSViewRepresentable {
     let webView: WKWebView
     func makeNSView(context: Context) -> WKWebView { webView }
     func updateNSView(_ view: WKWebView, context: Context) {}
-}
-
-/// Drags the window by the strip the traffic lights sit in, and zooms it on a double click.
-private struct TitleBarStrip: View {
-    var body: some View {
-        Color.clear
-            .contentShape(Rectangle())
-            .gesture(WindowDragGesture())
-            .onTapGesture(count: 2) { NSApplication.shared.keyWindow?.performZoom(nil) }
-            .allowsWindowActivationEvents(true)
-            .accessibilityHidden(true)
-    }
 }
 #endif
