@@ -37,14 +37,14 @@ extension WorkspaceTests {
         XCTAssertTrue(found.contains { "\($0.identifier)".contains(id) }, "Spotlight did not return the task: \(found)")
 
         // The web app in the app shows it in Upcoming.
-        app.webViews.otherElements["Views"].buttons["Upcoming"].tap()
-        XCTAssertTrue(app.webViews.staticTexts[title].waitForExistence(timeout: 10), app.debugDescription)
+        tabBar(app).buttons["Upcoming"].tap()
+        XCTAssertTrue(webText(app, title).waitForExistence(timeout: 10), app.debugDescription)
 
         // "Move this to Work."
         try await intents.intents["MoveTaskIntent"].makeIntent(task: taskType.makeReference(identifier: id),
                                                                 space: AnyAppEnum(typeIdentifier: "Space", rawValue: "work")).run()
         try await waitForSaved(id) { $0["space"] as? String == "work" }
-        XCTAssertFalse(app.webViews.staticTexts[title].waitForExistence(timeout: 3), "The moved task is still listed in Personal")
+        XCTAssertFalse(webText(app, title).waitForExistence(timeout: 3), "The moved task is still listed in Personal")
 
         // A new task joins the space asked for, and a due time given on its own reminds at that time.
         let plain = "\(taskTitle) renew the passport"
