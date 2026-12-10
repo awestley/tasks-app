@@ -6,6 +6,10 @@ Deployment and Apple Developer credentials will be provided later. Continue loca
 
 Never use an em dash in responses to the user.
 
+Design quality: match Todoist's polish and density. Stock-looking UI is a failure, such as default SwiftUI `Form` styling, plain system lists, or large empty areas. On Mac and iPhone the accent is the book icon's red (`Clean.accent`), not system blue. Use colored view icons, counts, compact rows and clear hierarchy. Support light and dark mode, keyboard use on web and Mac, and accessible labels on icon-only buttons.
+
+Pick one opinionated approach that works out of the box. Do not ship several modes, phases or settings for the user to switch between when one good default will do.
+
 Do not show a product name in the interface. Keep the checklist book (`design/app-icon/tasks-book-light.svg` and `tasks-book-dark.svg`) as the app icon and favicon only; do not show it inside the app. Use generic labels such as Tasks only where a browser tab or installed app requires a name.
 
 ## Use as many threads and sub-agents as possible
