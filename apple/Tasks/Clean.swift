@@ -82,21 +82,31 @@ struct PriorityMenuLabel: View {
 
     private var symbol: String { value == 4 ? "flag" : "flag.fill" }
 
+    /// A plain bitmap, not a symbol image: menus re-template symbol images, even pre-colored ones.
     private var flag: Image {
         #if os(iOS)
         let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
         let color = UIColor(Clean.priority(value)).resolvedColor(with: traits)
-        guard let image = UIImage(systemName: symbol) else { return Image(systemName: symbol) }
-        return Image(uiImage: image.withTintColor(color, renderingMode: .alwaysOriginal))
+        guard let symbolImage = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(textStyle: .body))?
+            .withTintColor(color, renderingMode: .alwaysOriginal) else { return Image(systemName: symbol) }
+        let bitmap = UIGraphicsImageRenderer(size: symbolImage.size).image { _ in symbolImage.draw(at: .zero) }
+        return Image(uiImage: bitmap.withRenderingMode(.alwaysOriginal))
         #else
         var color = NSColor(Clean.priority(value))
         NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
             color = color.usingColorSpace(.sRGB) ?? color
         }
-        guard let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [color])) else { return Image(systemName: symbol) }
-        image.isTemplate = false
-        return Image(nsImage: image)
+        guard let symbolImage = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)) else { return Image(systemName: symbol) }
+        let fill = color
+        let bitmap = NSImage(size: symbolImage.size, flipped: false) { rect in
+            symbolImage.draw(in: rect)
+            fill.set()
+            rect.fill(using: .sourceAtop)
+            return true
+        }
+        bitmap.isTemplate = false
+        return Image(nsImage: bitmap)
         #endif
     }
 }
