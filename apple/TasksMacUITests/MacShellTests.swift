@@ -155,9 +155,10 @@ final class MacShellTests: XCTestCase {
         let app = try await signedInApp()
         let window = app.windows.firstMatch
         let before = window.frame
-        // Halfway across, a few points down: the empty title bar between the sidebar and the page's buttons.
+        // Halfway across, a few points down: the empty title bar between the sidebar and the page's buttons. A click
+        // held and dragged, as with a mouse: press(forDuration:thenDragTo:) sends no mouse down to the window on the Mac.
         let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 12))
-        start.press(forDuration: 0.3, thenDragTo: start.withOffset(CGVector(dx: 60, dy: 40)))
+        start.click(forDuration: 0.3, thenDragTo: start.withOffset(CGVector(dx: 60, dy: 40)))
         XCTAssertTrue(waitUntil { window.frame.origin != before.origin }, "Dragging the title bar did not move the window")
         // The page still takes clicks after a drag.
         clickMiddle(radio(app, "Work"))

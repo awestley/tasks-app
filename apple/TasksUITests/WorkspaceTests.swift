@@ -55,15 +55,16 @@ final class WorkspaceTests: XCTestCase {
     }
     /// The sign-in screen's heading, which shows whether or not the server field is open.
     @MainActor func signInTitle(_ app: XCUIApplication) -> XCUIElement { app.staticTexts["signInTitle"] }
+    /// Clears the field from its end and types the text. Select All from the edit menu left part of a long address
+    /// behind on a new simulator (the hosted server's ".app"), so this deletes the old text instead.
     @MainActor func replace(_ field: XCUIElement, with text: String) {
-        field.tap()
-        field.press(forDuration: 1.2)
-        let selectAll = XCUIApplication().menuItems["Select All"]
-        if selectAll.waitForExistence(timeout: 2) { selectAll.tap() }
-        else {
+        for _ in 0..<3 {
             let old = field.value as? String ?? ""
+            if old.isEmpty || old == field.placeholderValue { break }
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
             field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count))
         }
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
         field.typeText(text)
         XCTAssertEqual(field.value as? String, text)
     }
@@ -162,8 +163,11 @@ final class WorkspaceTests: XCTestCase {
         personal.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(waitUntil { self.isOn(personal) && !self.isOn(work) }, "Tapping Personal did not switch back")
     }
+    /// A choice in the page's Personal and Work switch. WebKit on iOS reports the radios as plain elements with a
+    /// value of 1 or 0, so this finds them by label inside the Space group rather than as radio buttons.
     @MainActor func radio(_ app: XCUIApplication, _ name: String) -> XCUIElement {
-        app.webViews.radioButtons.matching(NSPredicate(format: "label == %@", name)).firstMatch
+        app.webViews.otherElements["Space"].descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", name)).firstMatch
     }
     /// Whether a radio button is on. WebKit reports it as 1 or 0.
     @MainActor func isOn(_ element: XCUIElement) -> Bool {
