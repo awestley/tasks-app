@@ -203,14 +203,15 @@ export function NotificationPreferences() {
 
 export async function disableBrowserPush() {
   const id = localStorage.getItem("tasks-push-id");
-  if (id) {
-    try {
-      await api("/push/subscriptions/" + id, "DELETE");
-    } catch (error) {
-      // 404: already removed. 401: the session ended, and unsubscribing below still retires this endpoint.
-      const status = (error as { status?: number }).status;
-      if (status !== 404 && status !== 401) throw error;
-    }
+  // Nothing to undo when this browser never subscribed, since subscribing always keeps the id. Asking the
+  // service worker anyway made signing out stall in WebKit under test (main-flows.spec.ts).
+  if (!id) return;
+  try {
+    await api("/push/subscriptions/" + id, "DELETE");
+  } catch (error) {
+    // 404: already removed. 401: the session ended, and unsubscribing below still retires this endpoint.
+    const status = (error as { status?: number }).status;
+    if (status !== 404 && status !== 401) throw error;
   }
   if ("serviceWorker" in navigator) {
     const registration = await navigator.serviceWorker.getRegistration("./");
