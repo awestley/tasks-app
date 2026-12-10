@@ -332,7 +332,7 @@ struct TaskDetailView: View {
                     .foregroundStyle(dueColor(task))
                 }
                 .buttonStyle(.plain)
-                .popover(isPresented: $showDate, arrowEdge: wide ? .leading : .top) {
+                .dateScheduler(isPresented: $showDate, arrowEdge: wide ? .leading : .top) {
                     DueEditor(task: task, patch: patch)
                 }
                 .accessibilityLabel("Date, \(dueText(task))")
@@ -341,7 +341,7 @@ struct TaskDetailView: View {
                 Menu {
                     Picker("Priority", selection: Binding(get: { task.priority }, set: { patch(["priority": $0]) })) {
                         ForEach([(1, "Urgent"), (2, "High"), (3, "Medium"), (4, "Normal")], id: \.0) { value, name in
-                            Label(name, systemImage: value == 4 ? "flag" : "flag.fill").tag(value)
+                            PriorityMenuLabel(value: value, name: name).tag(value)
                         }
                     }.pickerStyle(.inline)
                 } label: {
@@ -582,7 +582,6 @@ struct TaskDetailView: View {
     }
     static let reminderChoices: [(Int, String)] = [(0, "At due time"), (5, "5 minutes before"), (15, "15 minutes before"), (30, "30 minutes before"), (60, "1 hour before"), (1440, "1 day before")]
     static func priorityName(_ value: Int) -> String { [1: "Urgent", 2: "High", 3: "Medium"][value] ?? "Normal" }
-    static let recurrenceNames = ["daily": "Every day", "weekly": "Every week", "monthly": "Every month"]
 
     func reminderText(_ task: TodoTask) -> String {
         guard let minutes = task.reminder_minutes else { return "None" }
@@ -604,7 +603,7 @@ struct TaskDetailView: View {
             text = sameYear ? date.formatted(.dateTime.month(.abbreviated).day()) : date.formatted(.dateTime.month(.abbreviated).day().year())
         }
         if let time = task.due_time { text += " " + time }
-        if let repeating = task.recurrence { text += " · " + (Self.recurrenceNames[repeating] ?? repeating) }
+        if let repeating = task.recurrence { text += " · " + DateScheduler.repeatName(repeating, date: due) }
         return text
     }
     func dueColor(_ task: TodoTask) -> Color {
@@ -659,57 +658,599 @@ struct HeaderButtonStyle: ButtonStyle {
     }
 }
 
-/// Date, time, time zone and repeat, saved as each one changes.
+/// Date, time, time zone and repeat in the task view, saved as each one changes.
 struct DueEditor: View {
     let task: TodoTask
     let patch: ([String: Any], String?) -> Void
-    var timeZones: [String] {
-        let known = TimeZone.knownTimeZoneIdentifiers
-        return known.contains(task.time_zone) ? known : [task.time_zone] + known
-    }
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
-                ForEach(TaskMenu.dateChoices, id: \.0) { date, name, symbol, _ in
-                    Button { setDate(date) } label: { Label(name, systemImage: symbol) }
-                        .help(name)
-                }
-                Button { clear() } label: { Label("No date", systemImage: "circle.slash") }.help("No date")
-            }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.bordered)
-            DatePicker("Date", selection: Binding(get: { task.due_date.map(DateOnly.date) ?? Date() }, set: { setDate(DateOnly.string($0)) }), displayedComponents: .date)
-                .datePickerStyle(.graphical)
-                .labelsHidden()
-            if task.due_date != nil {
-                Toggle("Time", isOn: Binding(get: { task.due_time != nil }, set: { on in
-                    patch(on ? ["due_time": "09:00"] : ["due_time": NSNull(), "reminder_minutes": NSNull()], nil)
-                }))
-                if let time = task.due_time {
-                    DatePicker("At", selection: Binding(get: { Self.clock(time) }, set: { value in
-                        let parts = Calendar.current.dateComponents([.hour, .minute], from: value)
-                        patch(["due_time": String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)], nil)
-                    }), displayedComponents: .hourAndMinute)
-                    Picker("Time zone", selection: Binding(get: { task.time_zone }, set: { patch(["time_zone": $0], nil) })) {
-                        ForEach(timeZones, id: \.self) { Text($0).tag($0) }
-                    }
-                }
-                Picker("Repeat", selection: Binding(get: { task.recurrence ?? "" }, set: { patch(["recurrence": $0.isEmpty ? NSNull() : $0], nil) })) {
-                    Text("Does not repeat").tag("")
-                    Text("Every day").tag("daily")
-                    Text("Every week").tag("weekly")
-                    Text("Every month").tag("monthly")
-                }
-            }
-        }
-        .padding(16)
-        .frame(width: 300)
+        DateScheduler(value: DueValue(date: task.due_date, time: task.due_time, recurrence: task.recurrence),
+                      apply: apply, timeZone: task.time_zone, setTimeZone: { patch(["time_zone": $0], nil) },
+                      alwaysShowTimeZone: true)
     }
-    func setDate(_ value: String) { patch(["due_date": value], nil) }
-    func clear() { patch(["due_date": NSNull(), "due_time": NSNull(), "reminder_minutes": NSNull(), "recurrence": NSNull()], nil) }
+    /// Sends only what changed. Taking the time away also takes away its reminder.
+    func apply(_ next: DueValue) {
+        var changes: [String: Any] = [:]
+        if next.date != task.due_date { changes["due_date"] = next.date ?? NSNull() }
+        if next.time != task.due_time {
+            changes["due_time"] = next.time ?? NSNull()
+            if next.time == nil { changes["reminder_minutes"] = NSNull() }
+        }
+        if next.recurrence != task.recurrence { changes["recurrence"] = next.recurrence ?? NSNull() }
+        if !changes.isEmpty { patch(changes, nil) }
+    }
     static func clock(_ value: String) -> Date {
         let parts = value.split(separator: ":").compactMap { Int($0) }
         return Calendar.current.date(bySettingHour: parts.first ?? 9, minute: parts.last ?? 0, second: 0, of: Date()) ?? Date()
+    }
+}
+
+/// A due date, time and repeat, as the date scheduler edits them.
+struct DueValue: Equatable {
+    var date: String?
+    var time: String?
+    var recurrence: String?
+}
+
+extension View {
+    /// Shows the date scheduler: a full-height sheet on iPhone, a popover on iPad and Mac.
+    func dateScheduler<Scheduler: View>(isPresented: Binding<Bool>, arrowEdge: Edge = .top,
+                                        @ViewBuilder content: @escaping () -> Scheduler) -> some View {
+        modifier(DateSchedulerPresentation(isPresented: isPresented, arrowEdge: arrowEdge, scheduler: content))
+    }
+}
+
+struct DateSchedulerPresentation<Scheduler: View>: ViewModifier {
+    @Binding var isPresented: Bool
+    let arrowEdge: Edge
+    let scheduler: () -> Scheduler
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
+    @ViewBuilder func body(content: Content) -> some View {
+        #if os(iOS)
+        if sizeClass == .compact {
+            content.sheet(isPresented: $isPresented) {
+                scheduler()
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+                    .presentationBackground(Clean.page)
+            }
+        } else {
+            content.popover(isPresented: $isPresented, arrowEdge: arrowEdge) {
+                scheduler().frame(width: 380, height: 680)
+            }
+        }
+        #else
+        content.popover(isPresented: $isPresented, arrowEdge: arrowEdge) {
+            scheduler().frame(width: 300, height: 560)
+        }
+        #endif
+    }
+}
+
+/// The date scheduler, after Todoist's: type a date or a pattern ("every wed 9am", "next fri"), pick a quick
+/// choice, or pick a day in a scrolling calendar, then set the time and repeat at the foot. Picking a day,
+/// a quick choice or a typed date closes it; the time and repeat keep it open.
+struct DateScheduler: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let value: DueValue
+    let apply: (DueValue) -> Void
+    let timeZone: String
+    let setTimeZone: (String) -> Void
+    /// The task view always offers the time zone; quick add only when it is not this device's.
+    var alwaysShowTimeZone = false
+
+    @State private var typed = ""
+    @State private var reading: ParsedTask?
+    @State private var readingFor = ""
+    @State private var readFailed = false
+    @State private var showTime = false
+    @FocusState private var typing: Bool
+
+    var today: String { DateOnly.string(Date()) }
+    var trimmed: String { typed.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            if trimmed.isEmpty {
+                quickChoices
+            } else {
+                typedResult
+            }
+            weekdayHeader
+            Rectangle().fill(Clean.border).frame(height: 1)
+            months
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { footer }
+        .font(Self.bodyFont)
+        .background(Clean.page)
+        .task(id: trimmed) {
+            guard !trimmed.isEmpty else { reading = nil; readingFor = ""; return }
+            try? await Task.sleep(for: .milliseconds(180))
+            guard !Task.isCancelled else { return }
+            await read(trimmed)
+        }
+        #if os(macOS)
+        .onAppear { typing = true }
+        #endif
+    }
+
+    // MARK: Typed dates
+
+    var header: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "text.cursor").foregroundStyle(Clean.textMuted)
+                TextField("Type a date, e.g. every wed 9am", text: $typed)
+                    .textFieldStyle(.plain)
+                    .focused($typing)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    .submitLabel(.done)
+                    #endif
+                    .onSubmit(submitTyped)
+                    .accessibilityLabel("Type a date")
+                if !typed.isEmpty {
+                    Button { typed = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Clean.textMuted) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Clear")
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(height: Self.fieldHeight)
+            .background(Clean.subtle, in: RoundedRectangle(cornerRadius: Clean.radiusLG, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Clean.radiusLG, style: .continuous)
+                    .strokeBorder(typing ? Clean.borderStrong : Clean.border)
+            }
+            #if os(iOS)
+            Button("Done") { dismiss() }
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Clean.accent)
+                .buttonStyle(.plain)
+            #endif
+        }
+        .padding(.horizontal, Self.inset)
+        .padding(.top, Self.topInset)
+        .padding(.bottom, 8)
+    }
+
+    /// What the typed text says, or that it says no date. Return or a tap sets it.
+    var typedResult: some View {
+        let result = typedDue
+        return Button(action: submitTyped) {
+            HStack(spacing: 12) {
+                Image(systemName: result == nil ? "questionmark.circle" : "return")
+                    .font(.system(size: Self.iconSize, weight: .medium))
+                    .foregroundStyle(result == nil ? Clean.textMuted : Clean.accent)
+                    .frame(width: 24)
+                if let result {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(Self.summary(result)).foregroundStyle(Clean.text)
+                        Text(DateOnly.date(result.date ?? today).formatted(.dateTime.weekday(.wide).month(.wide).day().year()))
+                            .font(Self.detailFont).foregroundStyle(Clean.textMuted)
+                    }
+                } else {
+                    Text(readingFor != trimmed ? "Reading…" : readFailed ? "Could not reach the server" : "Not a date I know").foregroundStyle(Clean.textMuted)
+                }
+                Spacer(minLength: 8)
+                if result != nil {
+                    Text("Set").font(Self.bodyFont.weight(.semibold)).foregroundStyle(Clean.accent)
+                }
+            }
+            .padding(.horizontal, Self.inset)
+            .frame(minHeight: Self.rowHeight + 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(result == nil)
+        .padding(.bottom, 6)
+    }
+
+    /// The typed text read as a date, keeping the time and repeat it does not mention.
+    var typedDue: DueValue? {
+        // Priority, labels, a project or a reminder are not dates: text with any of them is not taken.
+        guard let reading, readingFor == trimmed, reading.title == "x", let date = reading.due_date,
+              reading.priority == nil, reading.labels.isEmpty, reading.project_id == nil else { return nil }
+        return DueValue(date: date, time: reading.due_time ?? value.time, recurrence: reading.recurrence ?? value.recurrence)
+    }
+
+    /// Reads the text with the server's quick add rules, the same rules as the web's typed date. A stand-in
+    /// title ("x") goes first, so only text that is all date, time and repeat counts.
+    func read(_ text: String) async {
+        do {
+            let parsed: ParsedTask = try await store.api.request("/api/v1/tasks/parse", method: "POST",
+                                                                 body: API.body(["text": "x " + text, "time_zone": timeZone]))
+            guard text == trimmed else { return }
+            reading = parsed
+            readFailed = false
+        } catch {
+            guard !Task.isCancelled, text == trimmed else { return }
+            reading = nil
+            readFailed = true
+        }
+        readingFor = text
+    }
+
+    func submitTyped() {
+        let text = trimmed
+        guard !text.isEmpty else { return }
+        Task {
+            if readingFor != text { await read(text) }
+            guard let due = typedDue else { return }
+            apply(due)
+            dismiss()
+        }
+    }
+
+    // MARK: Quick choices
+
+    var quickChoices: some View {
+        VStack(spacing: 0) {
+            ForEach(TaskMenu.dateChoices, id: \.0) { date, name, symbol, _ in
+                quickRow(name, symbol: symbol, tint: Self.tint(name), date: date)
+            }
+            if value.date != nil {
+                quickRow("No date", symbol: "circle.slash", tint: Clean.textMuted, date: nil)
+            }
+        }
+        .padding(.bottom, 6)
+    }
+
+    func quickRow(_ name: String, symbol: String, tint: Color, date: String?) -> some View {
+        Button { pick(date) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: symbol)
+                    .font(.system(size: Self.iconSize, weight: .medium))
+                    .foregroundStyle(tint)
+                    .frame(width: 24)
+                Text(name).foregroundStyle(Clean.text)
+                Spacer(minLength: 8)
+                if let date {
+                    Text(DateOnly.date(date).formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                        .font(Self.detailFont).foregroundStyle(Clean.textMuted)
+                }
+                Image(systemName: "checkmark")
+                    .font(Self.detailFont.weight(.semibold))
+                    .foregroundStyle(Clean.accent)
+                    .opacity(date != nil && date == value.date ? 1 : 0)
+            }
+            .padding(.horizontal, Self.inset)
+            .frame(height: Self.rowHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(date != nil && date == value.date ? .isSelected : [])
+    }
+
+    static func tint(_ name: String) -> Color {
+        switch name {
+        case "Today": return Clean.green
+        case "Tomorrow": return Clean.orange
+        case "This weekend": return Clean.blue
+        case "Next week": return Clean.purple
+        default: return Clean.textMuted
+        }
+    }
+
+    func pick(_ date: String?) {
+        apply(date.map { DueValue(date: $0, time: value.time, recurrence: value.recurrence) } ?? DueValue())
+        dismiss()
+    }
+
+    // MARK: Calendar
+
+    var weekdayHeader: some View {
+        let calendar = Calendar.current
+        let symbols = calendar.veryShortStandaloneWeekdaySymbols
+        let first = calendar.firstWeekday - 1
+        let ordered = Array(symbols[first...] + symbols[..<first])
+        return HStack(spacing: 0) {
+            ForEach(Array(ordered.enumerated()), id: \.offset) { _, symbol in
+                Text(symbol)
+                    .font(Self.detailFont.weight(.semibold))
+                    .foregroundStyle(Clean.textMuted)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .padding(.horizontal, Self.gridInset)
+        .padding(.vertical, 8)
+        .accessibilityHidden(true)
+    }
+
+    /// This month and the next 12, the chosen date's month with one before and two after, and the months
+    /// between the two when they are less than five years apart.
+    var monthStarts: [Date] {
+        let calendar = Calendar.current
+        func start(_ date: Date) -> Date { calendar.date(from: calendar.dateComponents([.year, .month], from: date)) ?? date }
+        func run(_ from: Date, _ count: Int) -> [Date] {
+            (0..<count).compactMap { calendar.date(byAdding: .month, value: $0, to: from) }
+        }
+        let now = start(Date())
+        var months = Set(run(now, 13))
+        if let chosen = value.date.map({ start(DateOnly.date($0)) }) {
+            let before = calendar.date(byAdding: .month, value: -1, to: chosen) ?? chosen
+            months.formUnion(run(before, 4))
+            let gap = abs(calendar.dateComponents([.month], from: now, to: chosen).month ?? 0)
+            if gap < 60 { months.formUnion(run(min(now, chosen), gap + 1)) }
+        }
+        return months.sorted()
+    }
+
+    var months: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14, pinnedViews: []) {
+                    ForEach(monthStarts, id: \.self) { month in
+                        SchedulerMonth(month: month, selected: value.date, today: today, pick: { pick($0) })
+                            .id(Self.monthID(month))
+                    }
+                }
+                .padding(.horizontal, Self.gridInset)
+                .padding(.top, 10)
+                .padding(.bottom, 16)
+            }
+            #if os(iOS)
+            .scrollDismissesKeyboard(.immediately)
+            #endif
+            .onAppear {
+                if let date = value.date { proxy.scrollTo(Self.monthID(DateOnly.date(date)), anchor: .top) }
+            }
+        }
+    }
+
+    static func monthID(_ date: Date) -> String {
+        let parts = Calendar.current.dateComponents([.year, .month], from: date)
+        return "\(parts.year ?? 0)-\(parts.month ?? 0)"
+    }
+
+    // MARK: Time and repeat
+
+    var footer: some View {
+        HStack(spacing: 10) {
+            Button { showTime = true } label: {
+                SchedulerFooterLabel(symbol: "clock", text: value.time.map { DueEditor.clock($0).formatted(date: .omitted, time: .shortened) } ?? "Time",
+                                     set: value.time != nil)
+            }
+            .buttonStyle(.plain)
+            .popover(isPresented: $showTime, arrowEdge: .bottom) {
+                SchedulerTime(time: value.time, timeZone: timeZone, showZone: alwaysShowTimeZone || timeZone != TimeZone.current.identifier,
+                              setZone: setTimeZone) { time in
+                    apply(DueValue(date: value.date ?? (time == nil ? nil : today), time: time, recurrence: value.recurrence))
+                    showTime = false
+                }
+                .presentationCompactAdaptation(.popover)
+            }
+            .accessibilityLabel(value.time.map { "Time, \(DueEditor.clock($0).formatted(date: .omitted, time: .shortened))" } ?? "Time, none")
+
+            Menu {
+                Picker("Repeat", selection: Binding(get: { value.recurrence ?? "" }, set: { repeating in
+                    let recurrence = repeating.isEmpty ? nil : repeating
+                    apply(DueValue(date: value.date ?? (recurrence == nil ? nil : today), time: value.time, recurrence: recurrence))
+                })) {
+                    Text("Does not repeat").tag("")
+                    ForEach(["daily", "weekly", "monthly"], id: \.self) { key in
+                        Text(Self.repeatName(key, date: value.date)).tag(key)
+                    }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                SchedulerFooterLabel(symbol: "repeat", text: value.recurrence.map { Self.repeatName($0, date: value.date) } ?? "Repeat",
+                                     set: value.recurrence != nil)
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            .accessibilityLabel("Repeat, \(value.recurrence.map { Self.repeatName($0, date: value.date) } ?? "none")")
+        }
+        .padding(.horizontal, Self.inset)
+        .padding(.vertical, 10)
+        .background(Clean.page)
+        .overlay(alignment: .top) { Rectangle().fill(Clean.border).frame(height: 1) }
+    }
+
+    // MARK: Text
+
+    static let ordinal: NumberFormatter = {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .ordinal
+        return formatter
+    }()
+
+    /// "Every Wednesday" and "Every month on the 16th" say which day a series keeps.
+    static func repeatName(_ recurrence: String, date: String?) -> String {
+        let day = DateOnly.date(date ?? DateOnly.string(Date()))
+        switch recurrence {
+        case "daily": return "Every day"
+        case "weekly": return "Every " + day.formatted(.dateTime.weekday(.wide))
+        case "monthly":
+            let number = Calendar.current.component(.day, from: day)
+            return "Every month on the " + (ordinal.string(from: NSNumber(value: number)) ?? "\(number)")
+        default: return recurrence
+        }
+    }
+
+    /// "Wed 16 Dec, 9:00 AM · Every Wednesday", with Today and Tomorrow said in words.
+    static func summary(_ due: DueValue) -> String {
+        guard let date = due.date else { return "No date" }
+        let offset = Calendar.current.dateComponents([.day], from: DateOnly.date(DateOnly.string(Date())), to: DateOnly.date(date)).day ?? 0
+        var text: String
+        switch offset {
+        case 0: text = "Today"
+        case 1: text = "Tomorrow"
+        default: text = DateOnly.date(date).formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        }
+        if let time = due.time { text += ", " + DueEditor.clock(time).formatted(date: .omitted, time: .shortened) }
+        if let recurrence = due.recurrence { text += " · " + repeatName(recurrence, date: date) }
+        return text
+    }
+
+    // MARK: Sizes
+
+    #if os(macOS)
+    static let bodyFont = Font.system(size: 13)
+    static let detailFont = Font.system(size: 11)
+    static let iconSize: CGFloat = 13
+    static let rowHeight: CGFloat = 30
+    static let fieldHeight: CGFloat = 30
+    static let inset: CGFloat = 12
+    static let gridInset: CGFloat = 8
+    static let topInset: CGFloat = 12
+    #else
+    static let bodyFont = Font.body
+    static let detailFont = Font.footnote
+    static let iconSize: CGFloat = 18
+    static let rowHeight: CGFloat = 46
+    static let fieldHeight: CGFloat = 44
+    static let inset: CGFloat = 16
+    static let gridInset: CGFloat = 10
+    static let topInset: CGFloat = 20
+    #endif
+}
+
+/// One month of the scheduler: its name, then its days in week rows.
+struct SchedulerMonth: View {
+    let month: Date
+    let selected: String?
+    let today: String
+    let pick: (String) -> Void
+
+    var body: some View {
+        let calendar = Calendar.current
+        let count = calendar.range(of: .day, in: .month, for: month)?.count ?? 30
+        let lead = (calendar.component(.weekday, from: month) - calendar.firstWeekday + 7) % 7
+        let days: [String?] = Array(repeating: nil, count: lead)
+            + (0..<count).map { offset in calendar.date(byAdding: .day, value: offset, to: month).map(DateOnly.string) }
+        VStack(alignment: .leading, spacing: 4) {
+            Text(month.formatted(.dateTime.month(.wide).year()))
+                .font(DateScheduler.bodyFont.weight(.semibold))
+                .foregroundStyle(Clean.text)
+                .padding(.horizontal, 8)
+                .padding(.bottom, 2)
+                .accessibilityAddTraits(.isHeader)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 2) {
+                ForEach(Array(days.enumerated()), id: \.offset) { _, day in
+                    if let day {
+                        cell(day)
+                    } else {
+                        Color.clear.frame(height: Self.cellHeight)
+                    }
+                }
+            }
+        }
+    }
+
+    func cell(_ day: String) -> some View {
+        let isSelected = day == selected
+        let isToday = day == today
+        let isPast = day < today
+        return Button { pick(day) } label: {
+            Text("\(Calendar.current.component(.day, from: DateOnly.date(day)))")
+                .font(.system(size: Self.fontSize, weight: isSelected || isToday ? .semibold : .regular))
+                .monospacedDigit()
+                .foregroundStyle(isSelected ? Color.white : isToday ? Clean.accent : isPast ? Clean.textMuted.opacity(0.6) : Clean.text)
+                .frame(width: Self.circle, height: Self.circle)
+                .background { if isSelected { Circle().fill(Clean.accent) } }
+                .frame(maxWidth: .infinity)
+                .frame(height: Self.cellHeight)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(DateOnly.date(day).formatted(.dateTime.weekday(.wide).month(.wide).day()) + (isToday ? ", today" : ""))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    #if os(macOS)
+    static let fontSize: CGFloat = 13
+    static let circle: CGFloat = 28
+    static let cellHeight: CGFloat = 32
+    #else
+    static let fontSize: CGFloat = 18
+    static let circle: CGFloat = 42
+    static let cellHeight: CGFloat = 48
+    #endif
+}
+
+/// Time or Repeat at the scheduler's foot.
+struct SchedulerFooterLabel: View {
+    let symbol: String
+    let text: String
+    let set: Bool
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).foregroundStyle(set ? Clean.accent : Clean.textSecondary)
+            Text(text).lineLimit(1).foregroundStyle(set ? Clean.text : Clean.textSecondary)
+        }
+        .font(DateScheduler.bodyFont.weight(.medium))
+        .frame(maxWidth: .infinity)
+        .frame(height: DateScheduler.fieldHeight)
+        .background(set ? Clean.muted : Clean.subtle, in: RoundedRectangle(cornerRadius: Clean.radiusLG, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: Clean.radiusLG, style: .continuous).strokeBorder(Clean.border) }
+        .contentShape(RoundedRectangle(cornerRadius: Clean.radiusLG, style: .continuous))
+    }
+}
+
+/// The time, its time zone, and a way to take the time away. The time changes on Set or Remove; the time zone
+/// changes as soon as it is picked.
+struct SchedulerTime: View {
+    let time: String?
+    let timeZone: String
+    let showZone: Bool
+    let setZone: (String) -> Void
+    let done: (String?) -> Void
+    @State private var draft: Date
+
+    init(time: String?, timeZone: String, showZone: Bool, setZone: @escaping (String) -> Void, done: @escaping (String?) -> Void) {
+        self.time = time
+        self.timeZone = timeZone
+        self.showZone = showZone
+        self.setZone = setZone
+        self.done = done
+        _draft = State(initialValue: DueEditor.clock(time ?? "09:00"))
+    }
+
+    var zones: [String] {
+        let known = TimeZone.knownTimeZoneIdentifiers
+        return known.contains(timeZone) ? known : [timeZone] + known
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            DatePicker("Time", selection: $draft, displayedComponents: .hourAndMinute)
+                .labelsHidden()
+                #if os(iOS)
+                .datePickerStyle(.wheel)
+                #endif
+                .frame(maxWidth: .infinity)
+            if showZone {
+                HStack {
+                    Text("Time zone").foregroundStyle(Clean.textSecondary)
+                    Spacer()
+                    Picker("Time zone", selection: Binding(get: { timeZone }, set: setZone)) {
+                        ForEach(zones, id: \.self) { Text($0).tag($0) }
+                    }
+                    .labelsHidden()
+                }
+            }
+            HStack {
+                if time != nil {
+                    Button("Remove time", role: .destructive) { done(nil) }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Clean.danger)
+                }
+                Spacer()
+                Button("Set time") {
+                    let parts = Calendar.current.dateComponents([.hour, .minute], from: draft)
+                    done(String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0))
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Clean.accent)
+            }
+        }
+        .font(DateScheduler.bodyFont)
+        .padding(16)
+        .frame(width: 300)
     }
 }
 

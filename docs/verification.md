@@ -509,3 +509,27 @@ Quick add now reads priority in words ("Respond to Nelson tomorrow, high priorit
 - OpenAPI snapshot regenerated.
 
 Not verified: the Mac and iPhone builds (no Xcode here) and the Apple composer against the new `tokens` field, which is optional so older servers still decode. Bare hours are a guess: `at 1` to `at 6` mean PM, `at 7` to `at 11` AM.
+## Sign-in screen cleanup, December 10, 2026
+
+The iPhone sign-in screen is a full-screen page with the Sign in with Apple button at the bottom and the server behind Change. The Mac keeps a card with the same structure.
+
+- Tasks-iOS (Simulator) and Tasks-macOS (signing disabled) built on marvin-01.
+- Passed on a dedicated iPhone 18 Pro simulator: testLocalWorkspaceSignInAndSignOut, testEndedSessionReturnsToSignInOnActivation, testSignOutAndRemoveSessionWorkAfterSessionEndsWithPushOn, testQuickEntryAndPersistence.
+- iPhone screenshots reviewed in light and dark, signed out and with the server field open, against a local backend offering Apple sign-in.
+
+Not verified: the screen against the hosted server (the test simulator could not resolve its hostname), a real Apple sign-in from this screen, the Mac sign-in window (the Mac build shares the running app's session), and a physical iPhone.
+## No "cancelled" alert on the task screen, December 10, 2026
+
+On iPhone the task screen could show "Something needs your attention: cancelled". The Links section loads a task's links in a SwiftUI `.task`, and SwiftUI cancels that work when the view goes away or the task changes before the request returns. `URLSession` then throws `URLError.cancelled`, whose text is "cancelled", and `Store.report` showed it as an alert. `Store.report` now ignores cancellations (`URLError.cancelled` and `CancellationError`), which covers every `store.perform` and `.task` load, including pull to refresh. Deep think's first load ignores them too, so closing it while it opens does not leave "cancelled" behind.
+
+- Read every place that reports an error on Mac and iPhone; all of `store.perform`, the Links sections and pull to refresh go through `Store.report`.
+
+Not verified: reproducing the alert, which depends on timing, and a UI test for it.
+
+## Date scheduler on iPhone and Mac, December 10, 2026
+
+On iPhone the task view's date popover became a sheet with a 300-point calendar floating in empty space. The task view and quick add now share one scheduler, after Todoist's: a field at the top for a typed date or pattern ("every wed 9am", "next fri", "in 3 days"), quick choices (Today, Tomorrow, This weekend, Next week, No date) with their dates, a weekday row and a scrolling list of months that fills the screen, and Time and Repeat at the foot. On iPhone it is a full-height sheet; on iPad and Mac a popover. Typed text is read with the server's quick add rules (`/api/v1/tasks/parse`, the same rules as the web's typed date), and only text that is all date, time and repeat is taken. "Every Wednesday" is a weekly series starting on the next Wednesday. Repeat names say the day they keep ("Every Wednesday", "Every month on the 16th"), in the scheduler and in the task view's date.
+
+- A separate review of the diff for compile and logic problems; its findings (priority or labels in typed text, a server error shown as "Not a date I know", the month range for far dates, a wrong comment) were fixed.
+
+Not verified here: the macOS and iOS builds, and light and dark screenshots, which wait for the Mac. Recurrence is still daily, weekly or monthly, so patterns such as "every weekday" or "every 2 weeks" are not read.

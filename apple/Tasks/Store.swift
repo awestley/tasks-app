@@ -49,10 +49,19 @@ import Combine
         do { try await action() } catch { report(error) }
     }
     func report(_ error: Error) {
+        // A request is cancelled when the view that started it goes away first, such as a task's links while the
+        // task screen opens or changes task. Nothing went wrong, so there is nothing to tell the person.
+        if Store.isCancellation(error) { return }
         if let error = error as? APIError, error.sessionEnded { endSession(); return }
         let text = message(for: error)
         if Store.isConnectionFailure(error) { unreachable = text }
         self.error = text
+    }
+    /// True for work stopped on purpose: a cancelled Swift task, or the request it was waiting on ("cancelled").
+    static func isCancellation(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        if let error = error as? URLError, error.code == .cancelled { return true }
+        return false
     }
     /// Connection failures mean the server is down, the address is wrong, or this device is offline.
     static func isConnectionFailure(_ error: Error) -> Bool {
@@ -69,9 +78,12 @@ import Combine
         guard let url = URL(string: server), let host = url.host else { return server }
         return url.port.map { "\(host):\($0)" } ?? host
     }
+    /// Set by Change server, so the sign-in screen opens with the server field instead of signing in to the same one.
+    var changingServer = false
     /// Returns to the sign-in card so the server address can be changed. Keeps the saved session for this server,
     /// so choosing it again signs straight back in.
     func changeServer() {
+        changingServer = true
         profile = nil
         allTasks = []
         allProjects = []
