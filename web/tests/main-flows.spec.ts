@@ -351,6 +351,24 @@ for (const shell of shells) {
         if (frame === page.mainFrame())
           log.push(`${stamp()} navigated ${frame.url()}`);
       });
+      page.on("request", (request) => {
+        if (request.resourceType() === "fetch")
+          log.push(`${stamp()} sent ${request.method()} ${request.url()}`);
+      });
+      // Which presses reach the page.
+      await page.addInitScript(() => {
+        for (const type of ["pointerdown", "click"])
+          document.addEventListener(
+            type,
+            (e) => {
+              const target = e.target as Element | null;
+              const label =
+                target?.closest("button, a, input, [role]")?.textContent ?? "";
+              console.debug(`[${type}] ${label.trim().slice(0, 40)}`);
+            },
+            true,
+          );
+      });
       page.on("requestfailed", (request) =>
         log.push(
           `${stamp()} failed ${request.method()} ${request.url()} ${request.failure()?.errorText}`,
@@ -385,39 +403,6 @@ for (const shell of shells) {
       navigationTimeout: 15000,
       actionTimeout: 10000,
       ...shell.use,
-    });
-
-    test("signs in and out", async ({ app, page }) => {
-      await app.signIn();
-      if (shell.native)
-        expect((await app.nativeCalls()).map((c) => c.op)).toContain("signIn");
-      const settings = await app.openSettings();
-      await app.press(settings.getByRole("button", { name: "Sign out" }));
-      if (shell.native) {
-        // The page ends its session and tells the app, which shows its own sign-in.
-        await expect
-          .poll(async () => (await app.nativeCalls()).map((c) => c.op))
-          .toContain("signedOut");
-        // It must not ask the app to sign it in again while it signs out.
-        await page.waitForTimeout(1500);
-        expect(
-          (await app.nativeCalls()).filter((c) => c.op === "signIn"),
-        ).toHaveLength(1);
-        expect(
-          await page.evaluate(async () => (await fetch("/api/v1/me")).status),
-        ).toBe(401);
-        // Loaded again, the page asks the app to sign in rather than showing a sign-in of its own.
-        await page.reload({ waitUntil: "commit" });
-        await expect(app.heading("Today")).toBeVisible();
-        return;
-      }
-      await expect(
-        page.getByRole("button", { name: "Open local workspace" }),
-      ).toBeVisible();
-      await page.reload();
-      await expect(
-        page.getByRole("button", { name: "Open local workspace" }),
-      ).toBeVisible();
     });
 
     test("switches between Personal and Work", async ({ app, page }) => {
@@ -787,6 +772,39 @@ for (const shell of shells) {
           expect.arrayContaining(["pushState", "enablePush", "disablePush"]),
         );
       }
+    });
+
+    test("signs in and out", async ({ app, page }) => {
+      await app.signIn();
+      if (shell.native)
+        expect((await app.nativeCalls()).map((c) => c.op)).toContain("signIn");
+      const settings = await app.openSettings();
+      await app.press(settings.getByRole("button", { name: "Sign out" }));
+      if (shell.native) {
+        // The page ends its session and tells the app, which shows its own sign-in.
+        await expect
+          .poll(async () => (await app.nativeCalls()).map((c) => c.op))
+          .toContain("signedOut");
+        // It must not ask the app to sign it in again while it signs out.
+        await page.waitForTimeout(1500);
+        expect(
+          (await app.nativeCalls()).filter((c) => c.op === "signIn"),
+        ).toHaveLength(1);
+        expect(
+          await page.evaluate(async () => (await fetch("/api/v1/me")).status),
+        ).toBe(401);
+        // Loaded again, the page asks the app to sign in rather than showing a sign-in of its own.
+        await page.reload({ waitUntil: "commit" });
+        await expect(app.heading("Today")).toBeVisible();
+        return;
+      }
+      await expect(
+        page.getByRole("button", { name: "Open local workspace" }),
+      ).toBeVisible();
+      await page.reload();
+      await expect(
+        page.getByRole("button", { name: "Open local workspace" }),
+      ).toBeVisible();
     });
   });
 }
