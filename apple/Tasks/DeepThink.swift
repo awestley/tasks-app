@@ -222,7 +222,8 @@ extension Store {
         do {
             available = try await client.available()
         } catch {
-            failure = store.message(for: error)
+            // Closing the screen while it loads cancels the request; that is not a failure to show.
+            if !Store.isCancellation(error) { failure = store.message(for: error) }
             return
         }
         guard available == true else { return }
@@ -237,7 +238,7 @@ extension Store {
             // The server has no assistant: the same line as when /agent says so.
             available = false
         } catch {
-            failure = store.message(for: error)
+            if !Store.isCancellation(error) { failure = store.message(for: error) }
         }
     }
     func send(_ text: String, store: Store) async {
