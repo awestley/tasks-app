@@ -41,7 +41,7 @@ export function applyTheme(theme: Theme, root?: HTMLElement, win?: Window) {
 }
 
 // The browser bar color. index.html gives one per system appearance; a forced choice uses its own.
-const BAR = { light: "#ffffff", dark: "#0a0a0b" };
+const BAR = { light: "#ffffff", dark: "#1e1e1e" };
 function syncThemeColor(doc: Document, forced: "light" | "dark" | null) {
   doc
     .querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')

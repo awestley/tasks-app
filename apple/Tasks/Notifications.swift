@@ -51,13 +51,6 @@ enum NotificationAction {
     static let shared = Notifications()
     weak var store: Store?
     @Published var status = ""
-    @Published var selectedTaskID: String?
-    /// A deep think conversation a notification asked to open: the check-in, or the unstick conversation for a task.
-    @Published var conversationRequest: DeepThinkTarget?
-    /// A goal an almost done notification asked to open.
-    @Published var selectedProjectID: String?
-    /// Set when the system's notification settings ask to open this app's own settings.
-    @Published var settingsRequested = false
     private var deviceToken: String?
     /// Refreshes happen constantly, and registering once for each signed-in user is enough.
     private var registeredUser: String?
@@ -72,8 +65,20 @@ enum NotificationAction {
         registeredUser = user
         registerWithApple()
     }
+    /// Whether this device asked to be notified. The server may still be registering it.
+    var enabled: Bool { UserDefaults.standard.bool(forKey: enabledKey) }
+    /// What the web app's notification settings show for this device (pushState in Shell.swift).
+    func pageState() async -> [String: Any] {
+        let authorization = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        var text = status
+        if enabled, text.isEmpty { text = deviceID == nil ? "Registering this device..." : "Notifications enabled on this device." }
+        if enabled, authorization == .denied { text = "Notifications are off for this app in system settings." }
+        return ["available": true, "enabled": enabled, "status": text]
+    }
     func enable() async throws {
         guard let store else { return }
+        // Registering needs to know who is signed in.
+        if store.profile == nil { try await store.refresh() }
         let configuration: PushConfiguration = try await store.api.request("/api/v1/push/config")
         guard configuration.apns_enabled else { throw APIError(message: "Apple push needs to be configured on the server.") }
         guard try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge, .providesAppNotificationSettings]) else {
@@ -145,6 +150,8 @@ enum NotificationAction {
     /// Waiting tasks leave the badge as they leave Today.
     func didRefresh(_ tasks: [TodoTask]) async {
         #if os(iOS)
+        // The web app sets a task to ring as an alarm; the first such task asks for permission here.
+        if tasks.contains(where: { $0.isAlarm && !$0.completed }) { _ = await Alarms.shared.requestPermission() }
         await Alarms.shared.sync(tasks)
         #endif
         let center = UNUserNotificationCenter.current()
@@ -160,9 +167,7 @@ enum NotificationAction {
     /// A background push from the server: a task changed on another device after it was notified, or an alarm changed.
     func handleSync(_ ids: [String]) async {
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids.map(NotificationAction.identifier))
-        if let store, store.profile != nil || Keychain.read(server: store.server) != nil {
-            await store.perform { try await store.refresh() }
-        }
+        if let store, store.signedIn { await store.perform { try await store.refresh() } }
     }
 
     private func report(_ error: Error) async {
@@ -179,15 +184,17 @@ enum NotificationAction {
         let info = response.notification.request.content.userInfo
         let id = info["task_id"] as? String
         let kind = info["kind"] as? String
+        // Where the web app opens the same notification. Older servers leave it out.
+        let url = info["url"] as? String
         if let followUp = info["followup_id"] as? String {
             // Only strings cross to the main actor.
             let open = (info["open"] as? [String: Any])?.compactMapValues { $0 as? String } ?? [:]
-            await answer(followUp, task: id, kind: kind, open: open, action: response.actionIdentifier)
+            await answer(followUp, task: id, kind: kind, open: open, url: url, action: response.actionIdentifier)
             return
         }
         // The daily check-in (the morning summary on older servers) opens the check-in conversation.
         if kind == "summary" || kind == "checkin" || response.notification.request.content.categoryIdentifier == NotificationAction.summaryCategory {
-            if response.actionIdentifier != UNNotificationDismissActionIdentifier { await openConversation(.checkin) }
+            if response.actionIdentifier != UNNotificationDismissActionIdentifier { await show(url ?? "/?deepthink=checkin") }
             return
         }
         guard let id else { return }
@@ -198,7 +205,7 @@ enum NotificationAction {
             case NotificationAction.snooze60: try await TaskActions.snooze(id, minutes: 60)
             case NotificationAction.tomorrow: try await TaskActions.snooze(id, until: TaskActions.tomorrowMorning())
             case UNNotificationDismissActionIdentifier: return
-            default: await open(id)
+            default: await show(url ?? Shell.taskPath(id))
             }
         } catch {
             await report(error)
@@ -206,7 +213,7 @@ enum NotificationAction {
     }
     /// Answers a follow-up from its notification. A tap records that it was opened, then opens what it is about:
     /// the check-in conversation, the unstick conversation for a stuck task, the goal that is almost done, or the task.
-    private func answer(_ followUp: String, task id: String?, kind: String?, open: [String: String], action: String) async {
+    private func answer(_ followUp: String, task id: String?, kind: String?, open: [String: String], url: String?, action: String) async {
         do {
             switch action {
             case NotificationAction.followUpDone: try await TaskActions.answerFollowUp(followUp, answer: "done")
@@ -216,50 +223,30 @@ enum NotificationAction {
             default:
                 // Failing to record the tap should not keep the task from opening.
                 try? await TaskActions.answerFollowUp(followUp, answer: "opened", refresh: false)
-                // Newer servers say where a tap goes in "open"; older ones only give the kind.
+                if let url { return await show(url) }
+                // Older servers say where a tap goes in "open", or only give the kind.
                 let conversation = open["conversation"] ?? (kind == "stuck" ? "unstick" : kind == "checkin" ? "checkin" : nil)
                 let task = open["task_id"] ?? id
                 if conversation == "checkin" {
-                    await openConversation(.checkin)
+                    await show("/?deepthink=checkin")
                 } else if conversation == "unstick", let task {
-                    await openConversation(DeepThinkTarget(kind: .unstick, taskID: task))
+                    await show("/?task=\(task)&deepthink=unstick")
                 } else if let project = open["project_id"] {
-                    openProject(project)
-                } else if kind == "almost", let id {
-                    openGoal(of: id)
+                    await show(Shell.projectPath(project))
                 } else if let task {
-                    self.open(task)
+                    await show(Shell.taskPath(task))
                 }
             }
         } catch {
             await report(error)
         }
     }
-    private func openConversation(_ target: DeepThinkTarget) async {
-        conversationRequest = target
-    }
-    private func openProject(_ id: String) {
-        Task {
-            if let store { await store.perform { try await store.refresh() } }
-            selectedProjectID = id
-        }
-    }
-    /// Opens the goal the task belongs to once the list is fresh, or the task when it has no project.
-    private func openGoal(of id: String) {
-        Task {
-            if let store { await store.perform { try await store.refresh() } }
-            if let project = store?.allTasks.first(where: { $0.id == id })?.project_id { selectedProjectID = project } else { selectedTaskID = id }
-        }
-    }
-    /// Opens the task once the list is fresh, without holding up the system's tap handling.
-    private func open(_ id: String) {
-        Task {
-            if let store { await store.perform { try await store.refresh() } }
-            selectedTaskID = id
-        }
+    /// Opens a place in the web app, such as "/?task=..." or "/#/project/...", once it is on screen.
+    private func show(_ path: String) async {
+        Shell.shared.open(path)
     }
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, openSettingsFor notification: UNNotification?) {
-        Task { @MainActor in self.settingsRequested = true }
+        // The web app's settings hold this device's notification switch; opening the app is enough.
     }
 }
 

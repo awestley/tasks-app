@@ -1,26 +1,48 @@
 // Small shared pieces: date wording and colours, the priority flag, and a popover that turns into a
 // bottom sheet on narrow screens.
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ArrowRightToLine,
   Calendar,
-  ChevronLeft,
-  ChevronRight,
+  Check,
+  CircleHelp,
   CircleSlash,
+  CircleX,
   Clock,
+  CornerDownLeft,
   Flag,
   Repeat2,
   Sofa,
   Sunrise,
+  TextCursorInput,
 } from "lucide-react";
 import { localDate, type Task } from "./api";
+import { ContextMenu, type MenuRequest } from "./ContextMenu";
 import {
-  isoDate,
-  nextWeekDate,
-  parseQuick,
-  weekendDate,
-  type Recurrence,
-} from "./parse";
+  calendarMonths,
+  clock,
+  dueLines,
+  firstWeekday,
+  monthDays,
+  monthName,
+  noDue,
+  quickDates,
+  readTypedDate,
+  repeatName,
+  shortDay,
+  weekdayInitials,
+  type Due,
+  type QuickName,
+} from "./scheduler";
+
+export type { Due };
+export { repeatName };
 
 export const priorityNames: Record<number, string> = {
   1: "Urgent",
@@ -81,14 +103,7 @@ export function dueLabel(date: string | null, time?: string | null) {
   else text = shortDate(date);
   return time ? `${text} ${formatTime(time)}` : text;
 }
-export function formatTime(time: string) {
-  const [h, m] = time.split(":").map(Number);
-  const d = new Date(2000, 0, 1, h, m);
-  return d.toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
+export const formatTime = (time: string) => clock(time);
 /** Colour family for a due date, as Todoist does: overdue red, today green, tomorrow orange, this week purple. */
 export function dueTone(date: string | null, completed = false) {
   if (!date || completed) return "";
@@ -132,6 +147,8 @@ export function Popover({
   children,
   width = 280,
   sheet: forceSheet,
+  className = "",
+  escape,
 }: {
   anchor: DOMRect | { x: number; y: number };
   close: () => void;
@@ -139,12 +156,21 @@ export function Popover({
   children: React.ReactNode;
   width?: number;
   sheet?: boolean;
+  className?: string;
+  /** Escape goes here first. True when it closed something inside the panel, which then stays open. */
+  escape?: () => boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const sheet = forceSheet ?? matchMedia(NARROW).matches;
   const closeRef = useRef(close);
   closeRef.current = close;
+  const escapeRef = useRef(escape);
+  escapeRef.current = escape;
+  // Read before a field inside takes focus, so closing returns focus to what opened the panel.
+  const [previous] = useState(
+    () => document.activeElement as HTMLElement | null,
+  );
   useLayoutEffect(() => {
     if (sheet || !ref.current) return;
     const box = ref.current.getBoundingClientRect();
@@ -160,7 +186,6 @@ export function Popover({
     setPos({ left, top });
   }, [anchor, sheet]);
   useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
     const outside = (e: PointerEvent) => {
       const target = e.target as Element;
       if (
@@ -176,7 +201,7 @@ export function Popover({
       ) {
         e.stopPropagation();
         e.preventDefault();
-        closeRef.current();
+        if (!escapeRef.current?.()) closeRef.current();
       }
     };
     document.addEventListener("pointerdown", outside, true);
@@ -190,7 +215,7 @@ export function Popover({
   const body = (
     <div
       ref={ref}
-      className={`popover gl-glass${sheet ? " is-sheet" : ""}`}
+      className={`popover gl-glass${sheet ? " is-sheet" : ""}${className ? " " + className : ""}`}
       role="dialog"
       aria-label={label}
       style={
@@ -204,7 +229,7 @@ export function Popover({
   );
   return sheet ? (
     <div
-      className="popover-backdrop"
+      className={`popover-backdrop${className ? " " + className + "-backdrop" : ""}`}
       onPointerDown={(e) => e.target === e.currentTarget && close()}
     >
       {body}
@@ -214,216 +239,406 @@ export function Popover({
   );
 }
 
-/* ---------- date picker ---------- */
+/* ---------- date scheduler ---------- */
 
-export type Due = {
-  due_date: string | null;
-  due_time: string | null;
-  recurrence: string | null;
+const quickLook: Record<QuickName, [typeof Calendar, string]> = {
+  Today: [Calendar, "tone-green"],
+  Tomorrow: [Sunrise, "tone-orange"],
+  "This weekend": [Sofa, "tone-blue"],
+  "Next week": [ArrowRightToLine, "tone-purple"],
 };
+const dueOf = (due: Due): Due => ({
+  due_date: due.due_date,
+  due_time: due.due_time,
+  recurrence: due.recurrence,
+});
+
+/**
+ * The date scheduler, after Todoist's and the native apps' (DateScheduler in apple/Tasks/TaskDetail.swift):
+ * type a date or a pattern ("every wed 9am", "next fri"), pick a quick choice, or pick a day in a
+ * scrolling list of months, then set the time and repeat at the foot. A day, a quick choice or a typed
+ * date applies and closes; the time and repeat keep it open. A popover on wider screens and a
+ * full-height sheet on a phone. With a time zone, the time shows it too.
+ */
 export function DatePicker({
-  value,
+  value: given,
   change,
   close,
   anchor,
+  timeZone,
+  setTimeZone,
 }: {
   value: Due;
   change: (next: Due) => void;
   close: () => void;
   anchor: DOMRect | { x: number; y: number };
+  timeZone?: string;
+  setTimeZone?: (zone: string) => void;
 }) {
-  const today = localDate();
-  const [month, setMonth] = useState(() => {
-    const d = at12(value.due_date || today);
-    return new Date(d.getFullYear(), d.getMonth(), 1, 12);
-  });
-  const [typed, setTyped] = useState("");
-  const typedResult = typed.trim() ? parseQuick("x " + typed, {}) : null;
-  const typedDue =
-    typedResult && typedResult.tokens.length && typedResult.title === "x"
-      ? typedResult
-      : null;
+  const sheet = matchMedia(NARROW).matches;
   const now = new Date();
-  const pick = (due_date: string | null) => {
-    change(
-      due_date
-        ? { ...value, due_date }
-        : { due_date: null, due_time: null, recurrence: null },
-    );
+  const today = localDate();
+  // Kept here as well, so a new time or repeat shows at once whatever copy of the task the caller holds.
+  const [value, setValue] = useState<Due>(() => dueOf(given));
+  useEffect(
+    () => setValue(dueOf(given)),
+    [given.due_date, given.due_time, given.recurrence],
+  );
+  const [typed, setTyped] = useState("");
+  const typedDue = readTypedDate(typed, value, now);
+  const [timeOpen, setTimeOpen] = useState(false);
+  const [menu, setMenu] = useState<MenuRequest | null>(null);
+  const firstDay = useMemo(() => firstWeekday(), []);
+  const months = useMemo(
+    () => calendarMonths(today, value.due_date),
+    [today, value.due_date],
+  );
+  const scroller = useRef<HTMLDivElement>(null);
+
+  const apply = (next: Due) => {
+    setValue(next);
+    change(next);
+  };
+  const pick = (date: string | null) => {
+    apply(date ? { ...value, due_date: date } : noDue);
     close();
   };
-  const quick: [string | null, string, React.ReactNode, string][] = [
-    [today, "Today", <Calendar size={18} />, "tone-green"],
-    [daysFromNow(1), "Tomorrow", <Sunrise size={18} />, "tone-orange"],
-    [
-      isoDate(weekendDate(now)),
-      "This weekend",
-      <Sofa size={18} />,
-      "tone-blue",
-    ],
-    [
-      isoDate(nextWeekDate(now)),
-      "Next week",
-      <ArrowRightToLine size={18} />,
-      "tone-purple",
-    ],
-    [null, "No date", <CircleSlash size={18} />, "tone-muted"],
-  ];
-  const seen = new Set<string | null>();
-  const first = new Date(month);
-  const lead = first.getDay();
-  const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
-  const cells: (string | null)[] = [
-    ...Array(lead).fill(null),
-    ...Array.from({ length: days }, (_, i) =>
-      isoDate(new Date(month.getFullYear(), month.getMonth(), i + 1, 12)),
-    ),
-  ];
-  return (
-    <Popover anchor={anchor} close={close} label="Due date" width={300}>
-      <div className="date-picker">
-        <input
-          className="date-typed"
-          autoFocus={!matchMedia("(pointer: coarse)").matches}
-          placeholder="Type a date, e.g. next fri 3pm"
-          aria-label="Type a date"
-          value={typed}
-          onChange={(e) => setTyped(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && typedDue) {
-              e.preventDefault();
-              change({
-                due_date: typedDue.due_date,
-                due_time: typedDue.due_time ?? value.due_time,
-                recurrence: typedDue.recurrence ?? value.recurrence,
-              });
-              close();
-            }
-          }}
+  const submitTyped = () => {
+    if (!typedDue) return;
+    apply(typedDue);
+    close();
+  };
+  const setTime = (time: string | null) => {
+    apply({
+      due_date: value.due_date ?? (time ? today : null),
+      due_time: time,
+      recurrence: value.recurrence,
+    });
+    setTimeOpen(false);
+  };
+  const setRepeat = (recurrence: string | null) =>
+    apply({
+      due_date: value.due_date ?? (recurrence ? today : null),
+      due_time: value.due_time,
+      recurrence,
+    });
+  const openRepeat = (e: React.MouseEvent) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    setTimeOpen(false);
+    setMenu({
+      x: box.left,
+      y: box.bottom + 4,
+      title: "Repeat",
+      sheet,
+      entries: [
+        {
+          label: "Does not repeat",
+          checked: !value.recurrence,
+          action: () => setRepeat(null),
+        },
+        ...["daily", "weekly", "monthly"].map((key) => ({
+          label: repeatName(key, value.due_date, now),
+          checked: value.recurrence === key,
+          action: () => setRepeat(key),
+        })),
+      ],
+    });
+  };
+
+  useLayoutEffect(() => {
+    // On a phone the keyboard would cover the sheet; it comes back when the sheet closes.
+    const active = document.activeElement;
+    if (
+      sheet &&
+      (active instanceof HTMLInputElement ||
+        active instanceof HTMLTextAreaElement)
+    )
+      active.blur();
+    // Open on the chosen month, with its name and the space above it in view.
+    const box = scroller.current;
+    const month = box?.querySelector<HTMLElement>(
+      `[data-month="${(value.due_date || today).slice(0, 7)}"]`,
+    );
+    if (box && month) box.scrollTop = month.offsetTop;
+  }, []);
+
+  const [first, second] = typedDue ? dueLines(typedDue, now) : ["", ""];
+  const quickRow = (date: string | null, name: string) => {
+    const [Icon, tone] =
+      date === null
+        ? [CircleSlash, "tone-muted"]
+        : quickLook[name as QuickName];
+    const current = date !== null && date === value.due_date;
+    return (
+      <button
+        key={name}
+        type="button"
+        className="sched-row"
+        aria-pressed={current}
+        onClick={() => pick(date)}
+      >
+        <Icon size={16} className={tone} aria-hidden="true" />
+        <span className="sched-row-name">{name}</span>
+        {date && <small>{shortDay(date)}</small>}
+        <Check
+          size={14}
+          className={`sched-check${current ? "" : " is-hidden"}`}
+          aria-hidden="true"
         />
-        {typed.trim() && (
-          <p className="date-typed-result">
-            {typedDue
-              ? [
-                  dueLabel(typedDue.due_date, typedDue.due_time),
-                  typedDue.recurrence && recurrenceLabel[typedDue.recurrence],
-                ]
-                  .filter(Boolean)
-                  .join(" · ") + " · press Enter"
-              : "Not a date I know"}
-          </p>
-        )}
-        <div className="date-quick">
-          {quick
-            .filter(([d]) => (seen.has(d) ? false : (seen.add(d), true)))
-            .map(([d, label, icon, tone]) => (
-              <button
-                key={label}
-                type="button"
-                className={value.due_date === d ? "is-selected" : ""}
-                onClick={() => pick(d)}
-              >
-                <span className={tone}>{icon}</span>
-                <span>{label}</span>
-                <small>{d ? weekday(d) : ""}</small>
-              </button>
-            ))}
-        </div>
-        <div className="date-month">
-          <div className="date-month-head">
-            <strong>
-              {month.toLocaleDateString(undefined, {
-                month: "long",
-                year: "numeric",
-              })}
-            </strong>
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Previous month"
-              onClick={() =>
-                setMonth(
-                  new Date(month.getFullYear(), month.getMonth() - 1, 1, 12),
-                )
-              }
-            >
-              <ChevronLeft size={16} />
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Next month"
-              onClick={() =>
-                setMonth(
-                  new Date(month.getFullYear(), month.getMonth() + 1, 1, 12),
-                )
-              }
-            >
-              <ChevronRight size={16} />
-            </button>
-          </div>
-          <div className="date-grid" role="grid">
-            {["S", "M", "T", "W", "T", "F", "S"].map((d, i) => (
-              <span key={"h" + i} className="date-dow">
-                {d}
-              </span>
-            ))}
-            {cells.map((d, i) =>
-              d ? (
+      </button>
+    );
+  };
+  return (
+    <>
+      <Popover
+        anchor={anchor}
+        close={close}
+        label="Due date"
+        width={344}
+        className="date-popover"
+        escape={() => {
+          if (!timeOpen) return false;
+          setTimeOpen(false);
+          return true;
+        }}
+      >
+        <div
+          className="scheduler"
+          onPointerDown={(e) => {
+            if (
+              timeOpen &&
+              !(e.target as Element).closest(".sched-time, .sched-time-button")
+            )
+              setTimeOpen(false);
+          }}
+        >
+          <div className="sched-head">
+            <label className="sched-field">
+              <TextCursorInput size={16} aria-hidden="true" />
+              <input
+                autoFocus={!matchMedia("(pointer: coarse)").matches}
+                placeholder="Type a date, e.g. every wed 9am"
+                aria-label="Type a date"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                enterKeyHint="done"
+                value={typed}
+                onChange={(e) => setTyped(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    submitTyped();
+                  }
+                }}
+              />
+              {typed && (
                 <button
-                  key={d}
                   type="button"
-                  aria-label={at12(d).toLocaleDateString(undefined, {
-                    weekday: "long",
-                    month: "long",
-                    day: "numeric",
-                  })}
-                  className={`date-day${d === today ? " is-today" : ""}${d === value.due_date ? " is-selected" : ""}${d < today ? " is-past" : ""}`}
-                  onClick={() => pick(d)}
+                  className="sched-clear"
+                  aria-label="Clear"
+                  onClick={() => setTyped("")}
                 >
-                  {Number(d.slice(8))}
+                  <CircleX size={16} />
                 </button>
+              )}
+            </label>
+            {sheet && (
+              <button type="button" className="sched-done" onClick={close}>
+                Done
+              </button>
+            )}
+          </div>
+          {typed.trim() ? (
+            <button
+              type="button"
+              className="sched-typed"
+              disabled={!typedDue}
+              onClick={submitTyped}
+            >
+              {typedDue ? (
+                <CornerDownLeft
+                  size={16}
+                  className="sched-typed-icon"
+                  aria-hidden="true"
+                />
               ) : (
-                <span key={"e" + i} />
-              ),
+                <CircleHelp size={16} aria-hidden="true" />
+              )}
+              {typedDue ? (
+                <span className="sched-typed-lines">
+                  <span>{first}</span>
+                  <small className={typedDue.recurrence ? "is-repeat" : ""}>
+                    {second}
+                  </small>
+                </span>
+              ) : (
+                <span className="sched-typed-lines is-none">
+                  Not a date I know
+                </span>
+              )}
+              {typedDue && <strong>Set</strong>}
+            </button>
+          ) : (
+            <div className="sched-quick">
+              {quickDates(now).map(({ date, name }) => quickRow(date, name))}
+              {value.due_date && quickRow(null, "No date")}
+            </div>
+          )}
+          <div className="sched-dow" aria-hidden="true">
+            {weekdayInitials(firstDay).map((initial, i) => (
+              <span key={i}>{initial}</span>
+            ))}
+          </div>
+          <div className="sched-months" ref={scroller}>
+            {months.map((month) => (
+              <section key={month} className="sched-month" data-month={month}>
+                <h3>{monthName(month)}</h3>
+                <div className="sched-grid">
+                  {monthDays(month, firstDay).map((day, i) =>
+                    day ? (
+                      <button
+                        key={day}
+                        type="button"
+                        className={`sched-day${day === today ? " is-today" : ""}${day === value.due_date ? " is-selected" : ""}${day < today ? " is-past" : ""}`}
+                        aria-label={
+                          at12(day).toLocaleDateString(undefined, {
+                            weekday: "long",
+                            month: "long",
+                            day: "numeric",
+                          }) + (day === today ? ", today" : "")
+                        }
+                        aria-pressed={day === value.due_date}
+                        onClick={() => pick(day)}
+                      >
+                        <span>{Number(day.slice(8))}</span>
+                      </button>
+                    ) : (
+                      <span key={"e" + i} />
+                    ),
+                  )}
+                </div>
+              </section>
+            ))}
+          </div>
+          <div className="sched-foot">
+            <button
+              type="button"
+              className={`sched-foot-button sched-time-button${value.due_time ? " is-set" : ""}`}
+              aria-label={`Time, ${value.due_time ? formatTime(value.due_time) : "none"}`}
+              aria-expanded={timeOpen}
+              onClick={() => setTimeOpen(!timeOpen)}
+            >
+              <Clock size={15} aria-hidden="true" />
+              <span>
+                {value.due_time ? formatTime(value.due_time) : "Time"}
+              </span>
+            </button>
+            <button
+              type="button"
+              className={`sched-foot-button${value.recurrence ? " is-set" : ""}`}
+              aria-label={`Repeat, ${value.recurrence ? repeatName(value.recurrence, value.due_date, now) : "none"}`}
+              aria-haspopup="menu"
+              onClick={openRepeat}
+            >
+              <Repeat2 size={15} aria-hidden="true" />
+              <span>
+                {value.recurrence
+                  ? repeatName(value.recurrence, value.due_date, now)
+                  : "Repeat"}
+              </span>
+            </button>
+            {timeOpen && (
+              <SchedulerTime
+                time={value.due_time}
+                timeZone={timeZone}
+                setTimeZone={setTimeZone}
+                done={setTime}
+              />
             )}
           </div>
         </div>
-        <div className="date-extra">
-          <label>
-            <Clock size={15} />
-            <input
-              type="time"
-              aria-label="Due time"
-              value={value.due_time || ""}
-              disabled={!value.due_date}
-              onChange={(e) =>
-                change({ ...value, due_time: e.target.value || null })
-              }
-            />
-          </label>
-          <label>
-            <Repeat2 size={15} />
-            <select
-              aria-label="Repeat"
-              value={value.recurrence || ""}
-              disabled={!value.due_date}
-              onChange={(e) =>
-                change({
-                  ...value,
-                  recurrence: (e.target.value || null) as Recurrence | null,
-                })
-              }
-            >
-              <option value="">Does not repeat</option>
-              <option value="daily">Every day</option>
-              <option value="weekly">Every week</option>
-              <option value="monthly">Every month</option>
-            </select>
-          </label>
-        </div>
+      </Popover>
+      {menu && <ContextMenu request={menu} close={() => setMenu(null)} />}
+    </>
+  );
+}
+
+/** The time, its time zone when there is one, and a way to take the time away. The time changes on
+ * Set time or Remove time; the time zone as soon as it is picked. */
+function SchedulerTime({
+  time,
+  timeZone,
+  setTimeZone,
+  done,
+}: {
+  time: string | null;
+  timeZone?: string;
+  setTimeZone?: (zone: string) => void;
+  done: (time: string | null) => void;
+}) {
+  const [draft, setDraft] = useState(time ?? "09:00");
+  const zones = useMemo(() => {
+    let known: string[] = [];
+    try {
+      known = Intl.supportedValuesOf("timeZone");
+    } catch {
+      /* an older browser: only the task's own zone */
+    }
+    return timeZone && !known.includes(timeZone) ? [timeZone, ...known] : known;
+  }, [timeZone]);
+  return (
+    <div className="sched-time" role="group" aria-label="Time">
+      <input
+        type="time"
+        aria-label="Due time"
+        autoFocus={!matchMedia("(pointer: coarse)").matches}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            done(draft || null);
+          }
+        }}
+      />
+      {timeZone && (
+        <label className="sched-zone">
+          <span>Time zone</span>
+          <select
+            aria-label="Time zone"
+            value={timeZone}
+            disabled={!setTimeZone}
+            onChange={(e) => setTimeZone?.(e.target.value)}
+          >
+            {zones.map((zone) => (
+              <option key={zone} value={zone}>
+                {zone.replaceAll("_", " ")}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <div className="sched-time-actions">
+        {time && (
+          <button
+            type="button"
+            className="sched-remove"
+            onClick={() => done(null)}
+          >
+            Remove time
+          </button>
+        )}
+        <button
+          type="button"
+          className="sched-set"
+          onClick={() => done(draft || null)}
+        >
+          Set time
+        </button>
       </div>
-    </Popover>
+    </div>
   );
 }
 

@@ -6,17 +6,17 @@ import React, { useEffect, useState } from "react";
 import {
   Bell,
   BellOff,
-  Calendar,
   CalendarDays,
-  CheckCheck,
   ChevronRight,
+  CircleCheck,
   Inbox,
   Keyboard,
   Layers,
-  LayoutGrid,
+  List,
   Plus,
   Search,
   Settings,
+  Sun,
   Tag,
 } from "lucide-react";
 import { kindOf, type Project, type Space } from "./api";
@@ -211,17 +211,10 @@ export function TabBar({
 }) {
   const items: [PhoneTab, string, React.ReactNode][] = [
     ["inbox", "Inbox", <Inbox size={23} strokeWidth={1.75} />],
-    [
-      "today",
-      "Today",
-      <span className="tab-day">
-        <Calendar size={23} strokeWidth={1.75} />
-        <b>{new Date().getDate()}</b>
-      </span>,
-    ],
+    ["today", "Today", <Sun size={23} strokeWidth={1.75} />],
     ["upcoming", "Upcoming", <CalendarDays size={23} strokeWidth={1.75} />],
+    ["browse", "Browse", <List size={23} strokeWidth={1.75} />],
     ["search", "Search", <Search size={23} strokeWidth={1.75} />],
-    ["browse", "Browse", <LayoutGrid size={23} strokeWidth={1.75} />],
   ];
   return (
     <nav className="tabbar" aria-label="Views">
@@ -279,6 +272,7 @@ export function BrowseScreen({
   openSettings,
   openShortcuts,
   status,
+  actions,
 }: {
   projects: Project[];
   labels: string[];
@@ -296,6 +290,8 @@ export function BrowseScreen({
   openSettings: () => void;
   openShortcuts?: () => void;
   status: React.ReactNode;
+  /** The floating + at the top right. */
+  actions?: React.ReactNode;
 }) {
   const own = projects.filter((p) => kindOf(p) === "project");
   const lists = projects.filter((p) => kindOf(p) === "list");
@@ -315,7 +311,10 @@ export function BrowseScreen({
         <div className="phone-bar">
           <span />
           <span className="phone-bar-title">Browse</span>
-          <div className="phone-bar-actions">{status}</div>
+          <div className="phone-bar-actions">
+            {status}
+            {actions}
+          </div>
         </div>
         <h1>Browse</h1>
         <SpaceSwitch space={space} change={switchSpace} />
@@ -328,7 +327,7 @@ export function BrowseScreen({
           onClick={() => go("all")}
         />
         <Cell
-          icon={<CheckCheck size={20} className="nav-completed" />}
+          icon={<CircleCheck size={20} className="nav-completed" />}
           label="Completed"
           count={counts.completed}
           onClick={() => go("completed")}

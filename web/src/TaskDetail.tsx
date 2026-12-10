@@ -38,7 +38,7 @@ import {
   dueTone,
   priorityNames,
   PriorityFlag,
-  recurrenceLabel,
+  repeatName,
   reminderChoices,
 } from "./ui";
 
@@ -426,10 +426,10 @@ export function TaskDetail({
                 ? dueLabel(task.due_date, task.due_time)
                 : "No date"}
               {task.recurrence && (
-                <Repeat2
-                  size={13}
-                  aria-label={recurrenceLabel[task.recurrence]}
-                />
+                <span className="detail-repeat">
+                  <Repeat2 size={13} aria-hidden="true" />
+                  {repeatName(task.recurrence, task.due_date)}
+                </span>
               )}
             </button>
           </div>
@@ -626,6 +626,8 @@ export function TaskDetail({
           anchor={picker}
           value={task}
           close={() => setPicker(null)}
+          timeZone={task.time_zone}
+          setTimeZone={(time_zone) => patch({ time_zone })}
           change={(next) =>
             patch({
               due_date: next.due_date,

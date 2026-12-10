@@ -48,10 +48,14 @@ test("quick add parses as you type, corrections, reminders and notification sett
   await page.locator(".task-row .task-body").click();
   await expect(page.getByLabel("Reminder", { exact: true })).toHaveValue("0");
   await page.getByLabel("Due date", { exact: true }).click();
+  // The time is behind the scheduler's Time button; Escape closes the time, then the scheduler.
+  await page.getByRole("button", { name: /^Time,/ }).click();
   await expect(page.getByLabel("Due time", { exact: true })).toHaveValue(
     "15:00",
   );
   await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Due date" })).toBeHidden();
   await page.getByLabel("Reminder", { exact: true }).selectOption("15");
   await page.reload();
   // The address keeps the open task, so the task view is open again after the reload.
@@ -74,7 +78,9 @@ test("quick add parses as you type, corrections, reminders and notification sett
     dialog.getByRole("button", { name: "Date", exact: true }),
   ).toContainText("10:00 AM");
   await dialog.getByRole("button", { name: "Date", exact: true }).click();
+  await page.getByRole("button", { name: /^Time,/ }).click();
   await page.getByLabel("Due time", { exact: true }).fill("11:30");
+  await page.getByRole("button", { name: "Set time" }).click();
   await page.keyboard.press("Escape");
   await expect(
     dialog.getByRole("button", { name: "Date", exact: true }),
@@ -106,6 +112,123 @@ test("quick add parses as you type, corrections, reminders and notification sett
   await expect(page.locator(".push-settings")).toContainText(
     /configured|Enable on this browser|does not expose/,
   );
+  expect(errors).toEqual([]);
+});
+
+test("the date scheduler reads typed dates, lists months and keeps the time and repeat open", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Open local workspace" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Today", exact: true }),
+  ).toBeVisible();
+
+  // Quick add: typed text that is all date, time and repeat shows what it means, and Enter sets it.
+  const unique = "Water the ferns " + Date.now();
+  await page.keyboard.press("q");
+  const dialog = page.getByRole("dialog", { name: "Add task" });
+  await dialog.getByLabel("Task name").fill(unique);
+  await dialog.getByRole("button", { name: "Date", exact: true }).click();
+  const scheduler = page.getByRole("dialog", { name: "Due date" });
+  const typed = scheduler.getByLabel("Type a date");
+  await expect(typed).toBeFocused();
+  await expect(
+    scheduler.locator(".sched-quick").getByRole("button", { name: /^Today/ }),
+  ).toBeVisible();
+  await typed.fill("every wed 9am p1");
+  await expect(scheduler.locator(".sched-typed")).toHaveText(
+    "Not a date I know",
+  );
+  await typed.fill("every wed 9am");
+  await expect(scheduler.locator(".sched-typed")).toContainText("9:00");
+  await expect(scheduler.locator(".sched-typed small")).toHaveText(
+    "Every Wednesday",
+  );
+  await typed.press("Enter");
+  await expect(scheduler).toBeHidden();
+  await expect(
+    dialog.getByRole("button", { name: "Date", exact: true }),
+  ).toContainText("9:00 AM");
+  await expect(dialog.locator('[aria-label="Every Wednesday"]')).toHaveCount(1);
+  await dialog.getByLabel("Task name").press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
+  // The task view: the date line names the repeat, and the scheduler's foot shows the time and repeat.
+  await page.getByLabel("Search tasks").fill(unique);
+  await page.locator(".task-row .task-body").click();
+  const detail = page.getByRole("dialog", { name: "Task details" });
+  const dateButton = detail.getByRole("button", {
+    name: "Due date",
+    exact: true,
+  });
+  await expect(dateButton).toContainText("Every Wednesday");
+  await dateButton.click();
+  await expect(
+    scheduler.getByRole("button", { name: /^Repeat, Every Wednesday/ }),
+  ).toBeVisible();
+
+  // A new time keeps the scheduler open; Escape closes only the time.
+  await scheduler.getByRole("button", { name: /^Time,/ }).click();
+  await expect(scheduler.getByLabel("Due time")).toHaveValue("09:00");
+  await scheduler.getByLabel("Due time").fill("10:15");
+  await scheduler.getByRole("button", { name: "Set time" }).click();
+  await expect(scheduler.getByRole("button", { name: /^Time,/ })).toHaveText(
+    /10:15/,
+  );
+  await scheduler.getByRole("button", { name: /^Time,/ }).click();
+  await page.keyboard.press("Escape");
+  await expect(scheduler.getByLabel("Due time")).toBeHidden();
+  await expect(scheduler).toBeVisible();
+  await expect(dateButton).toContainText("10:15");
+
+  // A new repeat keeps it open too, and names the day it keeps.
+  await scheduler.getByRole("button", { name: /^Repeat,/ }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Every day" }).click();
+  await expect(
+    scheduler.getByRole("button", { name: "Repeat, Every day" }),
+  ).toBeVisible();
+  await expect(scheduler).toBeVisible();
+
+  // Picking a day in a later month applies and closes, keeping the time and repeat.
+  const nextMonth = scheduler.locator(".sched-month").nth(1);
+  const month = await nextMonth.getAttribute("data-month");
+  await nextMonth.getByRole("button", { name: / 15$/ }).click();
+  await expect(scheduler).toBeHidden();
+  await expect(dateButton).toContainText("10:15");
+  await expect(dateButton).toContainText("Every day");
+  // It opens again on the chosen month, with the day as the selected one.
+  await dateButton.click();
+  const chosen = scheduler.locator(`[data-month="${month}"]`);
+  await expect(chosen.locator(".sched-day.is-selected")).toHaveText("15");
+  expect(
+    await scheduler.locator(".sched-months").evaluate((box) => box.scrollTop),
+  ).toBeGreaterThan(0);
+  // Taking the time away and choosing No date clears the date.
+  await scheduler.getByRole("button", { name: /^Time,/ }).click();
+  await scheduler.getByRole("button", { name: "Remove time" }).click();
+  await expect(scheduler.getByRole("button", { name: /^Time,/ })).toHaveText(
+    "Time",
+  );
+  await scheduler.getByRole("button", { name: "No date" }).click();
+  await expect(scheduler).toBeHidden();
+  await expect(dateButton).toHaveText("No date");
+
+  // On a phone it is a full-height sheet with a Done button.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Due date", exact: true }).click();
+  const sheet = page.locator(".popover.date-popover.is-sheet");
+  await expect(sheet).toBeVisible();
+  expect((await sheet.boundingBox())!.height).toBeGreaterThan(780);
+  await sheet.getByRole("button", { name: "Done" }).click();
+  await expect(sheet).toBeHidden();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm delete" }).click();
+  await expect(detail).toBeHidden();
   expect(errors).toEqual([]);
 });
 

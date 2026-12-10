@@ -5,6 +5,7 @@ import {
   BellRing,
   CheckCircle2,
   CircleAlert,
+  RefreshCw,
   Undo2,
   X,
 } from "lucide-react";
@@ -21,13 +22,15 @@ import {
   autoReminder,
   setAutoReminder,
 } from "./reminders";
-import { Popover, reminderChoices, daysFromNow, weekday } from "./ui";
+import { Popover, reminderChoices } from "./ui";
 
 export type Toast = {
   id: number;
   text: string;
   undo?: () => void;
   error?: boolean;
+  /** A button other than Undo, such as Reload. */
+  action?: { label: string; run: () => void };
 };
 // Which app owns each short reference type ([[note:…]], ![[task:…]]) in task descriptions.
 const TYPE_OWNERS = { task: "tasks", project: "tasks", note: "notes" };
@@ -50,8 +53,19 @@ export function ToastView({
       role="status"
       key={toast.id}
     >
-      {toast.error ? <CircleAlert size={16} /> : <CheckCircle2 size={16} />}
+      {toast.error ? (
+        <CircleAlert size={16} />
+      ) : toast.action ? (
+        <RefreshCw size={16} />
+      ) : (
+        <CheckCircle2 size={16} />
+      )}
       <span>{toast.text}</span>
+      {toast.action && (
+        <button className="toast-undo" onClick={toast.action.run}>
+          {toast.action.label}
+        </button>
+      )}
       {toast.undo && (
         <button
           className="toast-undo"
@@ -66,38 +80,6 @@ export function ToastView({
       <button className="toast-close" aria-label="Dismiss" onClick={close}>
         <X size={13} />
       </button>
-    </div>
-  );
-}
-
-export function WeekStrip({
-  tasks,
-  jump,
-}: {
-  tasks: Task[];
-  jump: (date: string) => void;
-}) {
-  const days = Array.from({ length: 7 }, (_, i) => daysFromNow(i));
-  return (
-    <div className="week-strip" role="navigation" aria-label="This week">
-      {days.map((d, i) => {
-        const n = tasks.filter((t) => t.due_date === d).length;
-        return (
-          <button
-            key={d}
-            className={i === 0 ? "is-today" : ""}
-            onClick={() => jump(d)}
-          >
-            <small>{weekday(d)}</small>
-            <strong>{Number(d.slice(8))}</strong>
-            <span className="week-dots" aria-label={`${n} tasks`}>
-              {Array.from({ length: Math.min(n, 3) }, (_, k) => (
-                <i key={k} />
-              ))}
-            </span>
-          </button>
-        );
-      })}
     </div>
   );
 }

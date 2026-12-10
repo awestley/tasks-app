@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, localDate, type Task } from "./api";
 import { isWaiting } from "./goals";
+import { native, type NativeOp, type NativePushState } from "./native";
 
 type Device = { id: string; kind: string; name: string };
 type Config = { web_enabled: boolean; vapid_public_key: string | null };
@@ -218,6 +219,45 @@ export async function disableBrowserPush() {
   localStorage.removeItem("tasks-push-id");
 }
 
+/** Inside the iPhone and Mac apps, notifications come through Apple's service and the app turns them on. */
+function NativePush({ changed }: { changed: () => void }) {
+  const [state, setState] = useState<NativePushState>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const run = (op: NativeOp) => {
+    setBusy(true);
+    setError("");
+    native!
+      .call(op)
+      .then((next) => {
+        setState(next as NativePushState);
+        if (op !== "pushState") changed();
+      })
+      .catch((e) => setError((e as Error).message))
+      .finally(() => setBusy(false));
+  };
+  useEffect(() => run("pushState"), []);
+  return (
+    <>
+      {state?.status && <p className="muted">{state.status}</p>}
+      {state?.available && (
+        <button
+          className="secondary"
+          disabled={busy}
+          onClick={() => run(state.enabled ? "disablePush" : "enablePush")}
+        >
+          {state.enabled ? "Disable on this device" : "Enable on this device"}
+        </button>
+      )}
+      {error && (
+        <p role="alert" className="error-text">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
 export function PushSettings() {
   const [config, setConfig] = useState<Config>();
   const [devices, setDevices] = useState<Device[]>([]);
@@ -285,7 +325,9 @@ export function PushSettings() {
         Choose a due time and reminder when editing a task. Enable notifications
         on each device that should receive them.
       </p>
-      {!supported ? (
+      {native ? (
+        <NativePush changed={() => load().catch(() => {})} />
+      ) : !supported ? (
         <p className="muted">
           This browser does not expose push notifications. On iPhone, add this
           app to your Home Screen and open it there.
@@ -303,7 +345,7 @@ export function PushSettings() {
           Enable on this browser
         </button>
       )}
-      {supported && Notification.permission === "denied" && (
+      {!native && supported && Notification.permission === "denied" && (
         <p className="muted">Notifications are blocked in browser settings.</p>
       )}
       <NotificationPreferences />

@@ -7,7 +7,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: '5.0'
-    MARKETING_VERSION: '0.6.1'
+    MARKETING_VERSION: '0.7.0'
     CURRENT_PROJECT_VERSION: '1'
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: 56G4XNC8NZ
@@ -48,7 +48,6 @@ targets:
         UIBackgroundModes: [remote-notification]
         NSAlarmKitUsageDescription: Alarm-style reminders ring at the reminder time.
         NSMicrophoneUsageDescription: The microphone is used to add tasks by voice.
-        NSSpeechRecognitionUsageDescription: Speech is transcribed on this device to add tasks by voice.
     settings:
       base:
         PRODUCT_NAME: Tasks
@@ -84,7 +83,6 @@ targets:
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
         INFOPLIST_KEY_NSMicrophoneUsageDescription: The microphone is used to add tasks by voice.
-        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Speech is transcribed on this device to add tasks by voice.
         # The entitlements are kept by hand in apple/macOS.entitlements, not generated,
         # so scripts/apple-release.sh mac can point this at a copy without Sign in with
         # Apple, which Developer ID apps cannot have.

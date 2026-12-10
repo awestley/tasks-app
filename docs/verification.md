@@ -452,3 +452,102 @@ A first attempt to run Flesh out against the real model on the owner's Mac (curr
 - API: 2 new tests in `api/tests/test_agent.py` (the offered tools and the refusals, tokens from the environment and the file).
 
 Not verified: a real model run of Flesh out or the Stuck modes, which still waits for an API key on the Mac; Notebook through the agent.
+
+## Flesh out and Stuck against the real model, December 9, 2026
+
+First runs with the real model (`claude-opus-5-5`) on the owner's Mac, on `dev` at `bd1cb47` (with PR #68), against a temporary database on port 8011:
+
+- Flesh out on a vague task: done in 16 s with a description, 7 checklist steps and an effort guess. Its first `update_task` failed with a 422 (`checklist.0.title: Field required`, a guessed item shape) and the retry worked.
+- Flesh out with an instruction on a task with one checked checklist item: done in 14 s with 9 steps; the existing item kept its id and checked state.
+- Split, Draft and Time limit on a task due 4 days earlier: done in 11 s, 11 s and 6 s. Split and Draft were accepted; a second accept gave 409.
+- No invented deadlines, refusals, step-limit stops or version conflicts, and the own-task guard never had to refuse a call. 20 model calls in all.
+- With Notebook in `AGENT_MCP_SERVERS` and Notebook answering 401, the run failed in 1 s (`The agent stopped: HTTPStatusError.`) instead of going on without Notebook.
+
+Fixed here:
+- An optional MCP server that refuses the connection, answers 401 or has a bad address is now skipped with a warning. The MCP HTTP client reports those from a background task by cancelling the task waiting on `initialize`, so the old `except Exception` never saw them and the whole run, and Deep think, ended. Each session now opens on its own exit stack, and a failure closes it and raises the real error. Checked against a live server: a refused port, a 401 and a working second server, with only the working ones offered and a clean close.
+- A server that accepts the connection and never answers held the run before the model was called, past the 10 minute limit, which covers only the model loop (found on a second Mac run that stopped it at 100 s). Opening a session and listing its tools now has its own limit, `AGENT_CONNECT_TIMEOUT_SECONDS` (10 s), after which the server is skipped. Checked against a live server that never answers: skipped after 10 s, the other servers worked.
+- A run that went on without a server said nothing about it, so "no related notes" read as if the notes had been searched. The request now tells the model which servers could not be reached, and the run's summary ends with "Could not reach notebook."
+- Accepting a split on an overdue task gave the first step the old, past date. It now gets today in the task's time zone.
+- `update_task`'s description now gives the checklist item shape (`{id, title, completed}`, id left out for a new item).
+- Prompts: no em dashes (one appeared in a description), one short line after `propose` (Split's summary ran to several paragraphs), and one pair of brackets per gap in drafts (a draft nested them).
+- API: 3 new tests in `api/tests/test_agent.py` (a server failing from a background task or never answering is skipped, the summary names unreached servers, this app's own server is still required; an overdue task's first step starts today). The split tests now use a date ahead of the run instead of a fixed one. Full API suite: 414 passed, 1 skipped. OpenAPI snapshot regenerated.
+
+A second real-model run on the Mac at `695889f`, with Notebook configured and answering 401: Flesh out, Split (accepted) and Draft all finished in 8 to 12 s, Notebook was skipped with a warning, the overdue split's first step was due today, the checklist save worked first time, summaries were one sentence, and there were no em dashes or nested brackets.
+
+A third real-model run at `8e246fb`: with Notebook answering 401, Flesh out was done in 12 s; with a local server that never answers, in 27 s including the wait. Both summaries end with "Could not reach notebook." (the model also says so in its own words), and both changed only their own task. Listing tools was then moved inside the same limit.
+
+A separate review of the branch then found and fixed: closing a server that answered initialize and then hung took about 5 minutes (the client's goodbye request and a hung read each wait up to 300 s), so the 10 s limit did not hold; a failed connection is now torn down at once inside its own cancel scope (checked against a local server doing exactly that: skipped in 2 s with a 2 s limit). A cancellation of the run itself that arrived while a connection was failing could be logged as a skipped server and lost; it now propagates (checked). A failure to open this app's own MCP endpoint read as "Stopped after the time limit." with nothing logged; it now says "Could not open the connection to this app's own tools." and is logged. A run with an unreached server and no text from the model now keeps the hard part as its summary.
+
+Not verified: listing tools inside the limit against the real model, and Notebook through the agent, which needs a valid `NOTEBOOK_TOKEN` in `api/.env` on the Mac (Notebook answered 401). Python 3.14 on the Mac and 3.13 here; the hosted image's 3.12 was not tried.
+
+## Same 11 project colors on every platform, December 9, 2026
+
+The Mac and iPhone project editor offered 5 muted colors while the web offered 11. Both now offer the web's 11 (red, orange, yellow, lime, green, teal, sky, blue, purple, magenta, gray), in the same order. On Apple the colors have their own section above Icon and use the icon grid's columns, so each swatch sits over an icon and the colors wrap the way the icons do. A custom color picked on the web still shows first as "Current color". The web swatches are now named for screen readers and on hover.
+
+- Web build and unit tests.
+- macOS and iOS Simulator Debug builds. Against a temporary backend, the Mac editor was shot in light and dark for an orange project with the hammer icon and for a project with a custom color (#8b5a2b), which shows "Current color" first and ringed.
+
+Not verified here: the iPhone editor, which waits for simulator access.
+
+## Ad Hoc install from Safari, December 9, 2026
+
+`scripts/apple-release.sh adhoc` exports the iPhone app Ad Hoc and `scripts/publish_adhoc.py` uploads it with an `itms-services` install page to the app's Space, so a registered iPhone installs from Safari without TestFlight. The page sits under a folder nobody can guess, because the build lists device UDIDs, and always offers the newest build.
+
+- Built v0.6.1 (259) from the tag. The app and its notification extension carry "iOS Team Ad Hoc Provisioning Profile" profiles that list the registered iPhone and Mac. The app keeps Sign in with Apple and `aps-environment` production.
+- The ipa, both manifests and both pages answer 200 over HTTPS with the right content types. The stable page and manifest are `no-cache`. Listing the bucket anonymously answers 403.
+- Ruff check and format on the new script.
+
+Not verified: installing from the page on the iPhone, or push on the installed build.
+
+## Priority and dictated phrases in quick add, December 10, 2026
+
+Quick add now reads priority in words ("Respond to Nelson tomorrow, high priority" sets High and saves "Respond to Nelson"), and the phrases dictation writes: `3 p.m.`, `at 3`, `7 in the morning`, `Monday night`, `in two days`, `in an hour`, `due Friday`, `by tomorrow`, `on the 15th`, `12/15`, `end of week`, `hashtag Work`, `in the Work project`, `with a reminder half an hour before`, and a leading `Remind me to`. Commas and dictation's full stop that went with removed words go too. Spoken priority is read only where the phrase ends, so "Review high priority bugs" and "Mark email as important" keep their words. The server parser (iPhone, Mac, Siri, MCP) and the browser parser follow the same rules; the server's answer now also carries `tokens` (each recognized word with its kind), and the Apple composer uses them to colour priority words as priority and takes the server's tidied title.
+
+- 67 new cases in `api/tests/quick_add_cases.json` (102 in all), run by both `pytest` and `npm run test:unit`. Full API suite: 483 passed, 1 skipped. Web build and unit tests (170).
+- About 300 more phrases, realistic titles and dictated sentences, run through both parsers side by side, including a leap-year date: no differences, no exceptions. A separate review found crashes on look-alike letters (`ſ`, `İ`) in the server parser and a handful of titles that lost words; all fixed and covered by cases. Server matching is now ASCII like the browser's.
+- Web quick add shot on a phone layout (dark) and desktop (light) against a temporary backend: `tomorrow` and `high priority` highlight, the chips show Tomorrow and P2.
+- OpenAPI snapshot regenerated.
+
+Not verified: the Mac and iPhone builds (no Xcode here) and the Apple composer against the new `tokens` field, which is optional so older servers still decode. Bare hours are a guess: `at 1` to `at 6` mean PM, `at 7` to `at 11` AM.
+## Sign-in screen cleanup, December 10, 2026
+
+The iPhone sign-in screen is a full-screen page with the Sign in with Apple button at the bottom and the server behind Change. The Mac keeps a card with the same structure.
+
+- Tasks-iOS (Simulator) and Tasks-macOS (signing disabled) built on marvin-01.
+- Passed on a dedicated iPhone 18 Pro simulator: testLocalWorkspaceSignInAndSignOut, testEndedSessionReturnsToSignInOnActivation, testSignOutAndRemoveSessionWorkAfterSessionEndsWithPushOn, testQuickEntryAndPersistence.
+- iPhone screenshots reviewed in light and dark, signed out and with the server field open, against a local backend offering Apple sign-in.
+
+Not verified: the screen against the hosted server (the test simulator could not resolve its hostname), a real Apple sign-in from this screen, the Mac sign-in window (the Mac build shares the running app's session), and a physical iPhone.
+## No "cancelled" alert on the task screen, December 10, 2026
+
+On iPhone the task screen could show "Something needs your attention: cancelled". The Links section loads a task's links in a SwiftUI `.task`, and SwiftUI cancels that work when the view goes away or the task changes before the request returns. `URLSession` then throws `URLError.cancelled`, whose text is "cancelled", and `Store.report` showed it as an alert. `Store.report` now ignores cancellations (`URLError.cancelled` and `CancellationError`), which covers every `store.perform` and `.task` load, including pull to refresh. Deep think's first load ignores them too, so closing it while it opens does not leave "cancelled" behind.
+
+- Read every place that reports an error on Mac and iPhone; all of `store.perform`, the Links sections and pull to refresh go through `Store.report`.
+
+Not verified: reproducing the alert, which depends on timing, and a UI test for it.
+
+## Date scheduler on iPhone and Mac, December 10, 2026
+
+On iPhone the task view's date popover became a sheet with a 300-point calendar floating in empty space. The task view and quick add now share one scheduler, after Todoist's: a field at the top for a typed date or pattern ("every wed 9am", "next fri", "in 3 days"), quick choices (Today, Tomorrow, This weekend, Next week, No date) with their dates, a weekday row and a scrolling list of months that fills the screen, and Time and Repeat at the foot. On iPhone it is a full-height sheet; on iPad and Mac a popover. Typed text is read with the server's quick add rules (`/api/v1/tasks/parse`, the same rules as the web's typed date), and only text that is all date, time and repeat is taken. "Every Wednesday" is a weekly series starting on the next Wednesday. Repeat names say the day they keep ("Every Wednesday", "Every month on the 16th"), in the scheduler and in the task view's date.
+
+- A separate review of the diff for compile and logic problems; its findings (priority or labels in typed text, a server error shown as "Not a date I know", the month range for far dates, a wrong comment) were fixed.
+- Built Tasks-macOS and Tasks-iOS on the Mac, then drove the iPhone 18 Pro Simulator (iOS 27.2) in light and dark against a temporary backend with a throwaway UI test: the sheet fills the screen and opens at the chosen month (March 2027 for a task due March 12); "every wed 9am" reads "Wed, Dec 16, 9:00 AM" with "Every Wednesday" under it, and Return saves December 16, 09:00, weekly and closes the sheet; picking December 23 closes the sheet and keeps the weekly repeat. The screenshots showed three problems, now fixed: the typed result wrapped over three lines (the repeat now has its own line in place of the full date), the Time popover's wheel was wider than the popover and cut off "Time zone" and "Remove time", with the calendar showing through the popover, and each month's name sat against the weekday row.
+
+Not verified: the Mac popover by eye (only its build), and iPad. Recurrence is still daily, weekly or monthly, so patterns such as "every weekday" or "every 2 weeks" are not read.
+
+## The web app in the iPhone and Mac apps, December 10, 2026
+
+The iPhone, iPad and Mac apps show the server's web app in a web view (`docs/apple-apps.md`), with sign-in, Siri, Spotlight, notifications and alarms kept native. The app hands its session to the web view with a one-time code (`/auth/web-handoff`). Every page notices a new deploy and reloads when nobody is using it, or offers Reload. The web app took the native main window's look in browsers and in the apps: red accent, warm sidebar with colored view icons and a red Add task, Search in the sidebar, quiet top bar with sort and filter in the ... menu, Todoist-style rows with dates colored by nearness and the project at the right, the iPhone's large title, top-right + and ... group and floating tab bar.
+
+Verified on December 10: API tests (418 passed, 1 skipped), including the handoff (single use, expiry, native credentials only, base path) and the APNs `url`; web build, 107 unit tests (new `appUpdate.test.ts`) and 48 Playwright tests; CI builds of both apps; on a Mac, the five iOS UI tests on a dedicated iPhone 18 Pro simulator (web app shows and follows changes, opening a task from outside, ended session returns to sign-in, Siri intents and Spotlight, the reminders schema); Playwright screenshots of the web desktop and phone layouts beside the native screenshots, light and dark.
+
+Not verified: Sign in with Apple and APNs delivery on a device with the shell; notification taps opening places in the page on a device; the Update ready notice after a real deploy; voice capture's microphone permission in the web view; iPad; the task detail, quick add, settings and dialogs screen by screen in the new look.
+
+## Date scheduler and colored priority flags on the web, December 10, 2026
+
+The iPhone and Mac apps are moving to the web app, so the web now has the native date scheduler (PRs 80 and 85) and colored priority flags (PR 77). The task view, quick add, More dates in the date menu and the multi-select bar share one scheduler (`DatePicker` in `web/src/ui.tsx`, with its words and calendar in `web/src/scheduler.ts`). A field at the top takes a typed date or pattern ("every wed 9am", "next fri", "in 3 days"), read with quick add's rules in `parse.ts`, which runs the server's `quick_add_cases.json`, so it answers at once and offline. The result shows as "Wed, Dec 16, 9:00 AM" with "Every Wednesday" under it, and Enter or a tap sets it; only text that is all date, time and repeat is taken. Below it: Today, Tomorrow, This weekend, Next week and No date with their dates and a check on the current one, a weekday row starting on the browser's first day of the week, a scrolling list of months that opens on the chosen month, and Time and Repeat at the foot. Time opens a panel with Set time and Remove time, and the task's time zone when one task is scheduled; Repeat names the day it keeps. A day, a quick choice or a typed date applies and closes; time and repeat keep it open. It is a popover on wider screens and a full-height sheet on a phone. The task view's date names the repeat too. Priority flags now use the priority colors in every menu: Medium had been drawn in the red accent, Urgent and High in the danger and warning colors, and Normal in the text color.
+
+- Web build, 184 unit tests (new `scheduler.test.ts`) and 49 Playwright tests (a new scheduler test in `scheduling.spec.ts`; the flag colors checked in `context-menu.spec.ts`) against a temporary SQLite backend with local sign-in.
+- Playwright screenshots of the scheduler from the task view on desktop and from the task view and quick add on a phone, light and dark, one with the apps' `window.tasksNative` bridge emulated, and of the priority menus on desktop and phone.
+
+Not verified: the scheduler inside the iPhone and Mac apps' web view (only emulated in Chromium), Safari and WebKit, an on-screen keyboard over the sheet, and screen readers.

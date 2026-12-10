@@ -80,7 +80,14 @@ import {
 } from "./routes";
 import { handleShortcut } from "./shortcuts";
 import { Sidebar } from "./Sidebar";
-import { SignIn } from "./SignIn";
+import { NativeSignIn, SignIn } from "./SignIn";
+import { native, nativeSignedOut } from "./native";
+import {
+  applyUpdate,
+  dismissUpdate,
+  subscribeUpdate,
+  updateNotice,
+} from "./appUpdate";
 import {
   dateOptions,
   moveMenu,
@@ -166,7 +173,8 @@ export function App({ companion = false }: { companion?: boolean }) {
         <LoaderCircle className="spin" />
       </div>
     );
-  if (phase === "signed-out") return <SignIn hosted={hosted} />;
+  if (phase === "signed-out")
+    return native ? <NativeSignIn /> : <SignIn hosted={hosted} />;
   return (
     <Workspace
       companion={compact}
@@ -261,6 +269,8 @@ function Workspace({
     readThinkParam(location.search),
   );
   const thinking = useSyncExternalStore(subscribeOpen, openConversations);
+  // A new deploy is ready and reloading now would interrupt (appUpdate.ts).
+  const updateReady = useSyncExternalStore(subscribeUpdate, updateNotice);
   const [finishing, setFinishing] = useState<Set<string>>(new Set());
   const [focusKey, setFocusKey] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -330,10 +340,17 @@ function Workspace({
 
   /* ---------- routes ---------- */
 
+  // The address this page last set itself, so a link opened from outside (a notification, Siri in the
+  // iPhone and Mac apps) can be told apart and leave the phone's Search or Browse screen for the list.
+  const ownHash = useRef("");
   useEffect(() => {
     const follow = () => {
       const route = readRoute();
       if (route.view) setView(route.view);
+      if (route.view && location.hash !== ownHash.current) {
+        setPhoneScreen("list");
+        setSearch("");
+      }
       setOpenId(route.taskId);
     };
     window.addEventListener("hashchange", follow);
@@ -404,7 +421,7 @@ function Workspace({
     clearPicks();
     if (next !== view) {
       setView(next);
-      if (!companion) location.hash = hashFor(next);
+      if (!companion) location.hash = ownHash.current = hashFor(next);
     }
   }
 
@@ -1181,13 +1198,12 @@ function Workspace({
       )}
       <div className="task-groups" ref={listRef} role="list">
         {groups.map((g) => {
-          const isUpcomingDay = view === "upcoming" && !g.overdue && !!g.add;
           if (
             !g.tasks.length &&
-            !isUpcomingDay &&
             !g.heading &&
             g.key !== "main" &&
-            g.key !== "search"
+            g.key !== "search" &&
+            g.key !== "add"
           )
             return null;
           return (
@@ -1211,11 +1227,6 @@ function Workspace({
                 g.title && (
                   <h3 className={g.overdue ? "overdue" : ""}>
                     <span className="group-title">{g.title}</span>
-                    {g.key !== "main" && g.key !== "search" && (
-                      <span className="group-count">
-                        {g.tasks.length || ""}
-                      </span>
-                    )}
                     {g.overdue && (
                       <button
                         onClick={rescheduleOverdue}
@@ -1254,12 +1265,10 @@ function Workspace({
                         phone ? openQuick(g.add) : setInlineAdd(g.key)
                       }
                     >
-                      <Plus size={18} /> Add task
-                      {g.key === "main" && (
-                        <span>
-                          or press <kbd>Q</kbd>
-                        </span>
-                      )}
+                      <span className="add-task-plus">
+                        <Plus size={14} strokeWidth={2.5} />
+                      </span>
+                      Add task
                     </button>
                   )
                 ))}
@@ -1317,7 +1326,9 @@ function Workspace({
     </>
   );
 
-  const bellButton = (
+  // The apps turn reminders on natively, in Settings, so the browser bell
+  // would only show a permission the web view can never get.
+  const bellButton = native ? null : (
     <button
       className={`icon-button bell-button ${permission === "granted" ? "is-on" : ""}`}
       aria-label="Reminders"
@@ -1374,7 +1385,9 @@ function Workspace({
     </div>
   );
 
-  const sidebar = !companion && <Sidebar w={w} status={status} />;
+  const sidebar = !companion && (
+    <Sidebar w={w} status={status} bell={bellButton} />
+  );
 
   const detail = openTask && (
     <TaskDetail
@@ -1451,19 +1464,32 @@ function Workspace({
   const overlays = (
     <>
       {menu && <ContextMenu request={menu} close={() => setMenu(null)} />}
-      {toast && (
+      {toast ? (
         <ToastView
           toast={toast}
           close={() => setToast(null)}
           top={phone && !!quick}
         />
+      ) : (
+        updateReady && (
+          <ToastView
+            toast={{
+              id: 0,
+              text: "Update ready",
+              action: { label: "Reload", run: applyUpdate },
+            }}
+            close={dismissUpdate}
+            top={phone && !!quick}
+          />
+        )
       )}
       {picker && (
         <DatePicker
           anchor={picker.anchor}
-          value={picker.task}
+          value={liveTask(picker.task)}
           close={() => setPicker(null)}
-          change={(next) => patchDue(picker.task, next)}
+          change={(next) => patchDue(liveTask(picker.task), next)}
+          {...pickerZone(picker)}
         />
       )}
       {bell && (
@@ -1569,13 +1595,17 @@ function Workspace({
                 // Already ended on the server, so there is nothing left to revoke there.
                 if (e.status !== 401) throw e;
               });
+              nativeSignedOut();
             }).then(
               () => setSettings(false),
               (e) => setToast({ id: Date.now(), text: e.message, error: true }),
             )
           }
           deleteAccount={() =>
-            S.signOut(() => api("/me", "DELETE")).then(
+            S.signOut(async () => {
+              await api("/me", "DELETE");
+              nativeSignedOut();
+            }).then(
               () => setSettings(false),
               (e) => setToast({ id: Date.now(), text: e.message, error: true }),
             )
@@ -1655,9 +1685,10 @@ function Workspace({
         {picker && (
           <DatePicker
             anchor={picker.anchor}
-            value={picker.task}
+            value={liveTask(picker.task)}
             close={() => setPicker(null)}
-            change={(next) => patchDue(picker.task, next)}
+            change={(next) => patchDue(liveTask(picker.task), next)}
+            {...pickerZone(picker)}
           />
         )}
         {bell && (
@@ -1687,10 +1718,25 @@ function Workspace({
           : null,
     };
   }
+  /** The scheduler stays open for the time and repeat, so it reads the task as it is now. */
+  function liveTask(task: Task) {
+    return allTasks.find((t) => t.id === task.id) ?? task;
+  }
+  /** One task's time zone shows with its time in the scheduler; several tasks keep their own. */
+  function pickerZone(p: { task: Task; many?: Task[] }) {
+    const task = liveTask(p.task);
+    return p.many
+      ? {}
+      : {
+          timeZone: task.time_zone,
+          setTimeZone: (time_zone: string) =>
+            patch(task, { time_zone }, `Time zone set to ${time_zone}`),
+        };
+  }
   function patchDue(task: Task, next: Due) {
     if (picker?.many) {
       patchMany(
-        picker.many,
+        picker.many.map(liveTask),
         (t) => dueChanges(t, next),
         next.due_date
           ? `${taskCount(picker.many.length)} scheduled for ${dueLabel(next.due_date, next.due_time)}`
@@ -1731,14 +1777,25 @@ function Workspace({
       scrollTo({ top: 0 });
     };
     const open = shown.filter((t) => !t.completed).length;
+    const counted = open
+      ? `${open} ${selectedProject && kindOf(selectedProject) === "list" ? "item" : "task"}${open === 1 ? "" : "s"}`
+      : null;
+    // Today names the day, as the iPhone app does: "Tuesday, December 8 · 7 tasks".
     const subtitle =
-      view === "upcoming"
-        ? null
-        : view === "completed"
-          ? `${shown.length} completed`
-          : open
-            ? `${open} ${selectedProject && kindOf(selectedProject) === "list" ? "item" : "task"}${open === 1 ? "" : "s"}`
-            : null;
+      view === "completed"
+        ? `${shown.length} completed`
+        : view === "today"
+          ? [
+              new Date().toLocaleDateString(undefined, {
+                weekday: "long",
+                month: "long",
+                day: "numeric",
+              }),
+              counted,
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : counted;
     const viewButton = (
       <button
         className="icon-button"
@@ -1752,7 +1809,7 @@ function Workspace({
     // resize between the two keeps an open sheet and what was typed in it.
     return (
       <div
-        className={`app-shell is-phone${hosted ? " hosted" : ""}${scrolled ? " is-scrolled" : ""}${toast && !quick ? " has-toast" : ""}${openTask ? " has-detail" : ""}`}
+        className={`app-shell is-phone${hosted ? " hosted" : ""}${scrolled ? " is-scrolled" : ""}${(toast || updateReady) && !quick ? " has-toast" : ""}${openTask ? " has-detail" : ""}`}
       >
         <React.Fragment key="phone">
           <PhonePage
@@ -1762,17 +1819,6 @@ function Workspace({
             subtitle={subtitle}
             viewButton={viewButton}
           />
-          {phoneScreen !== "search" && (
-            <button
-              className="fab"
-              aria-label="Add task"
-              onClick={() =>
-                openQuick(phoneScreen === "browse" ? {} : undefined)
-              }
-            >
-              <Plus size={28} strokeWidth={2.25} />
-            </button>
-          )}
           <TabBar tab={tab} go={goTab} />
           {detail}
         </React.Fragment>

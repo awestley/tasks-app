@@ -3,7 +3,7 @@
   "info": {
     "title": "Tasks API",
     "description": "Private task management. Authenticate with a revocable personal access token or a session.",
-    "version": "0.6.1"
+    "version": "0.7.0"
   },
   "paths": {
     "/auth/config": {
@@ -238,6 +238,98 @@
                 "schema": {}
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/web-handoff": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Start Web Handoff",
+        "description": "A one-time code that signs the app's own web view in. Only the iPhone or Mac app's session can ask for one;\nthe web view then opens GET /auth/web-handoff?code=... within a minute.",
+        "operationId": "start_web_handoff_auth_web_handoff_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/WebHandoff"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Finish Web Handoff",
+        "description": "Redeems a code from POST /auth/web-handoff once: sets a web session cookie and opens the app.",
+        "operationId": "finish_web_handoff_auth_web_handoff_get",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "The code from POST /auth/web-handoff",
+              "default": "",
+              "title": "Code"
+            },
+            "description": "The code from POST /auth/web-handoff"
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -1132,7 +1224,7 @@
           "Agent"
         ],
         "summary": "Accept Proposal",
-        "description": "Apply a Stuck run's proposal, with any fields the user edited. split creates one task per step in the\ntask's project, heading and space; the first step takes the task's date, time, reminder and priority, and the\ntask gives up its date (unless it repeats) so the step takes its place in Today. draft adds the message to the\ndescription under \"Draft:\" and sets the cue. time_limit sets effort_minutes and the cue.",
+        "description": "Apply a Stuck run's proposal, with any fields the user edited. split creates one task per step in the\ntask's project, heading and space; the first step takes the task's date (today if that has passed), time, reminder and priority, and the\ntask gives up its date (unless it repeats) so the step takes its place in Today. draft adds the message to the\ndescription under \"Draft:\" and sets the cue. time_limit sets effort_minutes and the cue.",
         "operationId": "accept_proposal_api_v1_agent_runs__run_id__accept_post",
         "security": [
           {
@@ -6539,6 +6631,13 @@
             },
             "type": "array",
             "title": "Recognized"
+          },
+          "tokens": {
+            "items": {
+              "$ref": "#/components/schemas/ParsedToken"
+            },
+            "type": "array",
+            "title": "Tokens"
           }
         },
         "additionalProperties": false,
@@ -6548,6 +6647,25 @@
           "time_zone"
         ],
         "title": "ParsedTask"
+      },
+      "ParsedToken": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "text"
+        ],
+        "title": "ParsedToken"
       },
       "PlanDraftIn": {
         "properties": {
@@ -9705,6 +9823,21 @@
           "tasks"
         ],
         "title": "VoiceParseOut"
+      },
+      "WebHandoff": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name",
+            "description": "Name of the web session, shown in Sessions",
+            "default": "App"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "WebHandoff"
       }
     },
     "securitySchemes": {

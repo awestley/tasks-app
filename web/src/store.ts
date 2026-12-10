@@ -197,6 +197,8 @@ const subscribe = (fn: () => void) => {
   return () => listeners.delete(fn);
 };
 export const getState = () => state;
+/** Calls fn after every change to the state. Returns a function that stops it. */
+export const watch = subscribe;
 export function useStore<T>(select: (s: State) => T): T {
   return useSyncExternalStore(subscribe, () => select(state));
 }
@@ -224,6 +226,14 @@ function saveQueue() {
       problem:
         "Browser storage is full. Keep this page open until your changes sync.",
     });
+}
+/**
+ * Before the page reloads: every queued change is saved with the outbox, which enqueue already does as
+ * each change is made. Tries again if storage was full. False while changes exist only in this page.
+ */
+export function persistOutbox(): boolean {
+  if (unsaved && queue.length) saveQueue();
+  return !unsaved || !queue.length;
 }
 const nowIso = () => new Date().toISOString().replace("Z", "");
 
