@@ -57,8 +57,10 @@ struct TaskComposerView: View {
     /// Where the words the server picked out are in the name, and what each one set.
     var tokens: [NameToken] {
         guard !keepText, let parsed, !parsed.recognized.isEmpty else { return [] }
+        let words = parsed.tokens?.map { ($0.text, NameToken.Kind(kind: $0.kind, word: $0.text)) }
+            ?? parsed.recognized.map { ($0, NameToken.Kind($0)) }
         var found: [NameToken] = []
-        for word in parsed.recognized {
+        for (word, kind) in words {
             var start = title.startIndex
             var match: Range<String.Index>?
             while let range = title.range(of: word, options: .caseInsensitive, range: start..<title.endIndex) {
@@ -66,7 +68,7 @@ struct TaskComposerView: View {
                 start = range.upperBound
             }
             guard let match else { return [] }
-            found.append(NameToken(range: match, kind: NameToken.Kind(word)))
+            found.append(NameToken(range: match, kind: kind))
         }
         return found.sorted { $0.range.lowerBound < $1.range.lowerBound }
     }
@@ -74,6 +76,8 @@ struct TaskComposerView: View {
     var savedTitle: String {
         let spans = tokens
         guard !spans.isEmpty else { return trimmedTitle }
+        // The server's title also drops the commas and full stop that went with the words.
+        if let parsed, parsedInput == title, !parsed.title.isEmpty { return parsed.title }
         var text = "", at = title.startIndex
         for token in spans {
             text += title[at..<token.range.lowerBound] + " "
@@ -538,6 +542,16 @@ struct NameToken {
             else if lower.hasPrefix("!") || lower.hasPrefix("remind") { self = .reminder }
             else if lower.count == 2, lower.hasPrefix("p"), let level = Int(lower.dropFirst()), (1...4).contains(level) { self = .priority }
             else { self = .date }
+        }
+        init(kind: String, word: String) {
+            switch kind {
+            case "priority": self = .priority
+            case "label": self = .label
+            case "project": self = .project
+            case "reminder": self = .reminder
+            case "date", "time", "recurrence": self = .date
+            default: self = Kind(word)
+            }
         }
     }
     let range: Range<String.Index>

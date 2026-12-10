@@ -344,7 +344,11 @@ struct ParsedTask: Decodable {
     let labels: [String]
     let project_id: String?
     let recognized: [String]
+    /// The recognized words with what each set (date, time, recurrence, priority, project, label,
+    /// reminder). Older servers send only `recognized`.
+    let tokens: [ParsedToken]?
 }
+struct ParsedToken: Decodable { let kind: String; let text: String }
 struct AgentAvailability: Codable { var available: Bool; var servers: [String] }
 struct AgentAction: Codable, Hashable { var server: String; var tool: String; var ok: Bool }
 /// One request to the server's agent to work on a task.
