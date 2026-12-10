@@ -4,6 +4,7 @@ import asyncio
 import json
 import time
 from contextlib import asynccontextmanager
+from datetime import date, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -183,6 +184,16 @@ def test_agent_credentials_cannot_manage_credentials(workspace):
     assert all(item["kind"] != "agent" for item in client.get("/api/v1/sessions").json())
 
 
+def test_the_summary_names_servers_that_could_not_be_reached(harness, monkeypatch):
+    servers = [{"name": "notebook", "url": "https://n.test/mcp"}, {"name": "calendar", "url": "https://c.test/mcp"}]
+    monkeypatch.setattr(settings, "agent_mcp_servers", json.dumps(servers))
+    task = make(harness.client)
+    run = wait(harness.client, harness.client.post(f"/api/v1/tasks/{task['id']}/agent-runs", json={}).json()["id"])
+    assert run["status"] == "done"
+    assert run["summary"].endswith("\nCould not reach calendar.")
+    assert "Could not be reached: calendar." in harness.state.request["messages"][0]["content"]
+
+
 def test_server_list_is_validated(monkeypatch):
     monkeypatch.setattr(settings, "agent_mcp_servers", '[{"name": "notebook", "url": "https://n.test/mcp"}]')
     assert [s.name for s in agent.configured_servers()] == ["notebook"]
@@ -237,6 +248,63 @@ def test_server_tokens_come_from_the_environment_or_the_env_file(tmp_path, monke
     assert agent.server_token("NOTEBOOK_TOKEN") == ""
 
 
+def test_an_unreachable_optional_server_is_skipped(monkeypatch):
+    """The MCP HTTP client reports a refused connection or a 401 from a background task, by cancelling the task
+    waiting on initialize. That must skip the server, not end the run."""
+    import anyio
+
+    @asynccontextmanager
+    async def client(url, headers=None):
+        async with anyio.create_task_group() as group:
+            if "down" in url:
+
+                async def fail():
+                    raise ConnectionError("401 Unauthorized")
+
+                group.start_soon(fail)
+            yield url, None, None
+
+    class Session:
+        def __init__(self, read, write):
+            self.url = read
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+        async def initialize(self):
+            await anyio.sleep(60 if "down" in self.url or "hangs" in self.url else 0)
+
+        async def list_tools(self):
+            await anyio.sleep(60 if "lists-slowly" in self.url else 0)
+            return ListToolsResult(tools=[])
+
+    monkeypatch.setattr(agent, "streamablehttp_client", client)
+    monkeypatch.setattr(agent, "ClientSession", Session)
+    servers = [
+        {"name": "notebook", "url": "https://down.test/mcp"},
+        {"name": "slow", "url": "https://hangs.test/mcp"},
+        {"name": "lists", "url": "https://lists-slowly.test/mcp"},
+        {"name": "other", "url": "https://up.test/mcp"},
+    ]
+    monkeypatch.setattr(settings, "agent_mcp_servers", json.dumps(servers))
+    monkeypatch.setattr(settings, "agent_connect_timeout_seconds", 0.05)
+
+    async def opened():
+        async with agent.open_sessions("token") as sessions:
+            return [(name, session.url) for name, session in sessions]
+
+    assert asyncio.run(opened()) == [("tasks", settings.agent_tasks_url + "/mcp/"), ("other", "https://up.test/mcp")]
+    # This app's own server is required.
+    monkeypatch.setattr(settings, "agent_tasks_url", "https://down.test")
+    with pytest.raises(agent.OwnServerUnavailable) as failure:
+        asyncio.run(opened())
+    assert isinstance(agent.root_cause(failure.value.__cause__), ConnectionError)
+    assert agent.explain(failure.value).startswith("Could not open the connection to this app's own tools.")
+
+
 # The Stuck action: read-only runs that end with a proposal the user accepts, edits or rejects.
 
 
@@ -250,8 +318,12 @@ def stuck_run(harness, task, mode, proposal, instruction=""):
     return wait(harness.client, started.json()["id"])
 
 
+# A date still ahead, in every time zone, whenever the tests run.
+SOON = (date.today() + timedelta(days=10)).isoformat()
+
+
 def dated(client, **fields):
-    body = {"title": "Send the NDA to Acme", "due_date": "2026-12-08", "due_time": "09:00", "priority": 2}
+    body = {"title": "Send the NDA to Acme", "due_date": SOON, "due_time": "09:00", "priority": 2}
     return client.post("/api/v1/tasks", json={**body, **fields}).json()
 
 
@@ -289,7 +361,7 @@ def test_accepting_a_split_puts_the_first_step_in_the_tasks_place(harness):
     assert body["run"]["proposal_status"] == "accepted"
     first, second = body["created"]
     assert first["title"] == "Find the signed NDA template" and first["effort_minutes"] == 5
-    assert (first["due_date"], first["due_time"], first["priority"]) == ("2026-12-08", "09:00", 2)
+    assert (first["due_date"], first["due_time"], first["priority"]) == (SOON, "09:00", 2)
     assert first["cue"] == SPLIT["cue"] and second["cue"] is None
     assert second["due_date"] is None
     assert all(item["project_id"] == project["id"] and item["space"] == "work" for item in body["created"])
@@ -300,6 +372,20 @@ def test_accepting_a_split_puts_the_first_step_in_the_tasks_place(harness):
     assert harness.client.post(f"/api/v1/agent-runs/{run['id']}/reject").status_code == 409
 
 
+def test_an_overdue_tasks_first_step_starts_today(harness):
+    task = dated(harness.client, due_date=(date.today() - timedelta(days=4)).isoformat(), time_zone="UTC")
+    run = stuck_run(harness, task, "split", SPLIT)
+    first, second = harness.client.post(f"/api/v1/agent-runs/{run['id']}/accept").json()["created"]
+    assert first["due_date"] == agent_today("UTC") and first["due_time"] == "09:00"
+    assert second["due_date"] is None
+
+
+def agent_today(zone):
+    from tasks.contract import local_today
+
+    return local_today(zone).isoformat()
+
+
 def test_accepting_with_edits_and_a_draft(harness):
     task = dated(harness.client, description="Mom asked about Sunday.")
     proposal = {"hard_part": "An awkward call", "draft": "Hi Mom, Sunday works. [time?]", "cue": "After dinner, I call"}
@@ -308,7 +394,7 @@ def test_accepting_with_edits_and_a_draft(harness):
     body = harness.client.post(f"/api/v1/agent-runs/{run['id']}/accept", json=edited).json()
     assert body["task"]["description"] == "Mom asked about Sunday.\n\nDraft:\nHi Mom, Sunday at 2 works."
     assert body["task"]["cue"] == "After dinner, I call" and body["task"]["effort_minutes"] == 3
-    assert body["task"]["due_date"] == "2026-12-08" and body["created"] == []
+    assert body["task"]["due_date"] == SOON and body["created"] == []
     assert body["run"]["proposal"]["draft"] == "Hi Mom, Sunday at 2 works."
 
 

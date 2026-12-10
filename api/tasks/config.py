@@ -57,6 +57,8 @@ class Settings(BaseSettings):
     agent_model: str = "claude-opus-5-5"
     agent_max_iterations: int = 25
     agent_timeout_seconds: int = 600
+    # How long an MCP server may take to open a session before the agent goes on without it.
+    agent_connect_timeout_seconds: float = 10
     # This server's own address as the agent reaches its MCP endpoint, usually the loopback the API listens on.
     agent_tasks_url: str = "http://127.0.0.1:8000"
     # JSON list of other MCP servers the agent may use: [{"name": "notebook", "url": "https://…/mcp", "token_env": "NOTEBOOK_TOKEN"}].
