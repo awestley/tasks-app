@@ -21,6 +21,7 @@
 		4E192C9B41B3A7A3A0FFB9B2 /* SignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA48CDD55E1E9EBFE38E6312 /* SignIn.swift */; };
 		52A6670DEB871C8CBECC03C2 /* Clean.swift in Sources */ = {isa = PBXBuildFile; fileRef = 488436070E5C35F1214EF487 /* Clean.swift */; };
 		54D963A0B9C67870C9CD5EF2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 11BCC0DD7B6F0C999130CD79 /* Assets.xcassets */; };
+		5F81205C90DF36E4CED2B90C /* MacShellTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E8289D96F0490C14A19A33E /* MacShellTests.swift */; };
 		619943B1F9E5C4BBDE38795B /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A033482BFB9F834DBC142E3 /* Models.swift */; };
 		66AD909C47B35F09031CAA82 /* TaskEntity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 026AB11AA908686F0B19DB00 /* TaskEntity.swift */; };
 		6DB7071B7A189B0962D8B0D6 /* Clean.swift in Sources */ = {isa = PBXBuildFile; fileRef = 488436070E5C35F1214EF487 /* Clean.swift */; };
@@ -57,6 +58,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 30DEA03968A9AF843F7411A0;
 			remoteInfo = "Tasks-NotificationService-macOS";
+		};
+		1CC861EF8C1F499E5EF44093 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = C7AD7977CB0B44A1B09932EE /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 6BD5953842FA4E5A59A7468B;
+			remoteInfo = "Tasks-macOS";
 		};
 		95BA2E54E38378BB174C923B /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -104,6 +112,7 @@
 		11BCC0DD7B6F0C999130CD79 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		34132EF9F713BA6E3CC716CF /* Tasks-NotificationService-macOS.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "Tasks-NotificationService-macOS.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
 		3CC7647A70EFAA98AA2C81F5 /* Tasks-iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "Tasks-iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		3E8289D96F0490C14A19A33E /* MacShellTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacShellTests.swift; sourceTree = "<group>"; };
 		46131F91E1164552AF480C5B /* Intents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Intents.swift; sourceTree = "<group>"; };
 		488436070E5C35F1214EF487 /* Clean.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Clean.swift; sourceTree = "<group>"; };
 		5A033482BFB9F834DBC142E3 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
@@ -115,6 +124,7 @@
 		8771DD3D91EAEBD9B4C0D6F1 /* TasksApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TasksApp.swift; sourceTree = "<group>"; };
 		87CB6E142C1A3ED4906E0B00 /* Tasks-macOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Tasks-macOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		8931CE56D48D2D5BF8132AC8 /* Store.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Store.swift; sourceTree = "<group>"; };
+		8D5CA2FDDEB391DDB2D30911 /* Tasks-macOS-UITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "Tasks-macOS-UITests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		9343962779344BF43B9F67EA /* Spotlight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Spotlight.swift; sourceTree = "<group>"; };
 		9D779A662E1019558C5E7C59 /* WorkspaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceTests.swift; sourceTree = "<group>"; };
 		AE8B2DD7BFC0A8857E18D1A4 /* ReminderIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderIntents.swift; sourceTree = "<group>"; };
@@ -149,6 +159,14 @@
 			path = Tasks;
 			sourceTree = "<group>";
 		};
+		6144F9281D3778E4E80F140A /* TasksMacUITests */ = {
+			isa = PBXGroup;
+			children = (
+				3E8289D96F0490C14A19A33E /* MacShellTests.swift */,
+			);
+			path = TasksMacUITests;
+			sourceTree = "<group>";
+		};
 		657507B36D803C54D9B4D5B8 /* TasksUITests */ = {
 			isa = PBXGroup;
 			children = (
@@ -163,6 +181,7 @@
 			children = (
 				5B5F1A02888AAE357AAD21A7 /* Tasks-iOS-UITests.xctest */,
 				3CC7647A70EFAA98AA2C81F5 /* Tasks-iOS.app */,
+				8D5CA2FDDEB391DDB2D30911 /* Tasks-macOS-UITests.xctest */,
 				87CB6E142C1A3ED4906E0B00 /* Tasks-macOS.app */,
 				B9201041E212F99517022A59 /* Tasks-NotificationService-iOS.appex */,
 				34132EF9F713BA6E3CC716CF /* Tasks-NotificationService-macOS.appex */,
@@ -193,6 +212,7 @@
 				B28F5D0DBA0DB5148BBDB243 /* app-icon */,
 				BCF7738914173565FBEF5541 /* NotificationService */,
 				230222AACFAFD8CA311B15BE /* Tasks */,
+				6144F9281D3778E4E80F140A /* TasksMacUITests */,
 				657507B36D803C54D9B4D5B8 /* TasksUITests */,
 				AC979F851B26143A83CFB333 /* Products */,
 			);
@@ -251,6 +271,24 @@
 			);
 			productName = "Tasks-iOS-UITests";
 			productReference = 5B5F1A02888AAE357AAD21A7 /* Tasks-iOS-UITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		5864955D151B5BC48E192367 /* Tasks-macOS-UITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D5D4FC4382A2AD0F3AE63495 /* Build configuration list for PBXNativeTarget "Tasks-macOS-UITests" */;
+			buildPhases = (
+				F76EA670CA63841E8E9AAC52 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				91897B83C7631A82EBA65358 /* PBXTargetDependency */,
+			);
+			name = "Tasks-macOS-UITests";
+			packageProductDependencies = (
+			);
+			productName = "Tasks-macOS-UITests";
+			productReference = 8D5CA2FDDEB391DDB2D30911 /* Tasks-macOS-UITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
 		6BD5953842FA4E5A59A7468B /* Tasks-macOS */ = {
@@ -317,6 +355,11 @@
 						ProvisioningStyle = Automatic;
 						TestTargetID = D18CC6442EFBEA5E4ACB4086;
 					};
+					5864955D151B5BC48E192367 = {
+						DevelopmentTeam = 56G4XNC8NZ;
+						ProvisioningStyle = Automatic;
+						TestTargetID = 6BD5953842FA4E5A59A7468B;
+					};
 					6BD5953842FA4E5A59A7468B = {
 						DevelopmentTeam = 56G4XNC8NZ;
 						ProvisioningStyle = Automatic;
@@ -346,6 +389,7 @@
 				1449CE9FB9AD15DCA6CB17AC /* Tasks-NotificationService-iOS */,
 				30DEA03968A9AF843F7411A0 /* Tasks-NotificationService-macOS */,
 				56B04D2A7DAD10D53160796F /* Tasks-iOS-UITests */,
+				5864955D151B5BC48E192367 /* Tasks-macOS-UITests */,
 			);
 		};
 /* End PBXProject section */
@@ -483,6 +527,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		F76EA670CA63841E8E9AAC52 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5F81205C90DF36E4CED2B90C /* MacShellTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -495,6 +547,11 @@
 			isa = PBXTargetDependency;
 			target = D18CC6442EFBEA5E4ACB4086 /* Tasks-iOS */;
 			targetProxy = 95BA2E54E38378BB174C923B /* PBXContainerItemProxy */;
+		};
+		91897B83C7631A82EBA65358 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 6BD5953842FA4E5A59A7468B /* Tasks-macOS */;
+			targetProxy = 1CC861EF8C1F499E5EF44093 /* PBXContainerItemProxy */;
 		};
 		945D24B059FA43E0084AEF0A /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
@@ -524,6 +581,22 @@
 				PRODUCT_NAME = Tasks;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		5560F98EA812A29E664794A3 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.westley.tasks.macos.uitests;
+				SDKROOT = macosx;
+				TEST_TARGET_NAME = "Tasks-macOS";
 			};
 			name = Debug;
 		};
@@ -806,6 +879,22 @@
 			};
 			name = Release;
 		};
+		D95CABAFA8EB3A1B33653A86 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.westley.tasks.macos.uitests;
+				SDKROOT = macosx;
+				TEST_TARGET_NAME = "Tasks-macOS";
+			};
+			name = Release;
+		};
 		E356656635A53EA95E6C238C /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -882,6 +971,15 @@
 			buildConfigurations = (
 				BE213BE5EBC9F8964215C2A7 /* Debug */,
 				A80E1998CF02359F6EF7013E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		D5D4FC4382A2AD0F3AE63495 /* Build configuration list for PBXNativeTarget "Tasks-macOS-UITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5560F98EA812A29E664794A3 /* Debug */,
+				D95CABAFA8EB3A1B33653A86 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
