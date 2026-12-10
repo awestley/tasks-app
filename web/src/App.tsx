@@ -111,7 +111,7 @@ import {
   ShortcutsDialog,
 } from "./dialogs";
 import { autoReminder, scheduleReminders, usePermission } from "./reminders";
-import { superseded } from "./headings";
+import { inAllTasks, listIdsOf, superseded } from "./headings";
 import * as S from "./store";
 import {
   holdKeyboard,
@@ -428,6 +428,7 @@ function Workspace({
   /* ---------- derived lists ---------- */
 
   const active = useMemo(() => tasks.filter((t) => !t.completed), [tasks]);
+  const listIds = useMemo(() => listIdsOf(projects), [projects]);
   const labels = useMemo(
     () => Array.from(new Set(tasks.flatMap((t) => t.labels))).sort(),
     [tasks],
@@ -1094,7 +1095,7 @@ function Workspace({
     ).length,
     inbox: active.filter((t) => !t.project_id).length,
     upcoming: active.filter((t) => t.due_date && t.due_date > today).length,
-    all: active.length,
+    all: active.filter((t) => inAllTasks(t, listIds)).length,
     completed: tasks.length - active.length,
   };
 

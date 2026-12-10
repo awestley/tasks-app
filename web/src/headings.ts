@@ -1,9 +1,17 @@
 // Headings and list progress, kept free of React so the rules can be tested on their own.
-import type { Heading, Task } from "./api";
+import type { Heading, Project, Task } from "./api";
 
 /** A checked recurring item whose next occurrence exists: lists show only the next one. */
 export const superseded = (t: Pick<Task, "completed" | "successor_id">) =>
   t.completed && !!t.successor_id;
+
+/** Ids of the lists among these projects. A list's items are not tasks, so All tasks leaves them out. */
+export const listIdsOf = (projects: Pick<Project, "id" | "kind">[]) =>
+  new Set(projects.filter((p) => p.kind === "list").map((p) => p.id));
+
+/** Whether All tasks shows this task: every task, but no list items. */
+export const inAllTasks = (t: Pick<Task, "project_id">, listIds: Set<string>) =>
+  !t.project_id || !listIds.has(t.project_id);
 
 /** Done and total items in a project or list, for its pie. */
 export function progressOf(
