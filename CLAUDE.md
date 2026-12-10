@@ -8,7 +8,7 @@ New to this repo? Read [docs/handoff.md](docs/handoff.md) first: what the projec
 
 - The repository is public. Never commit secrets, tokens, personal task data or personal details. Never read or print `.env` files or `~/.todoist_token`.
 - Run `git fetch` before starting work and branch from current `origin/dev`, not local `dev`, which is often stale.
-- Commit and push only when asked. New work goes on a new `claude/<topic>` branch with a PR into `dev`. No attribution or co-author lines in commits or PRs. Commit subjects are plain imperative sentences about the effect.
+- Commit and push only when asked. New work goes on a new `claude/<topic>` branch with a PR into `dev`. Name the branch for the change in a few lowercase hyphenated words, such as `claude/descriptive-branch-names` or `claude/mac-web-sign-in`. Never push generated or session names such as `claude/project-thread-l0f90q`; if the environment assigns one, create a descriptive branch instead and push that. No attribution or co-author lines in commits or PRs. Commit subjects are plain imperative sentences about the effect.
 - Other Claude sessions and Cursor share the main checkout and may leave uncommitted changes. Do not stash, reset, restore or commit changes you did not make. Use a worktree under `.claude/worktrees/` for separate work, and never run a bare `git stash` in a worktree.
 - `api/tasks.db` is the owner's real workspace. Back it up to `api/.backups/` before anything that migrates it. Test against a temporary `DATABASE_URL`.
 - Port 8000 is the owner's running backend. Use another port for test servers (`--port`, `TASKS_API_PORT`, `TASKS_TEST_PORT`).
