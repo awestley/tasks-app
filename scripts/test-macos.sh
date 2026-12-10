@@ -9,8 +9,15 @@ cd "$(dirname "$0")/.."
 port="${TASKS_TEST_PORT:-8002}"
 test_directory="$(mktemp -d /tmp/tasks-macos-test.XXXXXX)"
 backend_pid=""
+# The app keeps its session for the test backend in the login keychain. Each ad hoc build has a new signature, so
+# macOS would ask before letting the next build read the session the last one saved, and the prompt stops the app
+# from launching. Only the test backend's entry is removed.
+forget_test_session() {
+  security delete-generic-password -s Tasks -a "http://127.0.0.1:$port" >/dev/null 2>&1 || true
+}
 cleanup() {
   if [ -n "$backend_pid" ]; then
+    forget_test_session
     kill "$backend_pid" 2>/dev/null || true
     wait "$backend_pid" 2>/dev/null || true
   fi
@@ -37,6 +44,7 @@ for attempt in {1..30}; do
 done
 curl --silent --fail "http://127.0.0.1:$port/health" >/dev/null
 xcodegen generate --spec apple/project.yml
+forget_test_session
 # Signed to run locally: Sign in with Apple and push need a provisioning profile, and the tests use neither.
 # Ad hoc signatures have no team, so the hardened runtime's library validation would stop the test runner from
 # loading the test bundle ("different Team IDs"); the tests run without it.
