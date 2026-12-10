@@ -1326,7 +1326,9 @@ function Workspace({
     </>
   );
 
-  const bellButton = (
+  // The apps turn reminders on natively, in Settings, so the browser bell
+  // would only show a permission the web view can never get.
+  const bellButton = native ? null : (
     <button
       className={`icon-button bell-button ${permission === "granted" ? "is-on" : ""}`}
       aria-label="Reminders"
