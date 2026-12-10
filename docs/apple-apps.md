@@ -53,7 +53,7 @@ The hosted server deploys from `main`, so a web change reaches the apps when it 
 
 ## Limits
 
-- Opening the app with no network shows "Can't reach" and the server's name, with Retry and Sign out. It, which retries every 5 seconds and when the network returns. The web view does not keep an offline copy of the page on iPhone, because WebKit runs service workers in apps only for App-Bound Domains, which would fix the server's address in the app.
+- Opening the app with no network shows "Can't reach" and the server's name, with Retry and Sign out, and tries again every 5 seconds and when the network returns. The web view does not keep an offline copy of the page on iPhone, because WebKit runs service workers in apps only for App-Bound Domains, which would fix the server's address in the app.
 - Siri's "this task" for the task on screen is gone: a web page cannot annotate what it shows for Siri. Siri finds tasks by name through Spotlight as before.
 - The space Siri adds tasks to is the one last chosen in the app before this change; the web app's space switch does not tell the app.
 - Handoff between devices is gone with the native task view.
