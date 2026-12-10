@@ -80,13 +80,19 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(server.exists, app.debugDescription)
         replace(server, with: base)
         // A server the card already checked keeps its options. Any other server waits for Continue.
-        if app.buttons["Continue"].waitForExistence(timeout: 1) { app.buttons["Continue"].tap() }
+        if app.buttons["Continue"].waitForExistence(timeout: 1) { continueButton(app)?.tap() }
         // The test backend has no Apple credentials, so it offers only the local workspace, as the web does.
         let local = app.buttons["Open local workspace"]
         XCTAssertTrue(local.waitForExistence(timeout: 8), app.debugDescription)
         local.tap()
         XCTAssertTrue(tabBar(app).waitForExistence(timeout: 20), app.debugDescription)
         return app
+    }
+    /// The card's Continue button. While the server field has focus, the keyboard's return key reads Continue too.
+    @MainActor func continueButton(_ app: XCUIApplication) -> XCUIElement? {
+        let keyboard = app.keyboards.firstMatch
+        let keys = keyboard.exists ? keyboard.frame : .null
+        return app.buttons.matching(identifier: "Continue").allElementsBoundByIndex.first { !keys.intersects($0.frame) }
     }
     /// The web app's tab bar, drawn by the page. WebKit adds the role to its label: "Views, navigation".
     @MainActor func tabBar(_ app: XCUIApplication) -> XCUIElement {
