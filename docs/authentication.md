@@ -77,6 +77,15 @@ Mac app                                Server
 
 Something that sees the callback address, such as another app registered for the same scheme, gets only the code, which is useless without the secret that never leaves the app. A wrong secret does not use up the code.
 
+The apps' web view. The iPhone and Mac apps show the web app, which needs a cookie session of its own. The app hands its `native` session over with a one-time code, so the bearer token never enters the page or an address:
+
+```
+App:      POST /auth/web-handoff {name}   Bearer, native credential only ─► code (one use, 60 seconds)
+Web view: GET  /auth/web-handoff?code=C                                  ─► new web session cookie, 303 to /
+```
+
+A refused or expired code redirects to `/?auth_error=1` and sets nothing. See [The iPhone and Mac apps](apple-apps.md).
+
 Local workspace:
 
 ```
