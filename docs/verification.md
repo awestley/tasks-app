@@ -508,3 +508,10 @@ The iPhone sign-in screen is a full-screen page with the Sign in with Apple butt
 - iPhone screenshots reviewed in light and dark, signed out and with the server field open, against a local backend offering Apple sign-in.
 
 Not verified: the screen against the hosted server (the test simulator could not resolve its hostname), a real Apple sign-in from this screen, the Mac sign-in window (the Mac build shares the running app's session), and a physical iPhone.
+## No "cancelled" alert on the task screen, December 10, 2026
+
+On iPhone the task screen could show "Something needs your attention: cancelled". The Links section loads a task's links in a SwiftUI `.task`, and SwiftUI cancels that work when the view goes away or the task changes before the request returns. `URLSession` then throws `URLError.cancelled`, whose text is "cancelled", and `Store.report` showed it as an alert. `Store.report` now ignores cancellations (`URLError.cancelled` and `CancellationError`), which covers every `store.perform` and `.task` load, including pull to refresh. Deep think's first load ignores them too, so closing it while it opens does not leave "cancelled" behind.
+
+- Read every place that reports an error on Mac and iPhone; all of `store.perform`, the Links sections and pull to refresh go through `Store.report`.
+
+Not verified: reproducing the alert, which depends on timing, and a UI test for it.
