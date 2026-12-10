@@ -5,7 +5,7 @@ description: Cut a Tasks release (version bump, dev to main PR, tag, GitHub rele
 
 # Release
 
-Confirm with the owner before pushing, merging, tagging or deleting anything.
+A request to release covers pushing, merging and tagging; do not ask again. Confirm with the owner before deleting anything.
 
 1. **Collect everything.** `git fetch --prune`. Check the main checkout, every worktree (`git worktree list`) and local branches for commits or changes missing from `origin/dev` (`git cherry origin/dev <branch>`). Ask whether to bring any in first.
 2. **Bump the version** on a `claude/release-X.Y.Z` branch off `origin/dev`. The version appears in `api/pyproject.toml`, `api/tasks/main.py`, `apple/project.yml`, `web/package.json` and `docs/openapi.json` (regenerate it with `api/.venv/bin/python scripts/export_openapi.py`). Run the checks in `CLAUDE.md`. PR into `dev`.

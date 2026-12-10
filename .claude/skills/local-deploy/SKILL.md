@@ -1,11 +1,11 @@
 ---
 name: local-deploy
-description: Deploy Tasks on the owner's Mac, which is the only deployment today. Use when asked to "deploy", "deploy locally", "run the latest", "build so I can test", or to put a merged change into the running backend, Mac app and iPhone simulator.
+description: Deploy Tasks on the owner's Mac, the usual meaning of "deploy". The hosted server deploys from `main` on its own (`docs/deployment.md`). Use when asked to "deploy", "deploy locally", "run the latest", "build so I can test", or to put a merged change into the running backend, Mac app and iPhone simulator.
 ---
 
 # Deploy locally
 
-There is no cloud deployment yet. Deploying means updating three things on this Mac from the main checkout.
+This skill covers the local setup only; the hosted server updates when a release merges into `main`. Deploying locally means updating three things on this Mac from the main checkout.
 
 1. **Get the code.** `git fetch`. Deploy what is on `origin/dev` (or the branch the owner names). The main checkout is shared with other sessions and Cursor: if it has uncommitted changes you did not make, stop and ask rather than switching branches over them. Compare with `git cherry` and other worktrees so nothing unmerged is lost.
 2. **Back up the data.** Copy `api/tasks.db` to `api/.backups/tasks-<timestamp>.db`. Startup runs migrations on it.
