@@ -12,6 +12,29 @@ import "./phone.css";
 import { applyTheme } from "./appearance";
 import { PcProvider } from "@awestley/pc-runtime/react";
 import { App } from "./App";
+import * as S from "./store";
+import { startAppUpdate } from "./appUpdate";
+import { CHANGED_EVERY_MS, native, tell, throttle } from "./native";
+
+// Before anything renders, while the document still lists only the build's own files.
+startAppUpdate({
+  beforeReload: async () => {
+    if (S.persistOutbox()) return true;
+    await S.settled();
+    return S.persistOutbox();
+  },
+});
+if (native) {
+  // The app refreshes Spotlight, the badge and alarms from the server when tasks change.
+  const changed = throttle(() => tell("changed"), CHANGED_EVERY_MS);
+  let seen = S.getState();
+  S.watch(() => {
+    const next = S.getState();
+    if (next.tasks === seen.tasks && next.projects === seen.projects) return;
+    seen = next;
+    if (next.user) changed();
+  });
+}
 
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

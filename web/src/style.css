@@ -4483,3 +4483,30 @@ input.switch:focus-visible {
   line-height: 1;
   font-weight: 500;
 }
+
+/* Inside the iPhone and Mac apps (native.ts). The Mac title bar or the iPad status bar covers the top
+   --native-top of the window, so both desktop columns keep their background up to the window's edge
+   and start their content below it. The phone layout reads it as its top safe area. */
+.native-app {
+  --pc-safe-top: var(--native-top, 0px);
+}
+.native-app .app-shell:not(.is-phone) .sidebar {
+  padding-top: calc(14px + var(--native-top, 0px));
+}
+.native-app .app-shell:not(.is-phone) .topbar {
+  height: calc(var(--toolbar-height) + var(--native-top, 0px));
+  padding-top: var(--native-top, 0px);
+}
+.native-app .app-shell:not(.is-phone) .detail.is-overlay {
+  padding-top: var(--native-top, 0px);
+}
+.native-app .app-shell:not(.is-phone) .detail:not(.is-overlay, .is-modal) {
+  top: calc(var(--toolbar-height) + var(--native-top, 0px));
+  height: calc(100vh - var(--toolbar-height) - var(--native-top, 0px));
+}
+.native-app .loading {
+  padding-top: var(--native-top, 0px);
+}
+.native-app .auth-screen {
+  padding-top: calc(24px + var(--native-top, 0px));
+}

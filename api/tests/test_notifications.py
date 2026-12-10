@@ -11,7 +11,7 @@ from test_push import DUE, create_due, push_config, register_apns, simulation  #
 
 from tasks.db import ReminderDelivery, Task, now
 from tasks.notify import Message, timing
-from tasks.push import web_payload
+from tasks.push import apns_payload, web_payload
 from tasks.reminders import tick
 
 # DUE is the reminder time: 15 minutes before 15:00 in New York.
@@ -319,6 +319,14 @@ def test_sync_survives_deleting_the_task(workspace, pushes):
     assert client.delete("/api/v1/tasks/" + task["id"] + "?version=1").status_code == 204
     tick(sessions, now() + timedelta(seconds=1))
     assert [status for *_, status in deliveries(sessions, "sync")] == ["sent", "sent"]
+
+
+def test_apns_payload_opens_the_same_place_as_web():
+    message = Message(kind="checkin", title="Check in", body="Plan today", url="/?deepthink=checkin")
+    _, body = apns_payload(message)
+    assert body["url"] == "/?deepthink=checkin" == web_payload(message, "d")["url"]
+    assert "url" not in apns_payload(Message(kind="summary", title="Today", body="1 due", url=""))[1]
+    assert "url" not in apns_payload(Message(kind="sync", title="", body=""))[1]
 
 
 def test_web_payload_and_timing_text():

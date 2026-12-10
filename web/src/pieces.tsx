@@ -5,6 +5,7 @@ import {
   BellRing,
   CheckCircle2,
   CircleAlert,
+  RefreshCw,
   Undo2,
   X,
 } from "lucide-react";
@@ -28,6 +29,8 @@ export type Toast = {
   text: string;
   undo?: () => void;
   error?: boolean;
+  /** A button other than Undo, such as Reload. */
+  action?: { label: string; run: () => void };
 };
 // Which app owns each short reference type ([[note:…]], ![[task:…]]) in task descriptions.
 const TYPE_OWNERS = { task: "tasks", project: "tasks", note: "notes" };
@@ -50,8 +53,19 @@ export function ToastView({
       role="status"
       key={toast.id}
     >
-      {toast.error ? <CircleAlert size={16} /> : <CheckCircle2 size={16} />}
+      {toast.error ? (
+        <CircleAlert size={16} />
+      ) : toast.action ? (
+        <RefreshCw size={16} />
+      ) : (
+        <CheckCircle2 size={16} />
+      )}
       <span>{toast.text}</span>
+      {toast.action && (
+        <button className="toast-undo" onClick={toast.action.run}>
+          {toast.action.label}
+        </button>
+      )}
       {toast.undo && (
         <button
           className="toast-undo"

@@ -1,7 +1,45 @@
-import { useState } from "react";
-import { Apple, CircleAlert, RefreshCw } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Apple, CircleAlert, LoaderCircle, RefreshCw } from "lucide-react";
 import { api } from "./api";
+import { handoffFailed, nativeSignIn } from "./native";
 import * as S from "./store";
+
+/** Inside the iPhone and Mac apps: the app signs in natively and hands this page a session. */
+export function NativeSignIn() {
+  const [error, setError] = useState(
+    handoffFailed ? "Sign-in did not finish." : "",
+  );
+  const ask = (again = false) => {
+    setError("");
+    nativeSignIn(again).catch((e) =>
+      setError((e as Error).message || "Sign-in failed."),
+    );
+  };
+  useEffect(() => {
+    if (!handoffFailed) ask();
+  }, []);
+  if (!error)
+    return (
+      <div className="loading">
+        <LoaderCircle className="spin" />
+      </div>
+    );
+  return (
+    <main className="auth-screen">
+      <section className="auth-card" aria-label="Sign in">
+        <div className="auth-actions">
+          <div className="error" role="alert">
+            <CircleAlert className="error-icon" size={16} />
+            <span>{error}</span>
+          </div>
+          <button className="secondary" onClick={() => ask(true)}>
+            <RefreshCw size={14} /> Try again
+          </button>
+        </div>
+      </section>
+    </main>
+  );
+}
 
 export function SignIn({ hosted }: { hosted: boolean }) {
   const config = S.useStore((s) => s.config);

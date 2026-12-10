@@ -4,7 +4,7 @@ import os
 import subprocess
 import sys
 import tempfile
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -15,7 +15,7 @@ from sqlalchemy import select
 from tasks import main, mcp_server
 from tasks.auth import clear_session_cookie, issue, set_session_cookie
 from tasks.config import Settings, settings
-from tasks.db import Credential, Project, Task, User, engine
+from tasks.db import Challenge, Credential, Project, Task, User, engine, now
 from tasks.main import MAX_BODY_BYTES, BodyLimit, app, next_date
 
 
@@ -107,6 +107,80 @@ def test_local_sign_in_refuses_web_pages_and_other_computers(workspace, monkeypa
     monkeypatch.setattr(settings, "environment", "production")
     assert local.post("/auth/dev/native").status_code == 404
     assert local.post("/auth/dev", headers=WEB_ORIGIN).status_code == 404
+
+
+def start_web_handoff(client, **request):
+    response = client.post("/auth/web-handoff", **request)
+    assert response.status_code == 200, response.text
+    return response.json()["code"]
+
+
+def test_web_handoff_signs_the_apps_web_view_in_once(workspace):
+    client, _, session = workspace
+    code = start_web_handoff(client, json={"name": "iPhone app"})
+    browser = TestClient(app)
+    response = browser.get("/auth/web-handoff", params={"code": code}, follow_redirects=False)
+    assert response.status_code == 303 and response.headers["location"] == "/"
+    assert response.headers["set-cookie"].startswith("tasks_session=")
+    me = browser.get("/api/v1/me")
+    assert me.status_code == 200 and me.json()["id"] == client.get("/api/v1/me").json()["id"]
+
+    def web_session_names():
+        with session() as db:
+            return {row.name for row in db.scalars(select(Credential).where(Credential.kind == "web"))}
+
+    assert web_session_names() == {"iPhone app"}
+    # The code works once.
+    again = TestClient(app).get("/auth/web-handoff", params={"code": code}, follow_redirects=False)
+    assert again.status_code == 303 and again.headers["location"] == "/?auth_error=1"
+    assert "set-cookie" not in again.headers
+    # Without a body the session gets a default name.
+    TestClient(app).get("/auth/web-handoff", params={"code": start_web_handoff(client)}, follow_redirects=False)
+    assert web_session_names() == {"iPhone app", "App"}
+    assert client.post("/auth/web-handoff", json={"name": "x" * 61}).status_code == 422
+
+
+def test_web_handoff_codes_expire(workspace):
+    client, _, session = workspace
+    code = start_web_handoff(client)
+    with session() as db:
+        db.get(Challenge, code).expires_at = now() - timedelta(seconds=1)
+        db.commit()
+    browser = TestClient(app)
+    response = browser.get("/auth/web-handoff", params={"code": code}, follow_redirects=False)
+    assert response.status_code == 303 and response.headers["location"] == "/?auth_error=1"
+    assert browser.get("/api/v1/me").status_code == 401
+    for bad in ("", "not-a-code"):
+        response = browser.get("/auth/web-handoff", params={"code": bad}, follow_redirects=False)
+        assert response.headers["location"] == "/?auth_error=1"
+
+
+def test_web_handoff_needs_the_apps_own_session(workspace):
+    client, _, session = workspace
+    token = client.post("/api/v1/tokens", json={"name": "MCP"}).json()["token"]
+    assert client.post("/auth/web-handoff", headers={"Authorization": "Bearer " + token}).status_code == 403
+    with session() as db:
+        owner = db.scalar(select(User).where(User.apple_sub == "owner"))
+        web_token, _ = issue(db, owner, "web")
+        agent_token, _ = issue(db, owner, "agent")
+    assert client.post("/auth/web-handoff", headers={"Authorization": "Bearer " + web_token}).status_code == 403
+    assert client.post("/auth/web-handoff", headers={"Authorization": "Bearer " + agent_token}).status_code == 403
+    # A browser's cookie session cannot mint codes either.
+    browser = TestClient(app)
+    browser.cookies.set("tasks_session", web_token)
+    assert browser.post("/auth/web-handoff", headers=WEB_ORIGIN).status_code == 403
+    assert TestClient(app).post("/auth/web-handoff").status_code == 401
+
+
+def test_web_handoff_returns_to_the_base_path(workspace, monkeypatch):
+    client, _, _ = workspace
+    monkeypatch.setattr(settings, "base_path", "/apps/tasks")
+    code = start_web_handoff(client)
+    browser = TestClient(app)
+    response = browser.get("/apps/tasks/auth/web-handoff", params={"code": code}, follow_redirects=False)
+    assert response.status_code == 303 and response.headers["location"] == "/apps/tasks/"
+    response = browser.get("/apps/tasks/auth/web-handoff", params={"code": code}, follow_redirects=False)
+    assert response.headers["location"] == "/apps/tasks/?auth_error=1"
 
 
 def test_production_session_cookie_is_host_only(workspace, monkeypatch):

@@ -80,7 +80,14 @@ import {
 } from "./routes";
 import { handleShortcut } from "./shortcuts";
 import { Sidebar } from "./Sidebar";
-import { SignIn } from "./SignIn";
+import { NativeSignIn, SignIn } from "./SignIn";
+import { native, nativeSignedOut } from "./native";
+import {
+  applyUpdate,
+  dismissUpdate,
+  subscribeUpdate,
+  updateNotice,
+} from "./appUpdate";
 import {
   dateOptions,
   moveMenu,
@@ -166,7 +173,8 @@ export function App({ companion = false }: { companion?: boolean }) {
         <LoaderCircle className="spin" />
       </div>
     );
-  if (phase === "signed-out") return <SignIn hosted={hosted} />;
+  if (phase === "signed-out")
+    return native ? <NativeSignIn /> : <SignIn hosted={hosted} />;
   return (
     <Workspace
       companion={compact}
@@ -261,6 +269,8 @@ function Workspace({
     readThinkParam(location.search),
   );
   const thinking = useSyncExternalStore(subscribeOpen, openConversations);
+  // A new deploy is ready and reloading now would interrupt (appUpdate.ts).
+  const updateReady = useSyncExternalStore(subscribeUpdate, updateNotice);
   const [finishing, setFinishing] = useState<Set<string>>(new Set());
   const [focusKey, setFocusKey] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -330,10 +340,17 @@ function Workspace({
 
   /* ---------- routes ---------- */
 
+  // The address this page last set itself, so a link opened from outside (a notification, Siri in the
+  // iPhone and Mac apps) can be told apart and leave the phone's Search or Browse screen for the list.
+  const ownHash = useRef("");
   useEffect(() => {
     const follow = () => {
       const route = readRoute();
       if (route.view) setView(route.view);
+      if (route.view && location.hash !== ownHash.current) {
+        setPhoneScreen("list");
+        setSearch("");
+      }
       setOpenId(route.taskId);
     };
     window.addEventListener("hashchange", follow);
@@ -404,7 +421,7 @@ function Workspace({
     clearPicks();
     if (next !== view) {
       setView(next);
-      if (!companion) location.hash = hashFor(next);
+      if (!companion) location.hash = ownHash.current = hashFor(next);
     }
   }
 
@@ -1451,12 +1468,24 @@ function Workspace({
   const overlays = (
     <>
       {menu && <ContextMenu request={menu} close={() => setMenu(null)} />}
-      {toast && (
+      {toast ? (
         <ToastView
           toast={toast}
           close={() => setToast(null)}
           top={phone && !!quick}
         />
+      ) : (
+        updateReady && (
+          <ToastView
+            toast={{
+              id: 0,
+              text: "Update ready",
+              action: { label: "Reload", run: applyUpdate },
+            }}
+            close={dismissUpdate}
+            top={phone && !!quick}
+          />
+        )
       )}
       {picker && (
         <DatePicker
@@ -1569,13 +1598,17 @@ function Workspace({
                 // Already ended on the server, so there is nothing left to revoke there.
                 if (e.status !== 401) throw e;
               });
+              nativeSignedOut();
             }).then(
               () => setSettings(false),
               (e) => setToast({ id: Date.now(), text: e.message, error: true }),
             )
           }
           deleteAccount={() =>
-            S.signOut(() => api("/me", "DELETE")).then(
+            S.signOut(async () => {
+              await api("/me", "DELETE");
+              nativeSignedOut();
+            }).then(
               () => setSettings(false),
               (e) => setToast({ id: Date.now(), text: e.message, error: true }),
             )
@@ -1752,7 +1785,7 @@ function Workspace({
     // resize between the two keeps an open sheet and what was typed in it.
     return (
       <div
-        className={`app-shell is-phone${hosted ? " hosted" : ""}${scrolled ? " is-scrolled" : ""}${toast && !quick ? " has-toast" : ""}${openTask ? " has-detail" : ""}`}
+        className={`app-shell is-phone${hosted ? " hosted" : ""}${scrolled ? " is-scrolled" : ""}${(toast || updateReady) && !quick ? " has-toast" : ""}${openTask ? " has-detail" : ""}`}
       >
         <React.Fragment key="phone">
           <PhonePage
