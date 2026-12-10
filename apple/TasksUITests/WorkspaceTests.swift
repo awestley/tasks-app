@@ -147,6 +147,40 @@ final class WorkspaceTests: XCTestCase {
         app.launch()
         XCTAssertTrue(webText(app, "Opened from outside").waitForExistence(timeout: 20), app.debugDescription)
     }
+    /// The Personal and Work switch on Browse changes the space, tapped where a person taps it. In the 0.7.0 Mac app
+    /// it did nothing; this keeps the iPhone honest the same way.
+    @MainActor func testSpaceSwitchChangesSpace() async throws {
+        let app = try await signedInApp()
+        let browse = tabBar(app).buttons.matching(NSPredicate(format: "label CONTAINS %@", "Browse")).firstMatch
+        XCTAssertTrue(browse.waitForExistence(timeout: 5), app.debugDescription)
+        browse.tap()
+        let personal = radio(app, "Personal"), work = radio(app, "Work")
+        XCTAssertTrue(work.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(isOn(personal), app.debugDescription)
+        work.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(waitUntil { self.isOn(work) && !self.isOn(personal) }, "Tapping Work did not switch spaces")
+        personal.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(waitUntil { self.isOn(personal) && !self.isOn(work) }, "Tapping Personal did not switch back")
+    }
+    @MainActor func radio(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        app.webViews.radioButtons.matching(NSPredicate(format: "label == %@", name)).firstMatch
+    }
+    /// Whether a radio button is on. WebKit reports it as 1 or 0.
+    @MainActor func isOn(_ element: XCUIElement) -> Bool {
+        switch element.value {
+        case let number as NSNumber: return number.boolValue
+        case let text as String: return text == "1" || text.lowercased() == "true"
+        default: return element.isSelected
+        }
+    }
+    @MainActor func waitUntil(_ timeout: TimeInterval = 5, _ check: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if check() { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        return check()
+    }
     @MainActor func testEndedSessionReturnsToSignInOnActivation() async throws {
         let app = try await signedInApp()
         try await endSession()
