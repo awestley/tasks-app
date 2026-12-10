@@ -19,7 +19,11 @@ test("select several tasks and change them together", async ({ page }) => {
   }, name);
   await page.reload();
   await page.getByLabel("Search tasks").fill(name);
-  await page.getByLabel("Sort tasks").selectOption("name");
+  await page.getByLabel("View options").click();
+  await page.getByRole("menuitem", { name: "Sort by" }).hover();
+  await page
+    .getByRole("menuitemcheckbox", { name: "Name", exact: true })
+    .click();
   const rows = page.locator(".task-row");
   await expect(rows).toHaveCount(4);
   const toolbar = page.getByRole("toolbar", { name: "Selected tasks" });

@@ -139,13 +139,21 @@ test("Upcoming shows the year outside this one, in date order", async ({
   await create(page, { title: `${prefix} earlier`, due_date: "2098-12-25" });
   await page.reload();
   await page.locator(".sidebar nav button", { hasText: "Upcoming" }).click();
-  // Sorting by name must not put the dates out of order.
-  await page.getByLabel("Sort tasks").selectOption("name");
+  // Sorting by name (in the list's menu) must not put the dates out of order.
+  await page.getByLabel("View options").click();
+  await page.getByRole("menuitem", { name: "Sort by" }).hover();
+  await page
+    .getByRole("menuitemcheckbox", { name: "Name", exact: true })
+    .click();
   const headings = await page.locator(".group-title").allTextContents();
   expect(headings.map((h) => /2098|2099/.exec(h)?.[0]).filter(Boolean)).toEqual(
     ["2098", "2099"],
   );
-  await page.getByLabel("Sort tasks").selectOption("smart");
+  await page.getByLabel("View options").click();
+  await page.getByRole("menuitem", { name: "Sort by" }).hover();
+  await page
+    .getByRole("menuitemcheckbox", { name: "Due date", exact: true })
+    .click();
   await cleanUp(page);
 });
 

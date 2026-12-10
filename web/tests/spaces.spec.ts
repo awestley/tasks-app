@@ -37,7 +37,7 @@ test("work and personal tasks are shown apart", async ({ page }) => {
   await expect(rows.filter({ hasText: name + " work" })).toHaveCount(1);
   await expect(rows.filter({ hasText: name + " home" })).toHaveCount(0);
   await expect(sidebar.getByText(name + " project")).toBeVisible();
-  await expect(page.locator(".breadcrumb")).toContainText("Work");
+  await expect(spaces.getByRole("radio", { name: "Work" })).toBeChecked();
 
   // Search stays in the space too.
   await page.getByLabel("Search tasks").fill(name);

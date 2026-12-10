@@ -22,7 +22,7 @@ import {
   autoReminder,
   setAutoReminder,
 } from "./reminders";
-import { Popover, reminderChoices, daysFromNow, weekday } from "./ui";
+import { Popover, reminderChoices } from "./ui";
 
 export type Toast = {
   id: number;
@@ -80,38 +80,6 @@ export function ToastView({
       <button className="toast-close" aria-label="Dismiss" onClick={close}>
         <X size={13} />
       </button>
-    </div>
-  );
-}
-
-export function WeekStrip({
-  tasks,
-  jump,
-}: {
-  tasks: Task[];
-  jump: (date: string) => void;
-}) {
-  const days = Array.from({ length: 7 }, (_, i) => daysFromNow(i));
-  return (
-    <div className="week-strip" role="navigation" aria-label="This week">
-      {days.map((d, i) => {
-        const n = tasks.filter((t) => t.due_date === d).length;
-        return (
-          <button
-            key={d}
-            className={i === 0 ? "is-today" : ""}
-            onClick={() => jump(d)}
-          >
-            <small>{weekday(d)}</small>
-            <strong>{Number(d.slice(8))}</strong>
-            <span className="week-dots" aria-label={`${n} tasks`}>
-              {Array.from({ length: Math.min(n, 3) }, (_, k) => (
-                <i key={k} />
-              ))}
-            </span>
-          </button>
-        );
-      })}
     </div>
   );
 }

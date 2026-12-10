@@ -57,7 +57,7 @@ test("phone: tabs, the + sheet, swipe actions and the task full screen", async (
   );
 
   // + opens quick add as a sheet. Enter and the round button both add and keep it open.
-  await page.locator(".fab").tap();
+  await page.locator(".phone-add").tap();
   const sheet = page.locator(".modal-backdrop.is-sheet");
   await expect(sheet).toBeVisible();
   const input = sheet.getByLabel("Task name");

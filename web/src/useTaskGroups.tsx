@@ -26,6 +26,22 @@ export type Group = {
   nextSteps?: boolean;
 };
 
+/** A day's section title: the date, then Today or Tomorrow and the weekday, quieter. */
+export function dayTitle(day: string, today: string) {
+  const near =
+    day === today ? "Today" : day === daysFromNow(1) ? "Tomorrow" : null;
+  return (
+    <>
+      {shortDate(day)}
+      <span className="group-sub">
+        {" · "}
+        {near && `${near} · `}
+        {weekday(day, "long")}
+      </span>
+    </>
+  );
+}
+
 export function useTaskGroups({
   tasks,
   view,
@@ -71,7 +87,7 @@ export function useTaskGroups({
       if (view === "today")
         return !!t.due_date && t.due_date <= today && !isWaiting(t);
       if (view === "inbox") return !t.project_id;
-      if (view === "upcoming") return !!t.due_date;
+      if (view === "upcoming") return !!t.due_date && t.due_date > today;
       if (view.startsWith("project:")) return t.project_id === view.slice(8);
       if (view.startsWith("label:")) return t.labels.includes(view.slice(6));
       return true;
@@ -130,8 +146,7 @@ export function useTaskGroups({
       due_date: view === "today" ? today : null,
       labels: view.startsWith("label:") ? [view.slice(6)] : [],
     });
-    if (search)
-      return [{ key: "search", title: `${shown.length} found`, tasks: shown }];
+    if (search) return [{ key: "search", title: null, tasks: shown }];
     if (view === "completed") {
       const out = new Map<string, Task[]>();
       for (const t of shown) {
@@ -176,43 +191,22 @@ export function useTaskGroups({
         : []),
     ];
     if (view === "upcoming") {
-      const days: Group[] = [];
-      for (let i = 0; i < 7; i++) {
-        const d = daysFromNow(i);
-        days.push({
-          key: d,
-          title: (
-            <>
-              {shortDate(d)}
-              <span className="group-sub">
-                {" "}
-                ·{" "}
-                {i === 0 ? "Today" : i === 1 ? "Tomorrow" : weekday(d, "long")}
-              </span>
-            </>
-          ),
-          tasks: rest.filter((t) => t.due_date === d),
-          add: { due_date: d },
-        });
-      }
-      const later = rest.filter((t) => t.due_date! > daysFromNow(6));
-      const laterDays = Array.from(
-        new Set(later.map((t) => t.due_date!)),
-      ).sort();
+      // Each day that has tasks, from tomorrow, as the apps show it: "Dec 9 · Tomorrow · Wednesday".
+      // One Add task at the end, for tomorrow.
+      const days = Array.from(new Set(rest.map((t) => t.due_date!))).sort();
       return [
         ...lead,
-        ...days,
-        ...laterDays.map((d) => ({
+        ...days.map((d) => ({
           key: d,
-          title: (
-            <>
-              {shortDate(d)}
-              <span className="group-sub"> · {weekday(d, "long")}</span>
-            </>
-          ),
-          tasks: later.filter((t) => t.due_date === d),
-          add: { due_date: d },
+          title: dayTitle(d, today),
+          tasks: rest.filter((t) => t.due_date === d),
         })),
+        {
+          key: "add",
+          title: null,
+          tasks: [],
+          add: { due_date: daysFromNow(1) },
+        },
       ];
     }
     if (selectedProject && view === `project:${selectedProject.id}`) {
@@ -233,20 +227,7 @@ export function useTaskGroups({
       ...lead,
       {
         key: "main",
-        title:
-          view === "today" ? (
-            <>
-              Today
-              <span className="group-sub">
-                {" · "}
-                {new Date().toLocaleDateString(undefined, {
-                  weekday: "short",
-                  month: "short",
-                  day: "numeric",
-                })}
-              </span>
-            </>
-          ) : null,
+        title: view === "today" ? dayTitle(today, today) : null,
         tasks: rest,
         add: defaultsFor(),
       },

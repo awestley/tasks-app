@@ -9,7 +9,7 @@
   -webkit-font-smoothing: antialiased;
   --mark: #2563eb;
   --card-radius: 24px;
-  --sidebar-width: 260px;
+  --sidebar-width: 272px;
 }
 @supports (corner-shape: squircle) {
   :root {
@@ -180,9 +180,7 @@ input[type="checkbox"] {
   color: var(--text-normal);
 }
 
-/* Liquid toolbar controls float over content: title bar and modal close. */
-.topbar .icon-button,
-.top-avatar,
+/* Liquid toolbar controls float over content: the modal close. */
 .modal-heading .icon-button {
   width: var(--control-height-l);
   height: var(--control-height-l);
@@ -195,13 +193,10 @@ input[type="checkbox"] {
   -webkit-backdrop-filter: var(--gl-control-filter);
   box-shadow: var(--shadow-raised-control-item), var(--shadow-glass-border);
 }
-.topbar .icon-button:hover,
-.top-avatar:hover,
 .modal-heading .icon-button:hover {
   background-color: var(--gl-control-hover);
   color: var(--mono-100);
 }
-.topbar .icon-button svg,
 .modal-heading .icon-button svg {
   width: 16px;
   height: 16px;
@@ -228,44 +223,47 @@ input[type="checkbox"] {
   transform: rotate(5deg);
 }
 
-/* Shell: the sidebar is ground on background-secondary, notes on background-primary. */
+/* Shell: a warm sidebar beside the page, as in the native main window (apple/Tasks/MainWindow.swift). */
 .app-shell {
   display: flex;
   min-height: 100vh;
+  background: var(--bg-page);
 }
 .sidebar {
   width: var(--sidebar-width);
   position: fixed;
   inset: 0 auto 0 0;
-  background: var(--background-secondary);
-  padding: 14px 8px 12px;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border);
+  padding: 0;
   display: flex;
   flex-direction: column;
-  overflow-y: auto;
   z-index: 30;
+  font-size: 14px;
+  line-height: 18px;
 }
-.sidebar > .brand {
-  padding: 4px 10px;
-  margin-bottom: 18px;
+.sidebar-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  scrollbar-width: none;
 }
-.workspace-switch {
-  justify-content: flex-start;
-  padding: 6px 10px;
-  margin-bottom: 10px;
-  text-align: left;
-  gap: 10px;
-  border-radius: var(--menu-radius);
-  corner-shape: squircle;
+.sidebar-scroll::-webkit-scrollbar {
+  display: none;
 }
-.workspace-switch:hover {
-  background: var(--background-modifier-hover);
+.sidebar-scroll > * {
+  flex-shrink: 0;
 }
 .avatar,
-.top-avatar {
+.account-button {
   display: grid;
   place-items: center;
   border-radius: 50%;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   flex-shrink: 0;
 }
@@ -275,79 +273,136 @@ input[type="checkbox"] {
   background: var(--background-modifier-hover-strong);
   color: var(--text-normal);
 }
-.workspace-switch > span:nth-child(2) {
-  font-weight: 600;
-  font-size: 13px;
-  flex: 1;
-  min-width: 0;
-}
-.workspace-switch small {
-  display: block;
-  font-size: 12px;
-  line-height: 14px;
-  color: var(--text-muted);
-  font-weight: 400;
-  margin-top: 2px;
-}
-.workspace-switch > svg {
-  color: var(--text-muted);
-}
+/* Add task: the accent's filled circle and bold red text, first in the sidebar. */
 .quick-add {
-  height: var(--control-height-l);
+  height: 34px;
   justify-content: flex-start;
-  padding: 0 8px 0 12px;
-  margin: 0 2px 18px;
-  border-radius: var(--radius-pill);
-  corner-shape: squircle;
-  background: var(--interactive-normal);
-  font-size: 13px;
-  box-shadow:
-    var(--shadow-card-mini),
-    var(--shadow-glass-border),
-    0 0 1px var(--background-modifier-seperator);
+  padding: 0 8px;
+  gap: 10px;
+  border-radius: var(--radius-sm);
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 600;
 }
 .quick-add:hover {
-  background: var(--interactive-hover);
+  background: var(--hover);
 }
-.quick-add > svg {
-  color: var(--text-accent);
+.quick-add-plus {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--bg-page);
 }
-.quick-add kbd {
-  margin-left: auto;
+/* Search: a row like the others, and a field once it has focus or words. */
+.sidebar-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 6px 0 8px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  cursor: text;
+}
+.sidebar-search:hover {
+  background: var(--hover);
+}
+.sidebar-search:focus-within,
+.sidebar-search.has-search {
+  background: var(--bg-page);
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+.sidebar-search > svg {
+  width: 20px;
+  height: 17px;
+  stroke-width: 2;
+  flex-shrink: 0;
+}
+.sidebar-search input:not([type="checkbox"]) {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 14px;
+  color: var(--text);
+}
+.sidebar-search input:focus:not([type="checkbox"]) {
+  box-shadow: none;
+}
+.sidebar-search input::placeholder {
+  color: var(--text);
+}
+.sidebar-search:focus-within input::placeholder {
+  color: var(--text-muted);
+}
+.sidebar-search kbd {
+  opacity: 0;
+}
+.sidebar-search:hover kbd {
+  opacity: 1;
+}
+.sidebar-search:focus-within kbd {
+  opacity: 0;
+}
+.sidebar-search button {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--text-muted);
+}
+.sidebar-search button:hover {
+  background: var(--hover);
 }
 .sidebar nav {
   display: flex;
   flex-direction: column;
   gap: 1px;
 }
-.sidebar nav button {
+.sidebar nav button,
+.sidebar-settings {
   justify-content: flex-start;
   text-align: left;
-  min-height: var(--control-height-m);
-  padding: 4px 10px;
-  font-size: 13px;
-  line-height: 16px;
-  border-radius: var(--menu-radius);
-  corner-shape: squircle;
-  gap: 8px;
-  color: var(--text-normal);
+  height: 32px;
+  padding: 0 8px;
+  font-size: 14px;
+  line-height: 18px;
+  border-radius: var(--radius-sm);
+  gap: 10px;
+  color: var(--text);
 }
-.sidebar nav button > svg {
-  width: 16px;
-  height: 16px;
+.nav-icon {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+.nav-icon > svg {
   stroke-width: 1.75;
-  color: var(--text-muted);
 }
-.sidebar nav button:hover {
-  background: var(--background-modifier-hover);
+.nav-icon .project-hash {
+  font-size: 17px;
+  line-height: 20px;
+  width: 20px;
+}
+.sidebar nav button:hover,
+.sidebar-settings:hover {
+  background: var(--hover);
 }
 .sidebar nav button.active {
-  background: var(--nav-item-background-selected);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 500;
 }
-.sidebar nav button.active > svg {
-  color: var(--text-accent);
-}
-.sidebar nav button span:not(.project-hash):not(.label-dot) {
+.sidebar nav button span:not(.project-hash):not(.nav-icon) {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -358,20 +413,37 @@ input[type="checkbox"] {
   font-size: 12px;
   line-height: 14px;
   color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.sidebar nav button.active small {
+  color: var(--accent);
 }
 .sidebar-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: var(--control-height-m);
-  color: var(--text-muted);
-  font-size: 12px;
+  height: 30px;
+  margin-top: 16px;
+  padding: 0 0 0 8px;
+  color: var(--text-secondary);
+  font-size: 13px;
   font-weight: 600;
-  margin: 16px 0 2px;
-  padding: 0 4px 0 10px;
 }
-.sidebar-heading > svg {
-  margin-right: 6px;
+.sidebar-heading .icon-button {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  opacity: 0;
+}
+.sidebar-heading:hover .icon-button,
+.sidebar-heading .icon-button:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .sidebar-heading .icon-button {
+    opacity: 1;
+  }
 }
 .project-hash {
   font-size: 16px;
@@ -380,40 +452,57 @@ input[type="checkbox"] {
   font-weight: 500;
   text-align: center;
 }
-.label-dot {
-  width: 8px;
-  height: 8px;
-  background: var(--text-muted);
-  border-radius: 50%;
-  margin: 0 4px;
-}
 .sidebar-hint {
   font-size: 12px;
   line-height: 16px;
   color: var(--text-muted);
-  padding: 4px 10px;
+  padding: 4px 8px;
 }
+/* The foot: Settings, reminders and the account, below a hairline. */
 .sidebar-bottom {
-  margin-top: auto;
-  padding-top: 32px;
+  border-top: 1px solid var(--row-divider);
+  padding: 8px 10px;
 }
-.sidebar-bottom > button {
-  width: 100%;
-  min-height: var(--control-height-m);
-  justify-content: flex-start;
-  padding: 4px 10px;
-  gap: 8px;
-  font-size: 13px;
-  border-radius: var(--menu-radius);
-  corner-shape: squircle;
+.sidebar-foot {
+  display: flex;
+  align-items: center;
+  gap: 2px;
 }
-.sidebar-bottom > button:hover {
-  background: var(--background-modifier-hover);
+.sidebar-settings {
+  flex: 1;
+  min-width: 0;
 }
-.sidebar-bottom > button > svg {
-  width: 16px;
-  height: 16px;
-  color: var(--text-muted);
+.sidebar-settings svg {
+  color: var(--text-secondary);
+}
+.sidebar-foot .icon-button,
+.account-button {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+}
+.sidebar-foot .icon-button {
+  color: var(--text-secondary);
+}
+.sidebar-foot .icon-button:hover {
+  background: var(--hover);
+}
+.sidebar-foot .bell-button .dot {
+  top: 6px;
+  right: 6px;
+  box-shadow: 0 0 0 2px var(--bg-sidebar);
+}
+.account-button {
+  margin-left: 2px;
+  background: var(--background-modifier-hover-strong);
+  color: var(--text);
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+}
+.account-button:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .main-shell {
   margin-left: var(--sidebar-width);
@@ -421,34 +510,50 @@ input[type="checkbox"] {
   flex: 1;
 }
 
-/* Title bar: a translucent band that content scrolls beneath. */
+/* The strip above the title: the page's few actions at the right, quiet until pointed at. When the
+   sidebar is closed it also holds the sidebar button, Add task and Search, as in the native window. */
+:root {
+  --bar-h: 44px;
+}
 .topbar {
   position: sticky;
   top: 0;
   z-index: 10;
-  height: var(--toolbar-height);
+  height: var(--bar-h);
   display: flex;
   align-items: center;
-  padding: 0 16px 0 24px;
-  gap: 12px;
-  background: color-mix(in oklch, var(--background-primary) 80%, transparent);
-  backdrop-filter: var(--gl-glass-filter);
-  -webkit-backdrop-filter: var(--gl-glass-filter);
+  padding: 0 14px 0 16px;
+  gap: 4px;
+  background: var(--bg-page);
 }
-.breadcrumb {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--text-muted);
-  flex: 1;
-  min-width: 0;
-  white-space: nowrap;
+.topbar .icon-button {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
 }
-.breadcrumb span {
-  color: var(--text-normal);
-  overflow: hidden;
-  text-overflow: ellipsis;
+.topbar .icon-button:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+.topbar .topbar-add {
+  color: var(--accent);
+}
+.topbar .search-box {
+  width: 220px;
+  height: 28px;
+  margin-left: 6px;
+  border-radius: var(--radius-sm);
+  background: var(--hover);
+  box-shadow: none;
+}
+.topbar .search-box:focus-within,
+.topbar .search-box.has-search {
+  background: var(--bg-page);
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+.topbar .search-box kbd {
+  background: none;
 }
 .search-box {
   display: flex;
@@ -497,183 +602,147 @@ input[type="checkbox"] {
 .search-box button:hover {
   background: var(--background-modifier-hover);
 }
-.top-avatar {
-  font-size: 13px;
-}
 
-/* Task list */
+/* Task list: a readable column with a large title and the count under it. */
 .content-layout {
   display: flex;
-  max-width: 1180px;
-  margin: 0 auto;
 }
 .task-main {
-  padding: 20px 48px 48px;
+  width: 100%;
+  max-width: calc(820px + 96px);
+  margin: 0 auto;
+  padding: 0 48px 48px;
   flex: 1;
   min-width: 0;
 }
 .page-title {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
+  padding-bottom: 10px;
 }
 .page-title h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
   font-size: 26px;
-  line-height: 34px;
+  line-height: 32px;
   letter-spacing: -0.3px;
   font-weight: 700;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.page-title > div {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.page-title h1 .project-hash {
+  width: auto;
 }
-.page-title .primary {
-  height: var(--control-height-l);
-}
-
-.list-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 13px;
-  color: var(--text-muted);
-  margin-top: 20px;
-}
-.list-toolbar > span {
+.list-count {
   display: flex;
   align-items: center;
   gap: 6px;
-}
-.list-toolbar > div {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.list-toolbar button,
-.list-toolbar label {
-  height: var(--control-height-m);
-  padding: 0 12px;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--mono-100);
-  border-radius: var(--radius-pill);
-  corner-shape: squircle;
-  background: var(--gl-control-bg);
-  backdrop-filter: var(--gl-control-filter);
-  -webkit-backdrop-filter: var(--gl-control-filter);
-  box-shadow: var(--shadow-raised-control-item), var(--shadow-glass-border);
-}
-.list-toolbar button:hover,
-.list-toolbar label:hover {
-  background-color: var(--gl-control-hover);
-}
-.list-toolbar .filter-on,
-.list-toolbar .filter-on:hover {
-  background: var(--interactive-accent);
-  color: var(--text-on-accent);
-}
-.list-toolbar label {
-  display: flex;
-  align-items: center;
-  padding-right: 6px;
-}
-.list-toolbar select {
-  font-size: inherit;
-  min-height: 0;
-  height: 100%;
-  padding: 0 4px;
-  background: none;
-  box-shadow: none;
-  color: inherit;
-  cursor: pointer;
-}
-.list-toolbar select:focus {
-  box-shadow: none;
-}
-.task-section {
-  margin-top: 24px;
-}
-.task-section h3 {
+  margin: 8px 0 0;
   font-size: 13px;
   line-height: 16px;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: var(--control-height-m);
+  color: var(--text-secondary);
 }
-.task-section h3 > span {
-  color: var(--text-muted);
+.list-count > svg {
+  stroke-width: 1.75;
+}
+.filter-chip {
+  height: 22px;
+  margin-left: 6px;
+  padding: 0 6px 0 9px;
+  gap: 4px;
+  border-radius: var(--radius-full);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+}
+.filter-chip:hover {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+/* Sections: a bold title, a quieter detail, a hairline beneath. */
+.task-section h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  padding: 20px 0 8px;
+  font-size: 14px;
+  line-height: 18px;
+  font-weight: 700;
+  border-bottom: 1px solid var(--row-divider);
+}
+.task-section h3 > .group-title {
+  min-width: 0;
+  color: var(--text);
+  font-weight: 700;
+}
+.task-section h3.overdue > .group-title {
+  color: var(--danger);
+}
+.group-sub {
+  color: var(--text-secondary);
+  font-size: 13px;
   font-weight: 400;
 }
 .task-section h3 > button {
   margin-left: auto;
-  height: var(--control-height-s);
-  padding: 0 10px;
-  border-radius: var(--radius-pill);
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--text-accent);
+  height: 22px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--accent);
 }
 .task-section h3 > button:hover {
-  background: var(--background-modifier-hover);
+  background: var(--hover);
 }
 .overdue {
-  color: var(--text-error) !important;
+  color: var(--danger) !important;
 }
+
+/* Rows: a round check tinted by priority, the title, then the details on one line with the project at
+   the right, and a hairline beneath. */
 .task-row {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
-  margin: 0 -12px;
-  padding: 10px 12px 11px;
-  min-height: 56px;
-  border-radius: var(--menu-radius);
-  corner-shape: squircle;
+  gap: 10px;
+  margin: 0 -8px;
+  padding: 9px 8px;
+  border-radius: var(--radius-md);
   position: relative;
 }
 .task-row::after {
   content: "";
   position: absolute;
-  left: 42px;
-  right: 12px;
+  left: 8px;
+  right: 8px;
   bottom: 0;
   height: 1px;
-  background: var(--background-modifier-border-subtle);
-}
-.task-row:hover {
-  background: var(--background-modifier-hover-exsubtle);
+  background: var(--row-divider);
 }
 .check-task {
   height: 18px;
   width: 18px;
   min-width: 18px;
-  border: 1.5px solid var(--color-base-60);
+  border: 1.2px solid var(--border-control);
   border-radius: 50%;
   padding: 0;
-  margin-top: 1px;
-  color: var(--text-on-accent);
+  margin-top: 0;
+  color: var(--bg-page);
 }
-.check-task:hover:not(:disabled) {
-  border-color: var(--interactive-accent);
-  background: color-mix(in oklch, var(--interactive-accent) 12%, transparent);
-}
-.check-task.priority-1 {
-  border-color: var(--color-red);
-  background: color-mix(in oklch, var(--color-red) 10%, transparent);
+.check-task.priority-1,
+.check-task.priority-2,
+.check-task.priority-3 {
+  --check: var(--priority-1);
+  border: 1.6px solid var(--check);
+  background: color-mix(in srgb, var(--check) 12%, transparent);
 }
 .check-task.priority-2 {
-  border-color: var(--color-orange);
-  background: color-mix(in oklch, var(--color-orange) 10%, transparent);
+  --check: var(--priority-2);
 }
 .check-task.priority-3 {
-  border-color: var(--accent);
-  background: color-mix(in oklch, var(--accent) 8%, transparent);
+  --check: var(--priority-3);
 }
 .task-body {
   display: flex;
@@ -682,20 +751,19 @@ input[type="checkbox"] {
   flex: 1;
   min-width: 0;
   padding: 0;
-  gap: 0;
+  gap: 3px;
   text-align: left;
-  border-radius: var(--radius-m);
+  border-radius: var(--radius-sm);
 }
 .task-title {
-  font-size: 15px;
-  line-height: 20px;
+  font-size: 14px;
+  line-height: 18px;
   overflow-wrap: anywhere;
 }
 .task-description {
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--text-muted);
-  margin-top: 2px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-secondary);
   display: -webkit-box;
   -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
@@ -705,8 +773,9 @@ input[type="checkbox"] {
 .task-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
-  margin-top: 5px;
+  align-items: center;
+  gap: 2px 10px;
+  width: 100%;
 }
 .task-meta:empty {
   display: none;
@@ -714,38 +783,18 @@ input[type="checkbox"] {
 .task-meta > span {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   font-size: 12px;
-  line-height: 14px;
+  line-height: 16px;
   color: var(--text-muted);
 }
-
-.task-project {
-  justify-content: flex-start;
-  height: var(--control-height-s);
-  padding: 0 8px;
-  margin-right: 24px;
-  gap: 4px;
-  max-width: 160px;
-  border-radius: var(--radius-pill);
-  font-size: 12px;
-  color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-}
-.task-project:hover {
-  background: var(--background-modifier-hover);
-  color: var(--text-normal);
-}
-.task-project span {
-  font-size: 14px;
-  font-weight: 500;
-  order: -1;
+.task-meta svg {
+  flex-shrink: 0;
 }
 .row-menu {
   position: absolute;
-  right: 8px;
-  top: 8px;
+  right: 4px;
+  top: 5px;
   opacity: 0;
 }
 .task-row:hover .row-menu,
@@ -758,33 +807,39 @@ input[type="checkbox"] {
 }
 .is-complete .check-task,
 .is-complete .check-task[class*="priority-"] {
-  background: var(--interactive-accent);
-  border-color: var(--interactive-accent);
+  background: var(--check, var(--border-control));
+  border-color: var(--check, var(--border-control));
 }
+/* "+ Add task" at the end of a list: the plus fills with the accent under the pointer. */
 .add-task-row {
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 18px;
   color: var(--text-muted);
   justify-content: flex-start;
-  width: calc(100% + 24px);
-  margin: 4px -12px 0;
-  min-height: 44px;
-  padding: 0 12px;
-  gap: 12px;
-  border-radius: var(--menu-radius);
-  corner-shape: squircle;
+  width: 100%;
+  margin: 2px 0 0;
+  padding: 8px 0;
+  gap: 10px;
+  border-radius: 0;
 }
-.add-task-row:hover {
-  background: var(--background-modifier-hover-exsubtle);
-  color: var(--text-normal);
-}
-.add-task-row > svg {
+.add-task-plus {
+  display: grid;
+  place-items: center;
   width: 18px;
   height: 18px;
-  color: var(--text-accent);
+  flex-shrink: 0;
+  border-radius: 50%;
+  color: var(--accent);
+  transition:
+    background-color 0.12s,
+    color 0.12s;
 }
-.add-task-row > span {
-  font-size: 12px;
-  margin-left: auto;
+.add-task-row:hover {
+  color: var(--accent);
+}
+.add-task-row:hover .add-task-plus {
+  background: var(--accent);
+  color: var(--bg-page);
 }
 .empty-state {
   text-align: center;
@@ -1287,16 +1342,12 @@ input[type="checkbox"] {
 
 @media (max-width: 1020px) {
   .task-main {
-    padding: 20px 32px 40px;
+    padding: 0 32px 40px;
   }
 }
 @media (max-width: 760px) {
   .topbar {
-    padding: 0 12px;
-    gap: 8px;
-  }
-  .breadcrumb {
-    display: none;
+    padding: 0 10px;
   }
   .search-box {
     flex: 1;
@@ -1307,37 +1358,16 @@ input[type="checkbox"] {
     display: none;
   }
   .task-main {
-    padding: 16px 16px 32px;
+    padding: 0 16px 32px;
   }
   .page-title h1 {
     font-size: 24px;
     line-height: 30px;
   }
-  .task-row {
-    margin: 0 -8px;
-    padding: 10px 8px;
-    gap: 10px;
-  }
-  .task-row::after {
-    left: 38px;
-    right: 8px;
-  }
-  .add-task-row {
-    width: calc(100% + 16px);
-    margin: 4px -8px 0;
-    padding: 0 8px;
-  }
-  .add-task-row > span {
-    display: none;
-  }
   .check-task {
     width: 20px;
     height: 20px;
     min-width: 20px;
-  }
-  .task-project {
-    margin-right: 0;
-    max-width: 96px;
   }
   .row-menu {
     display: none;
@@ -1419,9 +1449,14 @@ input[type="checkbox"] {
   padding: 6px;
   border-radius: var(--menu-radius);
   corner-shape: squircle;
-  background: color-mix(in srgb, var(--background-primary) 86%, transparent);
-  backdrop-filter: var(--gl-glass-filter);
-  -webkit-backdrop-filter: var(--gl-glass-filter);
+  /* Lifted a little off the page in the dark, and blurred so nothing under it reads through. */
+  background: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--background-primary) 96%, var(--text)) 92%,
+    transparent
+  );
+  backdrop-filter: blur(24px) saturate(1.5);
+  -webkit-backdrop-filter: blur(24px) saturate(1.5);
   box-shadow: var(--menu-shadow), var(--shadow-glass-border-tilted);
   outline: none;
   -webkit-user-select: none;
@@ -1733,13 +1768,27 @@ input[type="checkbox"] {
 .tone-muted {
   color: var(--text-muted);
 }
+/* The sidebar's top strip, level with the title bar: the button that hides it, at the right. */
 .sidebar-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  min-height: 32px;
-  padding: 0 2px 0 10px;
-  margin-bottom: 14px;
+  justify-content: flex-end;
+  flex-shrink: 0;
+  height: var(--bar-h);
+  padding: 0 12px;
+}
+.sidebar-top:empty {
+  height: 12px;
+}
+.sidebar-top .icon-button {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+}
+.sidebar-top .icon-button:hover {
+  background: var(--hover);
+  color: var(--text);
 }
 .app-shell.no-sidebar .main-shell {
   margin-left: 0;
@@ -1761,23 +1810,26 @@ input[type="checkbox"] {
   visibility: visible;
   transition: transform 0.25s cubic-bezier(0.32, 0.1, 0.2, 0.99);
 }
-.sidebar nav button > svg.nav-today {
-  color: var(--color-green);
+/* View icons in Todoist's colors: Inbox blue, Today green, Upcoming purple, All tasks orange. */
+.nav-today {
+  color: var(--view-green);
 }
-.sidebar nav button > svg.nav-inbox {
-  color: var(--color-blue);
+.nav-inbox {
+  color: var(--view-blue);
 }
-.sidebar nav button > svg.nav-upcoming {
-  color: var(--color-purple);
+.nav-upcoming {
+  color: var(--view-purple);
 }
-.sidebar nav button > svg.nav-all {
-  color: var(--color-orange);
+.nav-all {
+  color: var(--view-orange);
 }
-.sidebar nav button > svg.nav-completed {
+.nav-completed,
+.nav-label {
   color: var(--text-muted);
 }
 .sidebar-bottom .sync-status {
-  margin: 0 0 4px;
+  margin: 0 0 6px;
+  padding: 0 8px;
 }
 .app-shell.hosted .topbar {
   padding-left: 12px;
@@ -1833,27 +1885,13 @@ input[type="checkbox"] {
   font-weight: 600;
 }
 
-/* Sections and rows */
-.task-section h3 {
-  border-bottom: 1px solid var(--background-modifier-border-subtle);
-}
-.task-section h3 > .group-title {
-  color: var(--text-normal);
-  font-weight: 600;
-}
-.task-section h3.overdue > .group-title {
-  color: var(--text-error);
-}
-.group-sub {
-  color: var(--text-muted);
-  font-weight: 400;
-}
+/* Row states */
 .task-row:focus-visible {
   outline: none;
   box-shadow: inset 0 0 0 2px var(--background-modifier-border-focus);
 }
 .task-row.is-selected {
-  background: var(--background-modifier-hover-subtle);
+  background: var(--background-modifier-hover-exsubtle);
 }
 .task-row.is-open {
   background: var(--accent-soft);
@@ -1882,114 +1920,96 @@ input[type="checkbox"] {
   opacity: 0;
   transition: opacity 0.12s;
 }
+/* A check shows under the pointer, in the priority's color, and white once done. */
 .check-task:hover:not(:disabled) svg {
   opacity: 1;
-  color: var(--interactive-accent);
-}
-.check-task.priority-1:hover:not(:disabled) svg {
-  color: var(--color-red);
-}
-.check-task.priority-2:hover:not(:disabled) svg {
-  color: var(--color-orange);
+  color: var(--check, var(--border-control));
 }
 .is-complete .check-task svg,
 .is-complete .check-task:hover:not(:disabled) svg {
   opacity: 1;
-  color: var(--text-on-accent);
+  color: var(--bg-page);
 }
+/* Dates by nearness: overdue red, today green, tomorrow orange, this week purple. */
 .task-meta > span.tone-red {
-  color: var(--color-red);
+  color: var(--danger);
 }
 .task-meta > span.tone-green {
-  color: var(--color-green);
+  color: var(--view-green);
 }
 .task-meta > span.tone-orange {
-  color: var(--color-orange);
+  color: var(--view-orange);
 }
 .task-meta > span.tone-purple {
-  color: var(--color-purple);
+  color: var(--view-purple);
 }
 .task-meta > .has-reminder {
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
+/* Where the task lives, at the right: "Errands #" with the # in the project's color. */
 .task-meta > .row-project {
   margin-left: auto;
   max-width: 45%;
+  gap: 4px;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
+.task-meta > .row-project[role="button"] {
+  cursor: pointer;
+  border-radius: var(--radius-xs);
+}
+.task-meta > .row-project[role="button"]:hover {
+  color: var(--text);
+}
+.row-project-hash {
+  font-size: 13px;
+  font-weight: 600;
+}
+.row-project-inbox {
+  color: var(--view-blue);
+}
+.row-project .project-hash.is-icon {
+  width: auto;
+}
+/* Under the pointer: edit, date and the menu, at the top right of the row over the page. */
 .row-actions {
+  position: absolute;
+  top: 5px;
+  right: 36px;
   display: flex;
-  gap: 2px;
-  margin-top: -4px;
+  gap: 0;
+  padding-left: 6px;
   opacity: 0;
+  background: var(--bg-page);
 }
 .task-row:hover .row-actions,
 .task-row:focus-within .row-actions {
   opacity: 1;
 }
-.row-actions .icon-button {
+.row-actions .icon-button,
+.task-row .row-menu {
   width: 28px;
   height: 28px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+}
+.task-row .row-menu {
+  background: var(--bg-page);
+}
+.row-actions .icon-button:hover:not(:disabled),
+.task-row .row-menu:hover:not(:disabled) {
+  background: var(--hover);
+}
+.task-row.is-open .row-actions,
+.task-row.is-open .row-menu,
+.task-row.is-picked .row-actions,
+.task-row.is-picked .row-menu {
+  background: var(--accent-soft);
 }
 @media (hover: none) {
   .row-actions {
     display: none;
   }
-}
-.app-shell:not(.with-detail) .task-row .task-project + .row-menu,
-.task-row .row-menu {
-  top: 10px;
-}
-
-/* Upcoming: this week at a glance */
-.week-strip {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 4px;
-  margin-top: 16px;
-  padding: 4px;
-  border-radius: var(--card-radius);
-  corner-shape: squircle;
-  background: var(--background-secondary);
-}
-.week-strip button {
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px 0 5px;
-  border-radius: var(--menu-radius);
-  corner-shape: squircle;
-}
-.week-strip button:hover {
-  background: var(--background-modifier-hover);
-}
-.week-strip small {
-  font-size: 11px;
-  line-height: 13px;
-  color: var(--text-muted);
-}
-.week-strip strong {
-  font-size: 16px;
-  line-height: 22px;
-  font-weight: 600;
-  min-width: 26px;
-  border-radius: var(--radius-pill);
-}
-.week-strip .is-today strong {
-  background: var(--interactive-accent);
-  color: var(--text-on-accent);
-}
-.week-dots {
-  display: flex;
-  gap: 3px;
-  height: 4px;
-}
-.week-dots i {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--text-faint);
 }
 
 /* Toasts: Undo is always one click (or ⌘Z) away. */
@@ -2776,9 +2796,9 @@ input[type="checkbox"] {
    ================================================================ */
 .detail {
   position: sticky;
-  top: var(--toolbar-height);
+  top: var(--bar-h);
   width: 440px;
-  height: calc(100vh - var(--toolbar-height));
+  height: calc(100vh - var(--bar-h));
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -3473,15 +3493,45 @@ html.is-companion:has(.companion.is-floating) body {
   flex-wrap: wrap;
   justify-content: flex-end;
 }
-.list-toolbar .icon-only {
-  width: var(--control-height-m);
+.selection-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+.selection-toolbar > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.selection-toolbar > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.selection-toolbar button {
+  height: 28px;
+  padding: 0 10px;
+  gap: 6px;
+  font-size: 13px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+.selection-toolbar button:hover {
+  background: var(--hover);
+}
+.selection-toolbar .icon-only {
+  width: 28px;
   padding: 0;
   justify-content: center;
 }
-.list-toolbar .danger-on,
-.list-toolbar .danger-on:hover {
-  background: var(--color-red);
-  color: var(--text-on-accent);
+.selection-toolbar .danger-on,
+.selection-toolbar .danger-on:hover {
+  background: var(--danger);
+  box-shadow: none;
+  color: var(--on-danger);
 }
 .task-row.is-picked,
 .task-row.is-picked:hover {
@@ -3534,22 +3584,24 @@ html.is-companion:has(.companion.is-floating) body {
   }
 }
 /* Personal or Work: the sidebar, the phone's Browse screen and the project editor. */
+/* A quiet track with a raised segment, as in the native apps. */
 .space-switch {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 2px;
   padding: 2px;
-  border-radius: var(--radius-pill);
-  background: var(--background-modifier-hover);
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
 }
 .sidebar > .space-switch {
-  margin: 0 2px 12px;
+  flex-shrink: 0;
+  margin: 0 12px 10px;
 }
 .space-switch > button {
   justify-content: center;
   gap: 6px;
-  height: 28px;
-  border-radius: var(--radius-pill);
+  height: 24px;
+  border-radius: var(--radius-full);
   font-size: 13px;
   font-weight: 500;
   color: var(--text-muted);
@@ -3558,9 +3610,9 @@ html.is-companion:has(.companion.is-floating) body {
   color: var(--text-normal);
 }
 .space-switch > button.is-selected {
-  background: var(--background-primary);
+  background: var(--raised);
   color: var(--text-normal);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.14);
 }
 .field-label > .space-switch {
   margin-top: 6px;
@@ -3625,21 +3677,22 @@ html.is-companion:has(.companion.is-floating) body {
   align-items: center;
   justify-content: flex-start;
   gap: 10px;
-  width: calc(100% + 24px);
-  min-height: 40px;
-  margin: 20px -12px 0;
-  padding: 0 12px;
-  font-size: 13px;
+  width: 100%;
+  min-height: 34px;
+  margin: 2px 0 0;
+  padding: 8px 0;
+  font-size: 14px;
+  line-height: 18px;
   color: var(--text-muted);
-  border-radius: var(--menu-radius);
-  corner-shape: squircle;
+  border-radius: 0;
 }
 button.add-heading:hover {
-  background: var(--background-modifier-hover-exsubtle);
-  color: var(--text-normal);
+  color: var(--text);
 }
 .add-heading > svg {
-  color: var(--text-accent);
+  width: 18px;
+  flex-shrink: 0;
+  color: var(--text-muted);
 }
 .add-heading.is-editing {
   border-bottom: 1px solid var(--background-modifier-border-subtle);
@@ -3813,6 +3866,24 @@ input.switch:focus-visible {
 }
 .think-button > svg {
   color: var(--text-accent);
+}
+/* In the title bar: a quiet filled button, as in the native window. */
+.topbar .think-button {
+  height: 26px;
+  margin-right: 4px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  background: var(--hover);
+  box-shadow: none;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+.topbar .think-button:hover {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  color: var(--text);
+}
+.topbar .think-button > svg {
+  color: var(--text-secondary);
 }
 .think-backdrop {
   position: fixed;
@@ -4486,23 +4557,39 @@ input.switch:focus-visible {
 
 /* Inside the iPhone and Mac apps (native.ts). The Mac title bar or the iPad status bar covers the top
    --native-top of the window, so both desktop columns keep their background up to the window's edge
-   and start their content below it. The phone layout reads it as its top safe area. */
+   and start their content below it. The phone layout reads it as its top safe area. The apps draw
+   their own screens in the system font, so the page uses it too. */
 .native-app {
   --pc-safe-top: var(--native-top, 0px);
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
 }
-.native-app .app-shell:not(.is-phone) .sidebar {
-  padding-top: calc(14px + var(--native-top, 0px));
+/* iPad: the status bar is a band of its own above the bars. */
+.native-app .app-shell:not(.is-phone) {
+  --bar-h: calc(44px + var(--native-top, 0px));
 }
-.native-app .app-shell:not(.is-phone) .topbar {
-  height: calc(var(--toolbar-height) + var(--native-top, 0px));
+.native-app .app-shell:not(.is-phone) .topbar,
+.native-app .app-shell:not(.is-phone) .sidebar-top {
   padding-top: var(--native-top, 0px);
+}
+/* Mac: the traffic lights share the strip with the sidebar button and the page's actions, which line
+   up with them, as in the native window. */
+.native-macos .app-shell:not(.is-phone) {
+  --bar-h: calc(var(--native-top, 28px) + 10px);
+}
+.native-macos .app-shell:not(.is-phone) .topbar,
+.native-macos .app-shell:not(.is-phone) .sidebar-top {
+  padding-top: 1px;
+  padding-bottom: 9px;
+}
+.native-macos .app-shell.no-sidebar:not(.is-phone) .topbar {
+  padding-left: 84px;
+}
+.native-macos .app-shell.no-sidebar:not(.is-phone) .sidebar {
+  top: calc(var(--native-top, 28px) + 8px);
 }
 .native-app .app-shell:not(.is-phone) .detail.is-overlay {
   padding-top: var(--native-top, 0px);
-}
-.native-app .app-shell:not(.is-phone) .detail:not(.is-overlay, .is-modal) {
-  top: calc(var(--toolbar-height) + var(--native-top, 0px));
-  height: calc(100vh - var(--toolbar-height) - var(--native-top, 0px));
 }
 .native-app .loading {
   padding-top: var(--native-top, 0px);

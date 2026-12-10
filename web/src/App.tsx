@@ -1198,13 +1198,12 @@ function Workspace({
       )}
       <div className="task-groups" ref={listRef} role="list">
         {groups.map((g) => {
-          const isUpcomingDay = view === "upcoming" && !g.overdue && !!g.add;
           if (
             !g.tasks.length &&
-            !isUpcomingDay &&
             !g.heading &&
             g.key !== "main" &&
-            g.key !== "search"
+            g.key !== "search" &&
+            g.key !== "add"
           )
             return null;
           return (
@@ -1228,11 +1227,6 @@ function Workspace({
                 g.title && (
                   <h3 className={g.overdue ? "overdue" : ""}>
                     <span className="group-title">{g.title}</span>
-                    {g.key !== "main" && g.key !== "search" && (
-                      <span className="group-count">
-                        {g.tasks.length || ""}
-                      </span>
-                    )}
                     {g.overdue && (
                       <button
                         onClick={rescheduleOverdue}
@@ -1271,12 +1265,10 @@ function Workspace({
                         phone ? openQuick(g.add) : setInlineAdd(g.key)
                       }
                     >
-                      <Plus size={18} /> Add task
-                      {g.key === "main" && (
-                        <span>
-                          or press <kbd>Q</kbd>
-                        </span>
-                      )}
+                      <span className="add-task-plus">
+                        <Plus size={14} strokeWidth={2.5} />
+                      </span>
+                      Add task
                     </button>
                   )
                 ))}
@@ -1391,7 +1383,9 @@ function Workspace({
     </div>
   );
 
-  const sidebar = !companion && <Sidebar w={w} status={status} />;
+  const sidebar = !companion && (
+    <Sidebar w={w} status={status} bell={bellButton} />
+  );
 
   const detail = openTask && (
     <TaskDetail
@@ -1764,14 +1758,25 @@ function Workspace({
       scrollTo({ top: 0 });
     };
     const open = shown.filter((t) => !t.completed).length;
+    const counted = open
+      ? `${open} ${selectedProject && kindOf(selectedProject) === "list" ? "item" : "task"}${open === 1 ? "" : "s"}`
+      : null;
+    // Today names the day, as the iPhone app does: "Tuesday, December 8 · 7 tasks".
     const subtitle =
-      view === "upcoming"
-        ? null
-        : view === "completed"
-          ? `${shown.length} completed`
-          : open
-            ? `${open} ${selectedProject && kindOf(selectedProject) === "list" ? "item" : "task"}${open === 1 ? "" : "s"}`
-            : null;
+      view === "completed"
+        ? `${shown.length} completed`
+        : view === "today"
+          ? [
+              new Date().toLocaleDateString(undefined, {
+                weekday: "long",
+                month: "long",
+                day: "numeric",
+              }),
+              counted,
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : counted;
     const viewButton = (
       <button
         className="icon-button"
@@ -1795,17 +1800,6 @@ function Workspace({
             subtitle={subtitle}
             viewButton={viewButton}
           />
-          {phoneScreen !== "search" && (
-            <button
-              className="fab"
-              aria-label="Add task"
-              onClick={() =>
-                openQuick(phoneScreen === "browse" ? {} : undefined)
-              }
-            >
-              <Plus size={28} strokeWidth={2.25} />
-            </button>
-          )}
           <TabBar tab={tab} go={goTab} />
           {detail}
         </React.Fragment>
