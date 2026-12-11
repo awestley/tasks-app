@@ -20,10 +20,17 @@ enum NotificationAction {
     static let thisMorning = "THIS_MORNING"
     /// Opens a reply field on the notification for a time such as "in 2 hours", "tonight" or "Friday 3pm".
     static let snoozeTyped = "SNOOZE_TYPED"
+    /// Moves the task's date to tomorrow, keeping its time. Unlike a snooze, it leaves Today.
+    static let moveTomorrow = "MOVE_TOMORROW"
+    /// A reply field for a new date such as "next week" or "Friday 3pm".
+    static let rescheduleTyped = "RESCHEDULE_TYPED"
+    /// The daily check-in, with a reply field that adds a task from quick add text.
+    static let checkInCategory = ReminderCategory.checkIn
+    static let addTask = "ADD_TASK"
     /// A start check about a goal's next step, which can be answered from the notification.
     static let followUpStartCategory = "FOLLOWUP_START"
     /// Stuck, almost done and check-in follow-ups: a tap opens the unstick conversation, the goal, or the check-in conversation.
-    static let followUpOpenCategory = "FOLLOWUP_OPEN"
+    static let followUpOpenCategory = ReminderCategory.followUpOpen
     static let followUpDone = "FOLLOWUP_DONE"
     static let followUpStarted = "FOLLOWUP_STARTED"
     static let followUpNotToday = "FOLLOWUP_NOT_TODAY"
@@ -40,20 +47,27 @@ enum NotificationAction {
             action(snooze15, "Snooze 15 min", "clock"),
             action(snooze60, "Snooze 1 hour", "clock.arrow.circlepath"),
         ]
-        let typed = UNTextInputNotificationAction(
-            identifier: snoozeTyped, title: "Snooze until...", options: [], icon: UNNotificationActionIcon(systemImageName: "keyboard"),
-            textInputButtonTitle: "Snooze", textInputPlaceholder: "in 2 hours, tonight, Friday 3pm")
+        // Snoozes remind again and keep the date; the last three change the date.
+        let later = [
+            UNTextInputNotificationAction(
+                identifier: snoozeTyped, title: "Snooze until...", options: [], icon: UNNotificationActionIcon(systemImageName: "keyboard"),
+                textInputButtonTitle: "Snooze", textInputPlaceholder: "in 2 hours, tonight, Friday 3pm"),
+            action(moveTomorrow, "Move to tomorrow", "arrow.turn.up.right"),
+            UNTextInputNotificationAction(
+                identifier: rescheduleTyped, title: "Reschedule...", options: [], icon: UNNotificationActionIcon(systemImageName: "calendar"),
+                textInputButtonTitle: "Move", textInputPlaceholder: "next week, Monday, Dec 20 3pm"),
+        ]
         // The server sends TASK_REMINDER; the notification service extension swaps in the category for the time
-        // of day on this device (ReminderCategory), so the next sensible time is one click away.
+        // of day on this device (ReminderCategory), so the next sensible snooze is one click away.
         let reminder = UNNotificationCategory(identifier: ReminderCategory.day, actions: quick + [
-            action(thisEvening, "This evening", "sunset"), action(tomorrow, "Tomorrow", "sunrise"), typed,
-        ], intentIdentifiers: [], options: [])
+            action(thisEvening, "This evening", "sunset"),
+        ] + later, intentIdentifiers: [], options: [])
         let evening = UNNotificationCategory(identifier: ReminderCategory.evening, actions: quick + [
-            action(tomorrow, "Tomorrow morning", "sunrise"), typed,
-        ], intentIdentifiers: [], options: [])
+            action(tomorrow, "Tomorrow morning", "sunrise"),
+        ] + later, intentIdentifiers: [], options: [])
         let night = UNNotificationCategory(identifier: ReminderCategory.night, actions: quick + [
-            action(thisMorning, "This morning", "sunrise"), typed,
-        ], intentIdentifiers: [], options: [])
+            action(thisMorning, "This morning", "sunrise"),
+        ] + later, intentIdentifiers: [], options: [])
         let summary = UNNotificationCategory(identifier: summaryCategory, actions: [], intentIdentifiers: [], options: [])
         let answers = [
             UNNotificationAction(identifier: followUpDone, title: "Done", options: [], icon: UNNotificationActionIcon(systemImageName: "checkmark.circle")),
@@ -62,7 +76,13 @@ enum NotificationAction {
         ]
         let start = UNNotificationCategory(identifier: followUpStartCategory, actions: answers, intentIdentifiers: [], options: [])
         let open = UNNotificationCategory(identifier: followUpOpenCategory, actions: [], intentIdentifiers: [], options: [])
-        UNUserNotificationCenter.current().setNotificationCategories([reminder, evening, night, summary, start, open])
+        // The service extension gives the check-in this category: a tap still opens the conversation.
+        let checkIn = UNNotificationCategory(identifier: checkInCategory, actions: [
+            UNTextInputNotificationAction(
+                identifier: addTask, title: "Add task", options: [], icon: UNNotificationActionIcon(systemImageName: "plus.circle"),
+                textInputButtonTitle: "Add", textInputPlaceholder: "Call the dentist tomorrow 3pm"),
+        ], intentIdentifiers: [], options: [])
+        UNUserNotificationCenter.current().setNotificationCategories([reminder, evening, night, summary, start, open, checkIn])
     }
 }
 
@@ -205,10 +225,12 @@ enum NotificationAction {
         let kind = info["kind"] as? String
         // Where the web app opens the same notification. Older servers leave it out.
         let url = info["url"] as? String
+        // What was typed in a reply field: a snooze time, a new date, or a task to add from the check-in.
+        let typed = (response as? UNTextInputNotificationResponse)?.userText.trimmingCharacters(in: .whitespacesAndNewlines)
         if let followUp = info["followup_id"] as? String {
             // Only strings cross to the main actor.
             let open = (info["open"] as? [String: Any])?.compactMapValues { $0 as? String } ?? [:]
-            await answer(followUp, task: id, kind: kind, open: open, url: url, action: response.actionIdentifier)
+            await answer(followUp, task: id, kind: kind, open: open, url: url, action: response.actionIdentifier, typed: typed)
             return
         }
         // The daily check-in (the morning summary on older servers) opens the check-in conversation.
@@ -217,7 +239,6 @@ enum NotificationAction {
             return
         }
         guard let id else { return }
-        let typed = (response as? UNTextInputNotificationResponse)?.userText.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             switch response.actionIdentifier {
             case NotificationAction.complete: try await TaskActions.complete(id)
@@ -230,6 +251,10 @@ enum NotificationAction {
                 // An empty reply leaves the notification as it was.
                 guard let typed, !typed.isEmpty else { return }
                 try await TaskActions.snooze(id, text: typed)
+            case NotificationAction.moveTomorrow: try await TaskActions.reschedule(id, text: "tomorrow")
+            case NotificationAction.rescheduleTyped:
+                guard let typed, !typed.isEmpty else { return }
+                try await TaskActions.reschedule(id, text: typed)
             case UNNotificationDismissActionIdentifier: return
             default: await show(url ?? Shell.taskPath(id))
             }
@@ -239,9 +264,14 @@ enum NotificationAction {
     }
     /// Answers a follow-up from its notification. A tap records that it was opened, then opens what it is about:
     /// the check-in conversation, the unstick conversation for a stuck task, the goal that is almost done, or the task.
-    private func answer(_ followUp: String, task id: String?, kind: String?, open: [String: String], url: String?, action: String) async {
+    private func answer(_ followUp: String, task id: String?, kind: String?, open: [String: String], url: String?, action: String,
+                        typed: String?) async {
         do {
             switch action {
+            case NotificationAction.addTask:
+                // Quick add text typed into the check-in: dates, priority, labels and projects are read out of it.
+                guard let typed, !typed.isEmpty else { return }
+                _ = try await TaskActions.add(title: typed, due: nil, reminder: nil, project: nil, space: nil)
             case NotificationAction.followUpDone: try await TaskActions.answerFollowUp(followUp, answer: "done")
             case NotificationAction.followUpStarted: try await TaskActions.answerFollowUp(followUp, answer: "started")
             case NotificationAction.followUpNotToday: try await TaskActions.answerFollowUp(followUp, answer: "not_today")

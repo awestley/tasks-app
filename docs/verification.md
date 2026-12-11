@@ -592,3 +592,12 @@ Task notifications on Apple devices now offer the next sensible time for the tim
 - Web build and 189 unit tests passed, including `tests/unit/snooze.test.ts` (later today by hour, the offset across daylight saving time). `tests/integrations.spec.ts` (snooze from the task menu) passed in Chromium. Screenshots of the Snooze menu in light and dark at desktop and phone width were checked.
 
 Not verified: the Apple changes on a device or simulator. Notification actions, the category swap in the service extension and the reply field need a real push (or a simulator push) and were not run; CI builds both apps. Apple Watch double tap. How many actions macOS shows before folding the rest under Options.
+
+## Move and reschedule from notifications, December 11, 2026
+
+Task notifications on Apple devices gained Move to tomorrow and Reschedule... (a reply field for a date), after the snoozes. The daily check-in gained an Add task reply field, which takes quick add text. The server's new `POST /api/v1/tasks/{id}/reschedule` reads the typed date without needing the task's version, and the MCP `reschedule_task` tool calls it. A weekday that is today, with a time that has passed, now means next week, for both snooze and reschedule.
+
+- API suite: 511 passed, 1 skipped. New tests cover seven typed dates on a fixed Friday afternoon, unreadable and past dates, ownership, completed tasks, keeping the time and reminder for a date alone, setting the zone for a typed time, a reminder for a task that had none, and clearing a snooze.
+- `scripts/check_mcp.py` passed over stdio and HTTP. It now checks that `snooze_task` and `reschedule_task` are listed, and reschedules a task to "tomorrow 8am".
+
+Not verified: the Apple changes on a device or simulator, because no real push was sent. That covers the new buttons, the reply fields, and the check-in's category swap in the service extension. CI builds both apps.
