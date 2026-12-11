@@ -582,3 +582,13 @@ Found and fixed: on the iPhone, the Browse tab did nothing from a view opened in
 - 36 new tests (35 run, the keyboard test skips on the iPhone) and the full Playwright suite (84 passed) against a temporary SQLite backend with local sign-in, in Chromium. CI runs all three shells again in WebKit.
 
 Not verified: the native layer itself (the Mac title bar strip, WKWebView's handling of clicks and touches, the real sign-in handoff); those need the apps' UI tests. WebKit was not available here, so the WebKit run is verified only by CI. Some older specs (lists, spaces, a reminders regression) fail when run again on a database that already holds their data from an earlier run; on a fresh database, as in CI, all pass.
+
+## Smarter snooze from notifications, December 11, 2026
+
+Task notifications on Apple devices now offer the next sensible time for the time of day (This evening by day, Tomorrow morning from 17:00, This morning after midnight), chosen by the notification service extension on the device, and Snooze until..., a reply field for a typed time. `POST /api/v1/tasks/{id}/snooze` and the MCP `snooze_task` tool take that `text`, read with the quick add rules. The web task menu gained the same later-today choice.
+
+- API suite (ruff, format check, pytest): 502 passed, 1 skipped, including new tests for twelve typed phrases on a fixed Friday afternoon, unreadable and past times, the 7 day limit, ownership, an explicit time zone and the task's own zone.
+- `scripts/check_mcp.py` passed against a temporary backend, with a new typed snooze step and a refused unreadable one, over stdio and HTTP.
+- Web build and 189 unit tests passed, including `tests/unit/snooze.test.ts` (later today by hour, the offset across daylight saving time). `tests/integrations.spec.ts` (snooze from the task menu) passed in Chromium. Screenshots of the Snooze menu in light and dark at desktop and phone width were checked.
+
+Not verified: the Apple changes on a device or simulator. Notification actions, the category swap in the service extension and the reply field need a real push (or a simulator push) and were not run; CI builds both apps. Apple Watch double tap. How many actions macOS shows before folding the rest under Options.

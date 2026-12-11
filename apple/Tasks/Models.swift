@@ -391,3 +391,17 @@ struct ItemLink: Codable, Identifiable, Hashable {
     var title: String
     var url: String?
 }
+/// Task reminder categories. The server sends `day`; the notification service extension swaps in the one for the
+/// time of day on the device, so the snooze choices fit it: This evening by day, Tomorrow morning from 17:00,
+/// This morning after midnight. Shared by the app, which registers them, and the extension.
+enum ReminderCategory {
+    static let day = "TASK_REMINDER"
+    static let evening = "TASK_REMINDER_EVENING"
+    static let night = "TASK_REMINDER_NIGHT"
+    static func identifier(at date: Date = Date(), calendar: Calendar = .current) -> String {
+        let hour = calendar.component(.hour, from: date)
+        if hour < 5 { return night }
+        if hour >= 17 { return evening }
+        return day
+    }
+}
