@@ -435,6 +435,19 @@ class SnoozeIn(Model):
         return self
 
 
+class RescheduleIn(Model):
+    """Move a task to a typed date, such as "tomorrow", "next week" or "Friday 3pm", read in time_zone
+    (else the task's zone). A date alone keeps the task's time."""
+
+    text: str = Field(min_length=1, max_length=100)
+    time_zone: str | None = Field(default=None, max_length=100)
+
+    @field_validator("time_zone")
+    @classmethod
+    def known_zone(cls, value):
+        return value if value is None else zone_name(value)
+
+
 FollowUpKind = Literal["start", "stuck", "almost", "checkin"]
 
 

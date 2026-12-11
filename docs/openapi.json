@@ -3993,6 +3993,67 @@
         }
       }
     },
+    "/api/v1/tasks/{task_id}/reschedule": {
+      "post": {
+        "tags": [
+          "Workspace"
+        ],
+        "summary": "Reschedule Task",
+        "description": "Move a task to a typed date, such as \"tomorrow\" or \"Friday 3pm\". Works from a notification without the\ntask's version. A date alone keeps the task's time; a time also sets the time zone it was read in, and a\nreminder at that time when the task had none. Like any date change, it clears a snooze and counts as a push\nwhen it moves the task later.",
+        "operationId": "reschedule_task_api_v1_tasks__task_id__reschedule_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RescheduleIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tasks/delete": {
       "post": {
         "tags": [
@@ -8155,6 +8216,35 @@
           "version"
         ],
         "title": "Reopen"
+      },
+      "RescheduleIn": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Text"
+          },
+          "time_zone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Zone"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "RescheduleIn",
+        "description": "Move a task to a typed date, such as \"tomorrow\", \"next week\" or \"Friday 3pm\", read in time_zone\n(else the task's zone). A date alone keeps the task's time."
       },
       "Scale": {
         "properties": {

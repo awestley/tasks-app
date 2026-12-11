@@ -12,7 +12,7 @@ from test_push import DUE, create_due, push_config, register_apns, simulation  #
 from tasks.db import ReminderDelivery, Task, now
 from tasks.notify import Message, timing
 from tasks.push import apns_payload, web_payload
-from tasks.quick_add import snooze_time
+from tasks.quick_add import reschedule_to, snooze_time
 from tasks.reminders import tick
 
 # DUE is the reminder time: 15 minutes before 15:00 in New York.
@@ -153,6 +153,67 @@ def test_snooze_to_a_typed_time(workspace):
     snoozed = client.post(path, json={"text": "tomorrow"}).json()
     until = datetime.fromisoformat(snoozed["snoozed_until"].removesuffix("Z")).replace(tzinfo=ZoneInfo("UTC"))
     assert until.astimezone(ZoneInfo("America/New_York")).strftime("%H:%M") == "09:00"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("tomorrow", ("2026-12-12", None)),
+        ("next week", ("2026-12-14", None)),
+        ("to Monday", ("2026-12-14", None)),
+        ("Dec 20", ("2026-12-20", None)),
+        ("tomorrow 8am", ("2026-12-12", "08:00")),
+        ("in 2 hours", ("2026-12-11", "18:20")),
+        # A weekday that is today, at a time that has passed, is next week.
+        ("Friday 3pm", ("2026-12-18", "15:00")),
+    ],
+)
+def test_typed_reschedule_dates(text, expected):
+    zone = "America/New_York"
+    instant = datetime(2026, 12, 11, 16, 20, tzinfo=ZoneInfo(zone))
+    day, clock = reschedule_to(text, zone, instant)
+    assert (day.isoformat(), clock) == expected
+
+
+def test_typed_reschedule_refuses_unreadable_and_past_dates():
+    zone = "America/New_York"
+    instant = datetime(2026, 12, 11, 16, 20, tzinfo=ZoneInfo(zone))
+    with pytest.raises(ValueError, match="Could not read a date"):
+        reschedule_to("whenever", zone, instant)
+    with pytest.raises(ValueError, match="already passed"):
+        reschedule_to("yesterday", zone, instant)
+    with pytest.raises(ValueError, match="already passed"):
+        reschedule_to("today at 3pm", zone, instant)
+
+
+def test_reschedule_to_a_typed_date(workspace):
+    client, other, _ = workspace
+    task = create_due(client, due_date=(date.today() + timedelta(days=20)).isoformat())
+    path = "/api/v1/tasks/" + task["id"] + "/reschedule"
+    assert client.post(path, json={}).status_code == 422
+    assert client.post(path, json={"text": "tomorrow", "time_zone": "Mars/Base"}).status_code == 422
+    unreadable = client.post(path, json={"text": "whenever"})
+    assert unreadable.status_code == 422
+    assert "Could not read a date" in unreadable.json()["detail"]
+    assert client.post(path, json={"text": "tomorrow"}, headers=other).status_code == 404
+    # No version is needed. A date alone keeps the time, the zone and the reminder, and clears a snooze.
+    client.post("/api/v1/tasks/" + task["id"] + "/snooze", json={"minutes": 15})
+    moved = client.post(path, json={"text": "tomorrow"})
+    assert moved.status_code == 200, moved.text
+    body = moved.json()
+    assert timedelta(0) <= date.fromisoformat(body["due_date"]) - date.today() <= timedelta(days=2)
+    assert (body["due_time"], body["time_zone"], body["reminder_minutes"]) == ("15:00", "America/New_York", 15)
+    assert body["snoozed_until"] is None
+    assert body["version"] == task["version"] + 2
+    # A time sets the zone it was read in.
+    moved = client.post(path, json={"text": "tomorrow 8am", "time_zone": "Europe/London"}).json()
+    assert (moved["due_time"], moved["time_zone"], moved["reminder_minutes"]) == ("08:00", "Europe/London", 15)
+    # A task without a reminder gets one at the new time, as quick add does.
+    plain = client.post("/api/v1/tasks", json={"title": "No reminder"}).json()
+    moved = client.post(f"/api/v1/tasks/{plain['id']}/reschedule", json={"text": "tomorrow 8am"}).json()
+    assert (moved["due_time"], moved["reminder_minutes"]) == ("08:00", 0)
+    client.post(f"/api/v1/tasks/{plain['id']}/complete", json={"version": moved["version"]})
+    assert client.post(f"/api/v1/tasks/{plain['id']}/reschedule", json={"text": "tomorrow"}).status_code == 422
 
 
 def snooze_to(sessions, task_id, instant):
