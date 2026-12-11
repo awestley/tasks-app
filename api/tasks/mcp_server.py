@@ -553,9 +553,21 @@ async def reopen_task(ctx: Context, task_id: str, version: int, undo: bool = Fal
 
 
 @mcp.tool(annotations=write)
-async def snooze_task(ctx: Context, task_id: str, minutes: int | None = None, until: str | None = None) -> dict:
-    """Notify the user's devices about a task again later. Give minutes (1 to 10080) or until (ISO 8601 with offset), at most 7 days ahead. No version needed."""
-    body = {"minutes": minutes} if until is None else {"until": until}
+async def snooze_task(
+    ctx: Context,
+    task_id: str,
+    minutes: int | None = None,
+    until: str | None = None,
+    text: str | None = None,
+    time_zone: str | None = None,
+) -> dict:
+    """Notify the user's devices about a task again later. Give one of minutes (1 to 10080), until (ISO 8601 with offset), or text the user said, such as "in 2 hours", "tonight" or "Friday 3pm" (read in time_zone, an IANA name, else the task's zone). At most 7 days ahead. No version needed."""
+    if text is not None:
+        body = {"text": text, "time_zone": time_zone}
+    elif until is not None:
+        body = {"until": until}
+    else:
+        body = {"minutes": minutes}
     return await call(ctx, task_path(task_id, "/snooze"), "POST", body)
 
 

@@ -12,6 +12,7 @@ from test_push import DUE, create_due, push_config, register_apns, simulation  #
 from tasks.db import ReminderDelivery, Task, now
 from tasks.notify import Message, timing
 from tasks.push import apns_payload, web_payload
+from tasks.quick_add import snooze_time
 from tasks.reminders import tick
 
 # DUE is the reminder time: 15 minutes before 15:00 in New York.
@@ -97,6 +98,61 @@ def test_snooze_validation(workspace):
     assert client.post("/api/v1/tasks/" + task["id"] + "/complete", json={"version": 2}).status_code == 200
     assert client.get("/api/v1/tasks/" + task["id"]).json()["snoozed_until"] is None
     assert client.post(path, json={"minutes": 15}).status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("in 2 hours", "2026-12-11 18:20"),
+        ("2h", "2026-12-11 18:20"),
+        ("20 min", "2026-12-11 16:40"),
+        ("for an hour", "2026-12-11 17:20"),
+        ("half an hour", "2026-12-11 16:50"),
+        ("tonight", "2026-12-11 19:00"),
+        ("this evening", "2026-12-11 19:00"),
+        ("8pm", "2026-12-11 20:00"),
+        ("until tomorrow 8am", "2026-12-12 08:00"),
+        ("tomorrow", "2026-12-12 09:00"),
+        ("Monday morning", "2026-12-14 09:00"),
+        ("next week", "2026-12-14 09:00"),
+    ],
+)
+def test_typed_snooze_times(text, expected):
+    zone = "America/New_York"
+    # A Friday afternoon.
+    instant = datetime(2026, 12, 11, 16, 20, tzinfo=ZoneInfo(zone))
+    assert snooze_time(text, zone, instant).strftime("%Y-%m-%d %H:%M") == expected
+
+
+def test_typed_snooze_refuses_unreadable_and_past_times():
+    zone = "America/New_York"
+    instant = datetime(2026, 12, 11, 16, 20, tzinfo=ZoneInfo(zone))
+    with pytest.raises(ValueError, match="Could not read a time"):
+        snooze_time("whenever", zone, instant)
+    with pytest.raises(ValueError, match="already passed"):
+        snooze_time("today at 3pm", zone, instant)
+
+
+def test_snooze_to_a_typed_time(workspace):
+    client, other, _ = workspace
+    task = create_due(client)
+    path = "/api/v1/tasks/" + task["id"] + "/snooze"
+    assert client.post(path, json={"text": "in 2 hours", "minutes": 5}).status_code == 422
+    assert client.post(path, json={"text": "in 2 hours", "time_zone": "Mars/Base"}).status_code == 422
+    unreadable = client.post(path, json={"text": "whenever"})
+    assert unreadable.status_code == 422
+    assert "Could not read a time" in unreadable.json()["detail"]
+    assert client.post(path, json={"text": "in 9 days"}).status_code == 422
+    assert client.post(path, json={"text": "in 2 hours"}, headers=other).status_code == 404
+    before = datetime.now(ZoneInfo("UTC")).replace(tzinfo=None, microsecond=0)
+    snoozed = client.post(path, json={"text": "in 2 hours", "time_zone": "Europe/London"})
+    assert snoozed.status_code == 200, snoozed.text
+    until = datetime.fromisoformat(snoozed.json()["snoozed_until"].removesuffix("Z")).replace(tzinfo=None)
+    assert timedelta(minutes=119) <= until - before <= timedelta(minutes=121)
+    # Without a time zone, the task's own is used: tomorrow at 09:00 in New York.
+    snoozed = client.post(path, json={"text": "tomorrow"}).json()
+    until = datetime.fromisoformat(snoozed["snoozed_until"].removesuffix("Z")).replace(tzinfo=ZoneInfo("UTC"))
+    assert until.astimezone(ZoneInfo("America/New_York")).strftime("%H:%M") == "09:00"
 
 
 def snooze_to(sessions, task_id, instant):

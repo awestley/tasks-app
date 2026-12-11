@@ -8264,12 +8264,37 @@
               }
             ],
             "title": "Until"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "time_zone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Zone"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "SnoozeIn",
-        "description": "Remind again after a number of minutes, or at a given time. At most 7 days ahead."
+        "description": "Remind again after a number of minutes, at a given time, or at a typed time such as \"in 2 hours\",\n\"tonight\" or \"Friday 3pm\" (read in time_zone, else the task's zone). At most 7 days ahead."
       },
       "SubscriptionIn": {
         "properties": {
