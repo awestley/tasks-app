@@ -11,12 +11,15 @@ struct PushDevice: Decodable, Identifiable { let id: String; let name: String; l
 
 /// Notification identifiers and actions shared with the server's payloads.
 enum NotificationAction {
-    static let reminderCategory = "TASK_REMINDER"
     static let summaryCategory = "TASK_SUMMARY"
     static let complete = "COMPLETE"
     static let snooze15 = "SNOOZE_15"
     static let snooze60 = "SNOOZE_60"
     static let tomorrow = "TOMORROW"
+    static let thisEvening = "THIS_EVENING"
+    static let thisMorning = "THIS_MORNING"
+    /// Opens a reply field on the notification for a time such as "in 2 hours", "tonight" or "Friday 3pm".
+    static let snoozeTyped = "SNOOZE_TYPED"
     /// A start check about a goal's next step, which can be answered from the notification.
     static let followUpStartCategory = "FOLLOWUP_START"
     /// Stuck, almost done and check-in follow-ups: a tap opens the unstick conversation, the goal, or the check-in conversation.
@@ -28,13 +31,29 @@ enum NotificationAction {
     static func identifier(task id: String) -> String { "task-" + id }
 
     static func register() {
-        let actions = [
-            UNNotificationAction(identifier: complete, title: "Complete", options: [], icon: UNNotificationActionIcon(systemImageName: "checkmark.circle")),
-            UNNotificationAction(identifier: snooze15, title: "Snooze 15 min", options: [], icon: UNNotificationActionIcon(systemImageName: "clock")),
-            UNNotificationAction(identifier: snooze60, title: "Snooze 1 hour", options: [], icon: UNNotificationActionIcon(systemImageName: "clock.arrow.circlepath")),
-            UNNotificationAction(identifier: tomorrow, title: "Tomorrow", options: [], icon: UNNotificationActionIcon(systemImageName: "sunrise")),
+        func action(_ identifier: String, _ title: String, _ symbol: String) -> UNNotificationAction {
+            UNNotificationAction(identifier: identifier, title: title, options: [], icon: UNNotificationActionIcon(systemImageName: symbol))
+        }
+        // Complete comes first: Apple Watch's double tap runs the first action.
+        let quick = [
+            action(complete, "Complete", "checkmark.circle"),
+            action(snooze15, "Snooze 15 min", "clock"),
+            action(snooze60, "Snooze 1 hour", "clock.arrow.circlepath"),
         ]
-        let reminder = UNNotificationCategory(identifier: reminderCategory, actions: actions, intentIdentifiers: [], options: [])
+        let typed = UNTextInputNotificationAction(
+            identifier: snoozeTyped, title: "Snooze until...", options: [], icon: UNNotificationActionIcon(systemImageName: "keyboard"),
+            textInputButtonTitle: "Snooze", textInputPlaceholder: "in 2 hours, tonight, Friday 3pm")
+        // The server sends TASK_REMINDER; the notification service extension swaps in the category for the time
+        // of day on this device (ReminderCategory), so the next sensible time is one click away.
+        let reminder = UNNotificationCategory(identifier: ReminderCategory.day, actions: quick + [
+            action(thisEvening, "This evening", "sunset"), action(tomorrow, "Tomorrow", "sunrise"), typed,
+        ], intentIdentifiers: [], options: [])
+        let evening = UNNotificationCategory(identifier: ReminderCategory.evening, actions: quick + [
+            action(tomorrow, "Tomorrow morning", "sunrise"), typed,
+        ], intentIdentifiers: [], options: [])
+        let night = UNNotificationCategory(identifier: ReminderCategory.night, actions: quick + [
+            action(thisMorning, "This morning", "sunrise"), typed,
+        ], intentIdentifiers: [], options: [])
         let summary = UNNotificationCategory(identifier: summaryCategory, actions: [], intentIdentifiers: [], options: [])
         let answers = [
             UNNotificationAction(identifier: followUpDone, title: "Done", options: [], icon: UNNotificationActionIcon(systemImageName: "checkmark.circle")),
@@ -43,7 +62,7 @@ enum NotificationAction {
         ]
         let start = UNNotificationCategory(identifier: followUpStartCategory, actions: answers, intentIdentifiers: [], options: [])
         let open = UNNotificationCategory(identifier: followUpOpenCategory, actions: [], intentIdentifiers: [], options: [])
-        UNUserNotificationCenter.current().setNotificationCategories([reminder, summary, start, open])
+        UNUserNotificationCenter.current().setNotificationCategories([reminder, evening, night, summary, start, open])
     }
 }
 
@@ -198,12 +217,19 @@ enum NotificationAction {
             return
         }
         guard let id else { return }
+        let typed = (response as? UNTextInputNotificationResponse)?.userText.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             switch response.actionIdentifier {
             case NotificationAction.complete: try await TaskActions.complete(id)
             case NotificationAction.snooze15: try await TaskActions.snooze(id, minutes: 15)
             case NotificationAction.snooze60: try await TaskActions.snooze(id, minutes: 60)
+            case NotificationAction.thisEvening: try await TaskActions.snooze(id, until: TaskActions.thisEvening())
+            case NotificationAction.thisMorning: try await TaskActions.snooze(id, until: TaskActions.thisMorning())
             case NotificationAction.tomorrow: try await TaskActions.snooze(id, until: TaskActions.tomorrowMorning())
+            case NotificationAction.snoozeTyped:
+                // An empty reply leaves the notification as it was.
+                guard let typed, !typed.isEmpty else { return }
+                try await TaskActions.snooze(id, text: typed)
             case UNNotificationDismissActionIdentifier: return
             default: await show(url ?? Shell.taskPath(id))
             }

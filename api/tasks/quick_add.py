@@ -533,6 +533,30 @@ def cleaned_title(text, spans):
     return title
 
 
+def snooze_time(text, zone, instant=None):
+    """When to notify again for a typed snooze: "in 2 hours", "20 min", "2h", "tonight", "Friday 3pm".
+    The quick add rules read it; a date without a time means 09:00 that day. Raises ValueError with
+    a message to show when no time can be read or the time has passed."""
+    current = (instant or datetime.now(ZoneInfo(zone))).astimezone(ZoneInfo(zone))
+    phrase = " ".join(text.split()).rstrip(".!")
+    # A notification's reply field gets "for an hour" and "until 5" as often as "in an hour".
+    phrase = re.sub(r"^(?:snooze|remind me|for|until|till|til|to)\s+", "", phrase, flags=re.I)
+    phrase = re.sub(r"^(\d+)\s*h$", r"\1 hours", phrase, flags=re.I)
+    phrase = re.sub(r"^(\d+)\s*m$", r"\1 minutes", phrase, flags=re.I)
+    parsed = parse_task("Snooze " + phrase, zone, instant=current)
+    if parsed.due_date is None and not phrase.lower().startswith("in "):
+        # A bare duration: "20 min", "an hour", "half an hour".
+        parsed = parse_task("Snooze in " + phrase, zone, instant=current)
+    if parsed.due_date is None:
+        raise ValueError(f'Could not read a time in "{text.strip()}". Try "in 2 hours", "tonight" or "Friday 3pm".')
+    hour, minute = (int(part) for part in (parsed.due_time or "09:00").split(":"))
+    local = datetime.combine(parsed.due_date, datetime.min.time()).replace(hour=hour, minute=minute)
+    until = local.replace(tzinfo=ZoneInfo(zone))
+    if until <= current:
+        raise ValueError(f"{until.strftime('%a %H:%M')} has already passed.")
+    return until
+
+
 @router.post("/tasks/parse", response_model=ParsedTask)
 def preview(data: ParseInput, user=Depends(authenticate), db: Session = Depends(get_db)):
     projects = db.scalars(select(Project).where(Project.user_id == user.id)).all()

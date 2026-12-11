@@ -157,7 +157,13 @@ async def exercise(session):
         "reopen_task", {"task_id": made_tasks[0]["id"], "version": payload(done)["version"]}
     )
     assert not reopened.isError and payload(reopened)["completed"] is False, reopened
-    targets = [{"task_id": made_tasks[0]["id"], "version": 3}, {"task_id": made_tasks[1]["id"], "version": 1}]
+    snoozed = await session.call_tool(
+        "snooze_task", {"task_id": made_tasks[1]["id"], "text": "in 2 hours", "time_zone": "America/New_York"}
+    )
+    assert not snoozed.isError and payload(snoozed)["snoozed_until"], snoozed
+    unread = await session.call_tool("snooze_task", {"task_id": made_tasks[1]["id"], "text": "whenever"})
+    assert unread.isError, unread
+    targets = [{"task_id": made_tasks[0]["id"], "version": 3}, {"task_id": made_tasks[1]["id"], "version": 2}]
     cleaned = await session.call_tool("delete_tasks", {"tasks": targets})
     assert payload(cleaned)["changed"] == 2, cleaned
 
@@ -193,7 +199,7 @@ async def main():
                 async with ClientSession(read, write) as session:
                     await exercise(session)
             print(
-                "PASS: stdio and HTTP MCP discovery, prompts, parse, create, update, conflict, checklist, reminders, links, search, bulk update, complete, delete, quick add with a retry, bulk create, labels, reopen"
+                "PASS: stdio and HTTP MCP discovery, prompts, parse, create, update, conflict, checklist, reminders, links, search, bulk update, complete, delete, quick add with a retry, bulk create, labels, reopen, typed snooze"
             )
         finally:
             await client.delete(

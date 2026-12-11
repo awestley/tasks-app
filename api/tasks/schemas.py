@@ -413,15 +413,23 @@ class TaskDetailOut(TaskOut):
 
 
 class SnoozeIn(Model):
-    """Remind again after a number of minutes, or at a given time. At most 7 days ahead."""
+    """Remind again after a number of minutes, at a given time, or at a typed time such as "in 2 hours",
+    "tonight" or "Friday 3pm" (read in time_zone, else the task's zone). At most 7 days ahead."""
 
     minutes: int | None = Field(default=None, ge=1, le=10080)
     until: datetime | None = None
+    text: str | None = Field(default=None, min_length=1, max_length=100)
+    time_zone: str | None = Field(default=None, max_length=100)
+
+    @field_validator("time_zone")
+    @classmethod
+    def known_zone(cls, value):
+        return value if value is None else zone_name(value)
 
     @model_validator(mode="after")
     def one_choice(self):
-        if (self.minutes is None) == (self.until is None):
-            raise ValueError("Give either minutes or until")
+        if [self.minutes, self.until, self.text].count(None) != 2:
+            raise ValueError("Give one of minutes, until or text")
         if self.until and self.until.tzinfo is None:
             raise ValueError("Include a time zone offset in until")
         return self

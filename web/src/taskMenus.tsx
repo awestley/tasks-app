@@ -28,6 +28,7 @@ import { api, spaceNames, type Space, type Task } from "./api";
 import { ProjectIcon, projectEntries } from "./ProjectIcon";
 import { otherSpace, spaceIcons } from "./SpaceSwitch";
 import { isoDate, nextWeekDate, weekendDate } from "./parse";
+import { laterToday, tomorrowMorning } from "./snooze";
 import { isGoal } from "./goals";
 import { patchProject, refreshSoon } from "./store";
 import { taskLink } from "./routes";
@@ -181,17 +182,6 @@ export function priorityMenu(task: Task, w: W): MenuEntry[] {
   }));
 }
 
-/** 09:00 tomorrow in this device's time zone, as ISO 8601 with its offset. */
-function tomorrowMorning() {
-  const at = new Date();
-  at.setDate(at.getDate() + 1);
-  at.setHours(9, 0, 0, 0);
-  const offset = -at.getTimezoneOffset();
-  const sign = offset >= 0 ? "+" : "-";
-  const pad = (n: number) => String(Math.floor(Math.abs(n))).padStart(2, "0");
-  return `${isoDate(at)}T09:00:00${sign}${pad(offset / 60)}:${pad(offset % 60)}`;
-}
-
 /** Notifies every enabled device again later. Needs the server, so it is not queued offline. */
 function snooze(
   task: Task,
@@ -284,6 +274,16 @@ export function taskMenu(task: Task, w: W): MenuEntry[] {
                 label: "3 hours",
                 action: () => snooze(task, w, { minutes: 180 }),
               },
+              ...[laterToday()].flatMap((later) =>
+                later
+                  ? [
+                      {
+                        label: later.label,
+                        action: () => snooze(task, w, { until: later.until }),
+                      },
+                    ]
+                  : [],
+              ),
               {
                 label: "Tomorrow 09:00",
                 action: () => snooze(task, w, { until: tomorrowMorning() }),

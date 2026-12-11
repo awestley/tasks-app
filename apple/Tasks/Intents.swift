@@ -25,6 +25,13 @@ enum TaskActions {
         let _: TodoTask = try await SavedSession.require().request("/api/v1/tasks/\(id)/snooze", method: "POST", body: API.body(["until": value]))
         await refreshApp()
     }
+    /// A time typed on the notification, such as "in 2 hours", "tonight" or "Friday 3pm". The server reads it
+    /// with the quick add rules in this device's time zone, and its message says why when it cannot.
+    static func snooze(_ id: String, text: String) async throws {
+        let body = try API.body(["text": text, "time_zone": TimeZone.current.identifier])
+        let _: TodoTask = try await SavedSession.require().request("/api/v1/tasks/\(id)/snooze", method: "POST", body: body)
+        await refreshApp()
+    }
     /// Answers a follow-up without the task's version: done completes the task, not_today moves it to tomorrow,
     /// started and opened are only recorded.
     static func answerFollowUp(_ id: String, answer: String, refresh: Bool = true) async throws {
@@ -36,6 +43,20 @@ enum TaskActions {
         let calendar = Calendar.current
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: now) ?? now
         return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) ?? tomorrow
+    }
+    /// 19:00 today on this device, or 09:00 tomorrow once that has passed.
+    static func thisEvening(from now: Date = Date()) -> Date {
+        guard let evening = Calendar.current.date(bySettingHour: 19, minute: 0, second: 0, of: now), evening > now else {
+            return tomorrowMorning(from: now)
+        }
+        return evening
+    }
+    /// 09:00 today on this device, for a reminder after midnight, or 09:00 tomorrow once that has passed.
+    static func thisMorning(from now: Date = Date()) -> Date {
+        guard let morning = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: now), morning > now else {
+            return tomorrowMorning(from: now)
+        }
+        return morning
     }
     /// Creates a task. With only a title, reads dates, priority, labels and projects out of it, as quick add does;
     /// with a date or project given separately, takes the title as it is.

@@ -59,6 +59,7 @@ from .progress import change_events, event_source, record
 from .progress import router as progress_router
 from .push import router as push_router
 from .quick_add import router as quick_router
+from .quick_add import snooze_time
 from .reminders import queue_sync
 from .reminders import run as background_work
 from .scheduling import recurrence_clock
@@ -883,7 +884,13 @@ def snooze_task(
     if task.completed:
         raise HTTPException(422, "Reopen the task before snoozing it")
     instant = now().replace(microsecond=0)
-    if data.until:
+    if data.text:
+        try:
+            typed = snooze_time(data.text, data.time_zone or task.time_zone or "UTC")
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        until = typed.astimezone(timezone.utc).replace(tzinfo=None, microsecond=0)
+    elif data.until:
         until = data.until.astimezone(timezone.utc).replace(tzinfo=None, microsecond=0)
     else:
         until = instant + timedelta(minutes=data.minutes)
