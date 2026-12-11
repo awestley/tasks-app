@@ -32,6 +32,13 @@ enum TaskActions {
         let _: TodoTask = try await SavedSession.require().request("/api/v1/tasks/\(id)/snooze", method: "POST", body: body)
         await refreshApp()
     }
+    /// A new date typed on the notification, such as "tomorrow", "next week" or "Friday 3pm". A date alone keeps
+    /// the task's time. Unlike a snooze, it changes the date, so the task leaves Today.
+    static func reschedule(_ id: String, text: String) async throws {
+        let body = try API.body(["text": text, "time_zone": TimeZone.current.identifier])
+        let _: TodoTask = try await SavedSession.require().request("/api/v1/tasks/\(id)/reschedule", method: "POST", body: body)
+        await refreshApp()
+    }
     /// Answers a follow-up without the task's version: done completes the task, not_today moves it to tomorrow,
     /// started and opened are only recorded.
     static func answerFollowUp(_ id: String, answer: String, refresh: Bool = true) async throws {

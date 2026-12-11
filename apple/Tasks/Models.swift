@@ -398,6 +398,9 @@ enum ReminderCategory {
     static let day = "TASK_REMINDER"
     static let evening = "TASK_REMINDER_EVENING"
     static let night = "TASK_REMINDER_NIGHT"
+    /// The server's category for stuck, almost done and check-in follow-ups, and the one the check-in gets here.
+    static let followUpOpen = "FOLLOWUP_OPEN"
+    static let checkIn = "FOLLOWUP_CHECKIN"
     static func identifier(at date: Date = Date(), calendar: Calendar = .current) -> String {
         let hour = calendar.component(.hour, from: date)
         if hour < 5 { return night }

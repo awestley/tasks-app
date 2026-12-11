@@ -17,6 +17,10 @@ final class NotificationService: UNNotificationServiceExtension {
         if content.categoryIdentifier == ReminderCategory.day {
             content.categoryIdentifier = ReminderCategory.identifier()
         }
+        // The daily check-in gets a reply field that adds a task.
+        if content.categoryIdentifier == ReminderCategory.followUpOpen, content.userInfo["kind"] as? String == "checkin" {
+            content.categoryIdentifier = ReminderCategory.checkIn
+        }
         contentHandler(content)
     }
 }

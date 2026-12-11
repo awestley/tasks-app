@@ -62,6 +62,8 @@ async def exercise(session):
         "apply_plan",
         "set_next_step",
         "list_stuck_tasks",
+        "snooze_task",
+        "reschedule_task",
     } <= {t.name for t in tools.tools}
     prompts = await session.list_prompts()
     expected = {"flesh_out_task", "plan_project", "capture_in_notebook", "deep_think", "unstick_task", "daily_checkin"}
@@ -163,7 +165,11 @@ async def exercise(session):
     assert not snoozed.isError and payload(snoozed)["snoozed_until"], snoozed
     unread = await session.call_tool("snooze_task", {"task_id": made_tasks[1]["id"], "text": "whenever"})
     assert unread.isError, unread
-    targets = [{"task_id": made_tasks[0]["id"], "version": 3}, {"task_id": made_tasks[1]["id"], "version": 2}]
+    moved = await session.call_tool(
+        "reschedule_task", {"task_id": made_tasks[1]["id"], "text": "tomorrow 8am", "time_zone": "America/New_York"}
+    )
+    assert not moved.isError and payload(moved)["due_time"] == "08:00", moved
+    targets = [{"task_id": made_tasks[0]["id"], "version": 3}, {"task_id": made_tasks[1]["id"], "version": 3}]
     cleaned = await session.call_tool("delete_tasks", {"tasks": targets})
     assert payload(cleaned)["changed"] == 2, cleaned
 
@@ -199,7 +205,7 @@ async def main():
                 async with ClientSession(read, write) as session:
                     await exercise(session)
             print(
-                "PASS: stdio and HTTP MCP discovery, prompts, parse, create, update, conflict, checklist, reminders, links, search, bulk update, complete, delete, quick add with a retry, bulk create, labels, reopen, typed snooze"
+                "PASS: stdio and HTTP MCP discovery, prompts, parse, create, update, conflict, checklist, reminders, links, search, bulk update, complete, delete, quick add with a retry, bulk create, labels, reopen, typed snooze and reschedule"
             )
         finally:
             await client.delete(

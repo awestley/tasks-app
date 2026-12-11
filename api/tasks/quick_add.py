@@ -533,14 +533,13 @@ def cleaned_title(text, spans):
     return title
 
 
-def snooze_time(text, zone, instant=None):
-    """When to notify again for a typed snooze: "in 2 hours", "20 min", "2h", "tonight", "Friday 3pm".
-    The quick add rules read it; a date without a time means 09:00 that day. Raises ValueError with
-    a message to show when no time can be read or the time has passed."""
-    current = (instant or datetime.now(ZoneInfo(zone))).astimezone(ZoneInfo(zone))
+def typed_when(text, zone, current, kind, examples):
+    """The date and time (or None) in a typed phrase from a notification's reply field, such as "in 2 hours",
+    "20 min", "2h", "tonight" or "Friday 3pm", read with the quick add rules. Raises ValueError with a message
+    to show, naming the `kind` it wanted and `examples` to try, when there is none."""
     phrase = " ".join(text.split()).rstrip(".!")
-    # A notification's reply field gets "for an hour" and "until 5" as often as "in an hour".
-    phrase = re.sub(r"^(?:snooze|remind me|for|until|till|til|to)\s+", "", phrase, flags=re.I)
+    # A reply field gets "for an hour", "until 5" and "to Friday" as often as "in an hour".
+    phrase = re.sub(r"^(?:snooze|remind me|move it|move|for|until|till|til|to)\s+", "", phrase, flags=re.I)
     phrase = re.sub(r"^(\d+)\s*h$", r"\1 hours", phrase, flags=re.I)
     phrase = re.sub(r"^(\d+)\s*m$", r"\1 minutes", phrase, flags=re.I)
     parsed = parse_task("Snooze " + phrase, zone, instant=current)
@@ -548,13 +547,41 @@ def snooze_time(text, zone, instant=None):
         # A bare duration: "20 min", "an hour", "half an hour".
         parsed = parse_task("Snooze in " + phrase, zone, instant=current)
     if parsed.due_date is None:
-        raise ValueError(f'Could not read a time in "{text.strip()}". Try "in 2 hours", "tonight" or "Friday 3pm".')
-    hour, minute = (int(part) for part in (parsed.due_time or "09:00").split(":"))
-    local = datetime.combine(parsed.due_date, datetime.min.time()).replace(hour=hour, minute=minute)
-    until = local.replace(tzinfo=ZoneInfo(zone))
+        raise ValueError(f'Could not read a {kind} in "{text.strip()}". Try {examples}.')
+    day, clock = parsed.due_date, parsed.due_time
+    # "Friday 3pm" typed on Friday at 4pm means next Friday here, not a time that has passed.
+    today = current.strftime("%a").lower()
+    if day == current.date() and clock and local_instant(day, clock, zone) <= current:
+        if re.search(r"\b" + today, phrase, flags=re.I):
+            day += timedelta(days=7)
+    return day, clock
+
+
+def local_instant(day, clock, zone):
+    hour, minute = (int(part) for part in clock.split(":"))
+    return datetime.combine(day, datetime.min.time()).replace(hour=hour, minute=minute, tzinfo=ZoneInfo(zone))
+
+
+def snooze_time(text, zone, instant=None):
+    """When to notify again for a typed snooze: "in 2 hours", "20 min", "2h", "tonight", "Friday 3pm".
+    A date without a time means 09:00 that day. Raises ValueError with a message to show when no time
+    can be read or the time has passed."""
+    current = (instant or datetime.now(ZoneInfo(zone))).astimezone(ZoneInfo(zone))
+    day, clock = typed_when(text, zone, current, "time", '"in 2 hours", "tonight" or "Friday 3pm"')
+    until = local_instant(day, clock or "09:00", zone)
     if until <= current:
         raise ValueError(f"{until.strftime('%a %H:%M')} has already passed.")
     return until
+
+
+def reschedule_to(text, zone, instant=None):
+    """The new due date, and time or None, for a typed reschedule: "tomorrow", "next week", "Friday 3pm",
+    "in 2 hours". Raises ValueError with a message to show when no date can be read or it has passed."""
+    current = (instant or datetime.now(ZoneInfo(zone))).astimezone(ZoneInfo(zone))
+    day, clock = typed_when(text, zone, current, "date", '"tomorrow", "next week" or "Friday 3pm"')
+    if day < current.date() or (clock and local_instant(day, clock, zone) <= current):
+        raise ValueError(f"{day.strftime('%a %b %-d')}{' ' + clock if clock else ''} has already passed.")
+    return day, clock
 
 
 @router.post("/tasks/parse", response_model=ParsedTask)

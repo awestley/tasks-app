@@ -58,8 +58,8 @@ from .planning import router as planning_router
 from .progress import change_events, event_source, record
 from .progress import router as progress_router
 from .push import router as push_router
+from .quick_add import reschedule_to, snooze_time
 from .quick_add import router as quick_router
-from .quick_add import snooze_time
 from .reminders import queue_sync
 from .reminders import run as background_work
 from .scheduling import recurrence_clock
@@ -81,6 +81,7 @@ from .schemas import (
     ProjectOut,
     ProjectPatch,
     Reopen,
+    RescheduleIn,
     SessionOut,
     SnoozeIn,
     Space,
@@ -908,6 +909,34 @@ def snooze_task(
     db.refresh(task)
     events.publish(user.id, task_ref(task.id), "updated", task.version)
     return task
+
+
+@api.post("/tasks/{task_id}/reschedule", response_model=TaskOut)
+def reschedule_task(
+    task_id: str,
+    data: RescheduleIn,
+    user=Depends(authenticate),
+    source=Depends(event_source),
+    db: Session = Depends(get_db),
+):
+    """Move a task to a typed date, such as "tomorrow" or "Friday 3pm". Works from a notification without the
+    task's version. A date alone keeps the task's time; a time also sets the time zone it was read in, and a
+    reminder at that time when the task had none. Like any date change, it clears a snooze and counts as a push
+    when it moves the task later."""
+    task = owned(db, Task, task_id, user)
+    if task.completed:
+        raise HTTPException(422, "Reopen the task before rescheduling it")
+    zone = data.time_zone or task.time_zone or "UTC"
+    try:
+        day, clock = reschedule_to(data.text, zone)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    changes = {"version": task.version, "due_date": day}
+    if clock:
+        changes.update(due_time=clock, time_zone=zone)
+        if task.reminder_minutes is None:
+            changes["reminder_minutes"] = 0
+    return mutate(db, user, task_id, TaskPatch(**changes), source)
 
 
 def remove_task(db, user, task_id, version, source="api"):

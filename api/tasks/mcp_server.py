@@ -571,6 +571,12 @@ async def snooze_task(
     return await call(ctx, task_path(task_id, "/snooze"), "POST", body)
 
 
+@mcp.tool(annotations=write)
+async def reschedule_task(ctx: Context, task_id: str, text: str, time_zone: str | None = None) -> dict:
+    """Move a task to a date the user said, such as "tomorrow", "next week" or "Friday 3pm", read in time_zone (an IANA name, else the task's zone). A date alone keeps the task's time. No version needed. To set exact values instead, use update_task."""
+    return await call(ctx, task_path(task_id, "/reschedule"), "POST", {"text": text, "time_zone": time_zone})
+
+
 @mcp.tool(annotations=destructive)
 async def delete_task(ctx: Context, task_id: str, version: int) -> dict:
     """Permanently delete a task. Only do this at the user's explicit request."""
